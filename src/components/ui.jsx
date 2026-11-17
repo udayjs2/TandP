@@ -1,8 +1,8 @@
 import { X, Search } from "lucide-react";
 
-export function Card({ children, className = "" }) {
+export function Card({ children, className = "", ...rest }) {
   return (
-    <div className={`bg-white border border-stone-200 rounded-xl shadow-sm ${className}`}>
+    <div className={`bg-white border border-stone-200 rounded-xl shadow-sm ${className}`} {...rest}>
       {children}
     </div>
   );
@@ -97,6 +97,21 @@ export function SearchBox({ value, onChange, placeholder = "Search…", classNam
         onChange={(e) => onChange(e.target.value)}
         className="w-full border border-stone-300 rounded-lg pl-8 pr-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200"
       />
+    </div>
+  );
+}
+
+// wide modal for the big forms (order spec, quality gates, print previews)
+export function WideModal({ title, onClose, children, wide = "max-w-5xl" }) {
+  return (
+    <div className="fixed inset-0 bg-stone-900/40 flex items-center justify-center p-4 z-50" onClick={onClose}>
+      <div className={`bg-white rounded-xl shadow-xl w-full ${wide} max-h-[92vh] overflow-y-auto`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200 sticky top-0 bg-white rounded-t-xl z-10">
+          <h3 className="font-semibold text-stone-900">{title}</h3>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700"><X size={18} /></button>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
     </div>
   );
 }

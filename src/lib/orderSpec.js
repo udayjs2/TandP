@@ -1,0 +1,354 @@
+// Order spec helpers: garment kinds, fabric estimation, accessories (BOM), inventory matching, quality checklists.
+// The estimates are engineering estimates (pattern area / marker efficiency × GSM) that are calibrated automatically from the
+// shop's own cutting history; they are a starting point, every number can be edited before a purchase request is raised.
+
+// ---------------------------------------------------------------- garment kinds
+export const kindOf = (desc) => {
+  const d = String(desc || "").toLowerCase();
+  if (/pant|trouser|track|jogger|bottom/.test(d)) return "pant";
+  if (/t-?shirt|tee\b|polo/.test(d)) return "tshirt";
+  return "other";
+};
+export const KIND_LABEL = { tshirt: "T-shirt", pant: "Pant", other: "Dress / other" };
+export const KIND_PREFIX = { tshirt: "T", pant: "P" }; // default size prefixes, the garment master can differ
+
+// ---------------------------------------------------------------- colours
+export const COLOR_HEX = {
+  white: "#f8f8f6", black: "#1c1c1e", navy: "#1f2a5c", "navy blue": "#1f2a5c", "royal blue": "#2457c5", "sky blue": "#7ab8e8", blue: "#2a62c9",
+  red: "#d0302f", maroon: "#7a1f2b", green: "#2f8f4e", "bottle green": "#17573a", "light green": "#8cc98f", yellow: "#f2cf2e", mustard: "#d4a017",
+  orange: "#ee7b25", grey: "#9a9a9a", "grey melange": "#b5b5b5", brown: "#7a5232", pink: "#f08fb0", purple: "#6b3fa0", cream: "#f2ead3",
+  beige: "#d9c7a3", khaki: "#b09a62", "olive green": "#6b7a2f", teal: "#1d8a8a", "light blue": "#a9d0f0",
+};
+export const COLOR_NAMES = Object.keys(COLOR_HEX);
+export const hexFor = (name, fallback = "#cfcfcf") => COLOR_HEX[String(name || "").trim().toLowerCase()] || fallback;
+export const contrastInk = (hex) => {
+  const h = String(hex || "#888").replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16) || 0;
+  const l = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return l > 0.6 ? "#1c1c1e" : "#ffffff";
+};
+
+// ---------------------------------------------------------------- fabric types
+// factor = extra consumption vs single jersey (loop structure, shrinkage allowance, cutting loss). Editable defaults, refined by history.
+export const FABRIC_TYPES = [
+  { name: "Single jersey", factor: 1.0, knit: true },
+  { name: "Lacoste / Pique", factor: 1.06, knit: true },
+  { name: "Mars", factor: 1.08, knit: true },
+  { name: "Interlock", factor: 1.04, knit: true },
+  { name: "Rib", factor: 0.96, knit: true },
+  { name: "Dri-fit / Polyester", factor: 0.98, knit: true },
+  { name: "Lycra jersey", factor: 0.97, knit: true },
+  { name: "Cotton poplin", factor: 1.0, knit: false },
+  { name: "Twill", factor: 1.02, knit: false },
+  { name: "Drill", factor: 1.03, knit: false },
+  { name: "Polyester-viscose (suiting)", factor: 1.02, knit: false },
+];
+export const fabricFactor = (type) => {
+  const n = norm(type);
+  const hit = FABRIC_TYPES.find((f) => norm(f.name) === n) || FABRIC_TYPES.find((f) => n && (norm(f.name).includes(n) || n.includes(norm(f.name).split(/lacoste|pique/)[0] || "~")));
+  if (hit) return hit.factor;
+  if (/lacoste|pique/.test(n)) return 1.06;
+  if (/mars/.test(n)) return 1.08;
+  return 1.0;
+};
+export const DEFAULT_GSM = { "Single jersey": 180, "Lacoste / Pique": 200, Mars: 210, Interlock: 220, Rib: 220, "Dri-fit / Polyester": 140, "Lycra jersey": 190, "Cotton poplin": 120, Twill: 200, Drill: 240, "Polyester-viscose (suiting)": 220 };
+
+export const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+// ---------------------------------------------------------------- pattern dimensions (cm) and fabric per piece
+const num = (v) => Number(String(v).replace(/[^0-9.]/g, "")) || 0;
+export const sizeNum = (sz) => {
+  const m = String(sz).match(/\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : 0;
+};
+export function teeDims(n) {
+  const chest = n * 2.54;
+  return { chest, length: 0.68 * chest + 8, sleeve: 0.24 * chest + 5, bicep: 0.37 * chest + 4 };
+}
+export function pantDims(n) {
+  const waist = n * 2.54, hip = waist + 16;
+  const outseam = (26 + (n - 20) * 0.75) * 2.54;
+  return { waist, hip, outseam, inseam: outseam - 0.2 * 2.54 * 9, rise: 0.25 * outseam };
+}
+// cut area in cm² (before marker loss)
+export function pieceArea(kind, n) {
+  if (kind === "tshirt") {
+    const d = teeDims(n);
+    return 2 * (d.chest / 2 + 3) * (d.length + 3) + 2 * d.bicep * (d.sleeve + 2);
+  }
+  if (kind === "pant") {
+    const d = pantDims(n);
+    const top = d.hip / 4 + 3, bottom = 0.62 * (d.hip / 4) + 3;
+    return 4 * ((top + bottom) / 2) * (d.outseam + 6) + (d.waist + 6) * 8 + 2 * 18 * 20;
+  }
+  return 0;
+}
+const MARKER_EFF = 0.88; // share of the fabric that ends up in the garment (rest is cutting loss)
+export const WASTAGE = 0.03; // extra for defects / end-bits
+
+// kg and metres for one piece
+export function fabricPerPiece(kind, size, { type, gsm, calib = 1, width = 150 }) {
+  const n = sizeNum(size);
+  if (!n) return { kg: 0, m: 0 };
+  const area = pieceArea(kind, n) / MARKER_EFF; // cm²
+  const g = Number(gsm) || DEFAULT_GSM[type] || 180;
+  const kg = (area / 10000) * (g / 1000) * fabricFactor(type) * calib * (1 + WASTAGE);
+  const m = area / Math.max(60, Number(width) || 150) / 100 * (1 + WASTAGE);
+  return { kg, m };
+}
+
+// calibration from the shop's own cutting history: actual kg used vs estimated for the same fabric type
+export function calibrationFromHistory({ usage = [], entries = [], fabrics = [] }) {
+  const ent = Object.fromEntries(entries.filter((e) => e.status !== "Rejected").map((e) => [e.id, e]));
+  const fab = Object.fromEntries(fabrics.map((f) => [f.id, f]));
+  const byEntry = {};
+  usage.filter((u) => !u.restored && ent[u.cutting_entry_id] && fab[u.fabric_id]).forEach((u) => (byEntry[u.cutting_entry_id] = byEntry[u.cutting_entry_id] || []).push(u));
+  const acc = {};
+  Object.entries(byEntry).forEach(([id, rows]) => {
+    if (rows.length !== 1) return; // only single-fabric cuts are clean
+    const e = ent[id], f = fab[rows[0].fabric_id];
+    const kind = kindOf(e.item_description);
+    if (kind === "other") return;
+    let est = 0, pcs = 0;
+    Object.entries(e.sizes || {}).forEach(([k, q]) => {
+      const sz = k.includes("-") ? k.split("-").slice(1).join("-") : k;
+      const pre = k.includes("-") ? k.split("-")[0] : "";
+      if (pre && pre !== KIND_PREFIX[kind]) return;
+      est += (Number(q) || 0) * fabricPerPiece(kind, sz, { type: f.fabric_type, gsm: f.weight_gsm }).kg;
+      pcs += Number(q) || 0;
+    });
+    const act = Number(rows[0].kg_used) || 0;
+    if (!est || !act || !pcs) return;
+    const key = norm(f.fabric_type);
+    acc[key] = acc[key] || { est: 0, act: 0, pcs: 0 };
+    acc[key].est += est; acc[key].act += act; acc[key].pcs += pcs;
+  });
+  const out = {};
+  Object.entries(acc).forEach(([k, v]) => { if (v.pcs >= 50) out[k] = { factor: Math.min(1.4, Math.max(0.7, v.act / v.est)), pcs: v.pcs }; });
+  return out;
+}
+
+// ---------------------------------------------------------------- bill of materials
+export const BOM = {
+  tshirt: { collarSets: 1, buttons: 2, threadCones: 0.05, labels: 3, polybag: 1 },
+  pant: { buttons: 1, zips: 1, threadCones: 0.07, labels: 3, polybag: 1, elasticPerWaistM: 1.0, stripeAllowanceCm: 5 },
+};
+export const ACC_SPARE = 0.03;
+const up = (x, step = 1) => Math.ceil(Math.max(0, x) / step - 1e-9) * step;
+
+export function sizeTotals(counts) {
+  return Object.entries(counts || {}).reduce((t, [, q]) => t + (Number(q) || 0), 0);
+}
+
+// spec = order_specs.spec ; plans = { tshirt: {size:qty}, pant: {size:qty} } ; calibMap from calibrationFromHistory
+export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
+  const lines = [];
+  const add = (l) => lines.push({ id: `${l.kind}-${l.group}-${l.label}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), ...l });
+  const tshirt = spec.tshirt, pant = spec.pant;
+
+  if (tshirt && tshirt.enabled !== false) {
+    const counts = plans.tshirt || {}; const total = sizeTotals(counts);
+    if (total > 0) {
+      const calib = calibMap[norm(tshirt.fabric_type)]?.factor || 1;
+      let kg = 0;
+      Object.entries(counts).forEach(([sz, q]) => { kg += (Number(q) || 0) * fabricPerPiece("tshirt", sz, { type: tshirt.fabric_type, gsm: tshirt.gsm, calib }).kg; });
+      add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${tshirt.color || ""}`.replace(/\s+/g, " ").trim(),
+        required: round(kg, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: tshirt.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null });
+      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_color || tshirt.color || "colour?"}${tshirt.tipping ? ` with ${tshirt.tipping_color || ""} tipping` : ""}`.replace(/\s+/g, " "),
+        required: up(total * BOM.tshirt.collarSets * (1 + ACC_SPARE)), unit: "sets", keywords: [["collar"], ["cuff"]], color: tshirt.collar_color || tshirt.color });
+      add({ kind: "tshirt", group: "Buttons", label: "Buttons (placket)", required: up(total * BOM.tshirt.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: tshirt.button_color || tshirt.color });
+      add({ kind: "tshirt", group: "Thread", label: `Sewing thread — ${tshirt.color || "body colour"}`, required: up(total * BOM.tshirt.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: tshirt.color });
+      add({ kind: "tshirt", group: "Labels & packing", label: "Labels (brand, size, care)", required: up(total * BOM.tshirt.labels), unit: "pcs", keywords: [["label"]] });
+      add({ kind: "tshirt", group: "Labels & packing", label: "Poly bags (T-shirt)", required: up(total * BOM.tshirt.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
+    }
+  }
+  if (pant && pant.enabled !== false) {
+    const counts = plans.pant || {}; const total = sizeTotals(counts);
+    if (total > 0) {
+      const calib = calibMap[norm(pant.fabric_type)]?.factor || 1;
+      let kg = 0, m = 0, outseamM = 0, waistM = 0;
+      Object.entries(counts).forEach(([sz, q]) => {
+        const f = fabricPerPiece("pant", sz, { type: pant.fabric_type, gsm: pant.gsm, calib }); const n = sizeNum(sz); const d = pantDims(n);
+        kg += (Number(q) || 0) * f.kg; m += (Number(q) || 0) * f.m; outseamM += (Number(q) || 0) * (d.outseam + BOM.pant.stripeAllowanceCm) / 100; waistM += (Number(q) || 0) * d.waist / 100;
+      });
+      add({ kind: "pant", group: "Fabric", label: `Pant fabric — ${pant.fabric_type || "type?"} ${pant.gsm || ""}${pant.gsm ? " GSM" : ""} ${pant.color || ""}`.replace(/\s+/g, " ").trim(),
+        required: round(kg, 1), unit: "kg", altRequired: round(m, 0), altUnit: "m", fabric: { type: pant.fabric_type, gsm: pant.gsm, color: pant.color }, pieces: total, calib: calibMap[norm(pant.fabric_type)] || null });
+      if (pant.closure === "elastic") add({ kind: "pant", group: "Elastic", label: "Waist elastic", required: up(waistM * BOM.pant.elasticPerWaistM * (1 + ACC_SPARE)), unit: "m", keywords: [["elastic"]] });
+      else {
+        add({ kind: "pant", group: "Zips", label: "Zips (fly)", required: up(total * BOM.pant.zips * (1 + ACC_SPARE)), unit: "pcs", keywords: [["zip"]], color: pant.color });
+        add({ kind: "pant", group: "Buttons", label: "Buttons (waist)", required: up(total * BOM.pant.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: pant.color });
+      }
+      if (pant.stripes) add({ kind: "pant", group: "Stripes", label: `Side stripe tape — ${pant.stripe_color || "colour?"} (${pant.stripe_count || 1} line${Number(pant.stripe_count || 1) > 1 ? "s" : ""} each side)`,
+        required: up(outseamM * 2 * (Number(pant.stripe_count) || 1) * (1 + ACC_SPARE)), unit: "m", keywords: [["stripe"], ["tape"]], color: pant.stripe_color });
+      if (pant.piping) add({ kind: "pant", group: "Piping", label: `Zero piping — ${pant.piping_color || "colour?"}`, required: up(outseamM * 2 * (1 + ACC_SPARE)), unit: "m", keywords: [["piping"]], color: pant.piping_color });
+      add({ kind: "pant", group: "Thread", label: `Sewing thread — ${pant.color || "body colour"}`, required: up(total * BOM.pant.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: pant.color });
+      add({ kind: "pant", group: "Labels & packing", label: "Labels (brand, size, care)", required: up(total * BOM.pant.labels), unit: "pcs", keywords: [["label"]] });
+      add({ kind: "pant", group: "Labels & packing", label: "Poly bags (pant)", required: up(total * BOM.pant.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
+    }
+  }
+  return lines;
+}
+const round = (x, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
+
+// ---------------------------------------------------------------- inventory matching
+const has = (hay, needle) => norm(hay).includes(norm(needle));
+export function fabricCandidates(line, fabrics) {
+  const f = line.fabric || {};
+  const t = norm(f.type);
+  return (fabrics || []).map((r) => {
+    let score = 0;
+    const rt = norm(r.fabric_type);
+    if (t && (rt === t || rt.includes(t) || t.includes(rt))) score += 4; else if (t) return null;
+    if (f.color && r.color && (has(r.color, f.color) || has(f.color, r.color))) score += 3;
+    else if (f.color && r.color) score -= 3;
+    if (f.gsm && r.weight_gsm) { const dev = Math.abs(Number(r.weight_gsm) - Number(f.gsm)) / Number(f.gsm); if (dev <= 0.08) score += 2; else score -= 2; }
+    return { row: r, score };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+}
+export function itemCandidates(line, items) {
+  const kws = line.keywords || [];
+  return (items || []).map((r) => {
+    const name = `${r.name} ${r.category}`;
+    const hit = kws.every((alts) => alts.some((k) => has(name, k)));
+    if (!hit) return null;
+    let score = 1;
+    const named = COLOR_NAMES.filter((c) => has(r.name, c));
+    // an item named for another colour (e.g. "Navy thread" for a grey order) is not a match
+    if (line.color && named.length && !named.some((c) => has(line.color, c) || has(c, line.color))) return null;
+    if (line.color && has(r.name, line.color)) score += 2;
+    if (line.group === "Thread" && /thread/i.test(r.category)) score += 1;
+    return { row: r, score };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+}
+// attach stock info; `choice` is the user's override { lineId: inventoryRowId }
+export function matchInventory(lines, fabrics, items, choice = {}) {
+  return lines.map((l) => {
+    const isFab = l.group === "Fabric";
+    const cands = isFab ? fabricCandidates(l, fabrics) : itemCandidates(l, items);
+    let picked;
+    if (choice[l.id] === "none") picked = [];
+    else if (choice[l.id]) picked = cands.filter((c) => c.row.id === choice[l.id]);
+    else if (isFab) picked = cands.filter((c) => c.score >= cands[0]?.score && c.score >= 4); // every fabric row that is as good as the best
+    else picked = cands.slice(0, 1);
+    let have = 0, haveUnit = l.unit;
+    if (isFab) {
+      const kg = picked.reduce((t, c) => t + (Number(c.row.stock_kg) || 0), 0);
+      const m = picked.reduce((t, c) => t + (Number(c.row.stock_meters) || 0), 0);
+      if (kg > 0 || !(m > 0) || !l.altRequired) have = kg;
+      else { have = m; haveUnit = l.altUnit; }
+    } else have = picked.reduce((t, c) => t + (Number(c.row.quantity) || 0), 0);
+    const required = haveUnit === l.altUnit && l.altUnit ? l.altRequired : l.required;
+    const short = Math.max(0, round(required - have, 1));
+    const status = required <= have ? "ok" : have > 0 ? "low" : "none";
+    return { ...l, candidates: cands, pickedIds: picked.map((c) => c.row.id), have: round(have, 1), haveUnit, requiredCmp: required, short, status };
+  });
+}
+
+// ---------------------------------------------------------------- Quality Gate 1: first stitched piece
+const G1_COMMON = [
+  { key: "size_chart", label: "Measurements match the size chart", hint: "Fill the measurement table below; out-of-tolerance points fail." },
+  { key: "colour", label: "Body colour matches the approved image / sample", hint: "Check under daylight / tube light beside the swatch." },
+  { key: "fabric", label: "Fabric type and GSM as per order", hint: "Hand feel, GSM cutter check, no defects." },
+  { key: "stitch", label: "Stitch quality", hint: "SPI, no skipped / broken stitches, straight seams, no puckering." },
+  { key: "labels", label: "Labels and tags as specified", hint: "Brand, size and care labels in the right place." },
+  { key: "finish", label: "Thread trimming, cleanliness and pressing", hint: "No loose threads, stains or shine." },
+];
+const G1_TSHIRT = [
+  { key: "collar_colour", label: "Collar and cuff colour matches the image", hint: "Compare with the collar & cuff swatch." },
+  { key: "tipping", label: "Tipping stripes: colour, number and position as per image", hint: "Same colour and order as the image; evenly placed on collar and both cuffs." },
+  { key: "collar_shape", label: "Collar shape, roll and symmetry", hint: "Points equal, lies flat, no twisting." },
+  { key: "placket", label: "Placket, buttons and buttonholes", hint: "Straight placket, firm buttons, holes cut clean." },
+  { key: "sleeve_hem", label: "Sleeve and bottom hem", hint: "Even, same on both sides." },
+  { key: "print", label: "Print / logo placement", hint: "Position, size, colour and sharpness." },
+];
+const G1_PANT = [
+  { key: "stripe_colour", label: "Stripes attached are the same colour as the image", hint: "Colour, number of lines and width as per image." },
+  { key: "stripe_attach", label: "Stripe / piping attachment: straight, even, no puckering", hint: "Runs straight from waist to hem on both legs; no twisting." },
+  { key: "length_after", label: "Pant length after attaching stripes is still the same", hint: "Measure the length before and after stripes (table below); shortening beyond tolerance fails." },
+  { key: "piping", label: "Zero piping: colour, evenness and join at the waistband", hint: "Thin, even and joined neatly." },
+  { key: "waist", label: "Waist, elastic / zip and button", hint: "Zip runs smoothly, button firm, elastic stretches back." },
+  { key: "pockets", label: "Pockets and bartacks", hint: "Symmetrical pockets, bartacks at stress points." },
+];
+export const g1Checks = (kind) => [...(kind === "tshirt" ? G1_TSHIRT : kind === "pant" ? G1_PANT : []), ...G1_COMMON];
+
+// size chart rows (defaults come from the pattern formulas — the quality person types the company's chart over them)
+export function defaultChart(kind, size) {
+  const n = sizeNum(size);
+  const r = (x) => Math.round(x * 2) / 2;
+  if (kind === "tshirt" && n) { const d = teeDims(n); return [["Chest (full)", r(d.chest)], ["Body length", r(d.length)], ["Sleeve length", r(d.sleeve)], ["Shoulder", r(0.26 * d.chest + 6)]]; }
+  if (kind === "pant" && n) { const d = pantDims(n); return [["Waist (relaxed)", r(d.waist)], ["Hip", r(d.hip)], ["Outseam length", r(d.outseam)], ["Inseam", r(d.inseam)]]; }
+  return [["Length", ""], ["Width", ""]];
+}
+export const DEFAULT_TOL = 1.0; // ± cm
+
+// ---------------------------------------------------------------- Quality Gate 2: final checklist (industry-standard garment inspection)
+export const G2_SECTIONS = [
+  { id: "A", title: "A. Order, sample & documentation", checks: [
+    ["sample", "Garment matches the approved sample / image / tech pack"],
+    ["qty_ratio", "Quantity and size ratio match the order"],
+    ["trims_vs_spec", "Trims (buttons, zips, elastic, collar-cuff, tipping, piping) match the order spec"],
+    ["first_piece", "Gate 1 first-piece comments were all complied with"],
+  ] },
+  { id: "B", title: "B. Fabric & colour", checks: [
+    ["shade", "Shade within approved band; no shade variation between pieces / panels"],
+    ["gsm", "Fabric GSM and type as per order (GSM cutter check)"],
+    ["fabric_defects", "Fabric defects: holes, slubs, barre, streaks, oil marks, snags"],
+    ["pilling", "Pilling / handfeel acceptable"],
+    ["shrink", "Dimensional stability (wash test) within tolerance"],
+    ["fastness", "Colour fastness: rubbing / wash / perspiration (stripes, tipping, piping do not bleed)"],
+  ] },
+  { id: "C", title: "C. Construction & stitching", checks: [
+    ["spi", "Stitches per inch within spec; correct stitch type"],
+    ["seam_strength", "Seam strength / no seam slippage; stress points bartacked"],
+    ["skipped", "No skipped, broken, run-off or loose stitches; no open seams"],
+    ["puckering", "No seam puckering or twisting (side-seam torque on knits)"],
+    ["thread_trim", "All loose threads trimmed; no stray threads inside"],
+    ["symmetry", "Symmetry: sleeves, legs, collar points, pockets, stripes left–right"],
+    ["hems", "Hems and bottoms even and secure"],
+    ["collar_neck", "Collar / neckline lies flat, stable and stretches back (neck stretch test)"],
+    ["buttons_zip", "Buttons firm, holes clean; zip / elastic functions properly"],
+  ] },
+  { id: "D", title: "D. Appearance & finishing", checks: [
+    ["colour_match", "Collar, cuffs, tipping, stripes and piping colours match the approved image"],
+    ["print_emb", "Print / embroidery position, size, colour and quality"],
+    ["pressing", "Pressing and ironing proper; no shine, scorch or crease marks"],
+    ["clean", "Free from stains, oil marks, dirt, marker lines and odour"],
+  ] },
+  { id: "E", title: "E. Measurements (record on the table)", checks: [
+    ["pom", "Key measurements of the sample pieces are within tolerance"],
+    ["pom_pairs", "Left–right and front–back measurement differences within tolerance"],
+  ] },
+  { id: "F", title: "F. Labels & compliance", checks: [
+    ["brand_label", "Brand and size labels correct and well attached"],
+    ["care_label", "Care label: wash symbols, fibre content, origin, size"],
+    ["tags", "Hang tags / price tags / barcodes correct and scannable"],
+  ] },
+  { id: "G", title: "G. Safety (children's wear)", checks: [
+    ["needle", "Needle / metal detection done; no broken needle or sharp object"],
+    ["button_pull", "Button / snap pull test passed; no loose small parts"],
+    ["drawcord", "No drawcords or loops at the neck / hood area for children's garments"],
+  ] },
+  { id: "H", title: "H. Packing & dispatch readiness", checks: [
+    ["fold", "Folding and poly-bagging as per instruction; warning text on poly bag if required"],
+    ["assort", "Assortment per carton / size correct; pieces per pack counted"],
+    ["carton", "Carton quality, marks (order no., size, quantity, net / gross weight) correct"],
+    ["packing_list", "Packing list matches the physical count"],
+  ] },
+];
+export const G2_CHECKS = G2_SECTIONS.flatMap((s) => s.checks.map(([key, label]) => ({ key, label, section: s.title })));
+export const SEVERITY = ["Minor", "Major", "Critical"];
+
+// ISO 2859-1 / ANSI Z1.4 General Inspection Level II, single sampling, normal inspection (reference values; the inspector decides)
+const LOT_TABLE = [[8, 2, "A"], [15, 3, "B"], [25, 5, "C"], [50, 8, "D"], [90, 13, "E"], [150, 20, "F"], [280, 32, "G"], [500, 50, "H"], [1200, 80, "J"], [3200, 125, "K"], [10000, 200, "L"], [35000, 315, "M"]];
+const AC = {
+  // sample size: [Ac for AQL 2.5 (major), Ac for AQL 4.0 (minor)]
+  2: [0, 0], 3: [0, 0], 5: [0, 0], 8: [0, 1], 13: [1, 1], 20: [1, 2], 32: [2, 3], 50: [3, 5], 80: [5, 7], 125: [7, 10], 200: [10, 14], 315: [14, 21],
+};
+export function aqlPlan(lot) {
+  const l = Number(lot) || 0;
+  if (l <= 0) return null;
+  const row = LOT_TABLE.find(([max]) => l <= max) || LOT_TABLE[LOT_TABLE.length - 1];
+  const sample = Math.min(row[1], l);
+  const ac = AC[row[1]] || [0, 0];
+  return { lot: l, code: row[2], sample, acMajor: ac[0], acMinor: ac[1], acCritical: 0 };
+}

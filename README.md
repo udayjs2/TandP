@@ -1,3 +1,13 @@
+## v93 — Order spec, requirements & purchase request, cutting plan, print sheets, 3 quality gates
+Run `supabase/migration_71.sql` (after 70).
+- **Orders → Spec (shirt icon)**: T-shirt fabric type / GSM / colour, collar & cuff colour, tipping (+ colour); pant fabric type / GSM / colour, zip or elastic, side stripes (colour, 1–3 lines), zero piping (colour). A garment illustration is drawn from it (download as PNG); a real photo can be taken or uploaded.
+- **Requirement & stock check**: size-wise quantities -> fabric kg (per fabric type: Mars, Lacoste, single jersey… each have their own factor, auto-corrected from your own past cutting once 50+ pcs of that type were cut), collar-cuff sets, buttons, zips/elastic, stripe tape, piping, thread, labels, poly bags. Each line is matched against Inventory (can be re-pointed) and shows Available / Low / Not in stock, with total kg.
+- **Purchase request**: shortages become an editable draft (qty, unit, vendor, amount) -> submit for approval (existing GM -> Finance -> Admin flow). Pending requests can be edited / withdrawn from the same screen (`update_purchase_request`).
+- **Measurements -> Cutting sheet**: size-wise counts (from measurements, or add a range such as 32 to 44 with 10 each), print/PDF with the garment image, **Send to cutting master**.
+- **Cutting -> Cutting plan**: cutting master sees planned / cut / balance per size, can change quantities, add sizes and extra items; **Print cutting sheet** (also from the main Cutting screen) shows the image, size-wise cut, fabric used and material requirement. **Orders -> Spec -> Print job card** gives the full order with images.
+- **Quality gates** (Production Management -> Quality): *Production flow* (team lead / PM view) -> **Gate 1 first piece** (size chart vs actual, colour, tipping, stripes colour/attachment, pant length before/after stripes, comments, photos, print) -> team lead starts bulk, **submits completed quantity** -> **Production Manager review** -> **Gate 2** (8-section professional checklist, ~35 checks, sample measurements, AQL sampling, severity, print) -> **Gate 3** = the existing final inspection (locked until Gate 2 is approved, only for orders whose flow has started).
+- Letterhead + border on all new prints.
+
 ## v92 — Logo + header on every printed page (no migration)
 - New `PrintFrame` (PrintSheet.jsx): a repeating table header, so the T&P logo and letterhead print at the top of **every A4 page**.
 - Letterhead (`PrintHeader`) now matches the offer-letter header: boxed, logo left, centred name/address/Mobile|GSTIN, thick navy bar.

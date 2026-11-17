@@ -4,6 +4,8 @@ import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { todayStr } from "../lib/helpers";
 import GarmentMaster from "./GarmentMaster";
+import CuttingPlanView from "./CuttingPlan";
+import { OrderPrintModal } from "./OrderPrint";
 import { itemSizes, itemSizeText, garmentNameForPrefix, registerGarmentNames, sizeKey, garmentOfItem, SIZE_MODES, LETTER_ORDER } from "../lib/garments";
 
 const LETTER_SIZES = ["2XS", "XS", "S", "M", "L", "XL", "2XL"];
@@ -70,19 +72,26 @@ export default function Cutting({ profile }) {
   const [view, setView] = useState("pending"); // pending | approved | rejected | damage | master
   const [damage, setDamage] = useState([]);
   const [damageModal, setDamageModal] = useState(false);
+  const [plans, setPlans] = useState([]);
+  const [specs, setSpecs] = useState({});
+  const [printOrder, setPrintOrder] = useState(null);
   const [itemModal, setItemModal] = useState(false);
   const canAddItems = ["cutting_master", "cutting", "admin", "hr", "gm", "pm"].includes(profile?.role);
   const canLogDamage = ["admin", "hr", "gm", "pm", "tl", "cutting_master", "cutting"].includes(profile?.role);
 
   const load = async () => {
-    const [{ data: ord }, { data: ent }, { data: fab }, { data: lg }, { data: dm }, { data: us }] = await Promise.all([
+    const [{ data: ord }, { data: ent }, { data: fab }, { data: lg }, { data: dm }, { data: us }, { data: pl }, { data: sp }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, items").not("status", "in", '(Completed,Shipped,"Rejected by Customer")'),
       supabase.from("cutting_entries").select("*").order("cut_date", { ascending: false }),
       supabase.from("inventory_fabric").select("id, fabric_type, color, weight_gsm, stock_kg, stock_meters").order("fabric_type"),
       supabase.from("cutting_stitch_log").select("*").order("log_date", { ascending: false }).order("created_at", { ascending: false }),
       supabase.from("cutting_damage").select("*").order("damage_date", { ascending: false }).order("created_at", { ascending: false }),
       supabase.from("fabric_usage").select("id, cutting_entry_id, fabric_id, kg_used, meters_used, part, restored").not("cutting_entry_id", "is", null),
+      supabase.from("order_cutting_plans").select("*").order("sent_at", { ascending: false }),
+      supabase.from("order_specs").select("order_id, spec"),
     ]);
+    setPlans(pl || []);
+    setSpecs(Object.fromEntries((sp || []).map((r) => [r.order_id, r.spec])));
     setUsage(us || []);
     setDamage(dm || []);
     setLogs(lg || []);
@@ -100,6 +109,7 @@ export default function Cutting({ profile }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "cutting_stitch_log" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "cutting_damage" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "fabric_usage" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "order_cutting_plans" }, load)
       .subscribe();
     return () => supabase.removeChannel(ch);
   }, []);
@@ -173,7 +183,7 @@ export default function Cutting({ profile }) {
 
   const tabBar = (
     <div className="subtab-bar">
-      {[["pending", `Pending review (${pendingEntries.length})`], ["approved", `Approved (${approvedEntries.length})`], ["rejected", `Rejected (${rejectedEntries.length})`], ["damage", `Damaged pieces (${damage.length})`], ["master", "Garment Design & Size Master"]].map(([id, label]) => (
+      {[["pending", `Pending review (${pendingEntries.length})`], ["approved", `Approved (${approvedEntries.length})`], ["rejected", `Rejected (${rejectedEntries.length})`], ["plan", `Cutting plan (${plans.length})`], ["damage", `Damaged pieces (${damage.length})`], ["master", "Garment Design & Size Master"]].map(([id, label]) => (
         <button key={id} onClick={() => setView(id)} className={`subtab ${view === id ? "subtab-active" : ""}`}>{label}</button>
       ))}
     </div>
@@ -184,6 +194,14 @@ export default function Cutting({ profile }) {
     if (error || data?.ok === false) alert(`Couldn't remove:\n${error?.message || data?.error}`);
     load();
   };
+  if (view === "plan") return (
+    <div className="space-y-4">
+      {tabBar}
+      {searchBar}
+      <p className="text-xs text-stone-500">Size-wise pieces sent from Measurements or the order spec. You can change any quantity, add sizes and add extra items; the cut so far is counted from your cutting entries. Print the cutting sheet to give the team the garment image.</p>
+      <CuttingPlanView plans={plans.filter((p) => orders.some((o) => o.id === p.order_id))} entries={entries} specs={specs} orderLabel={orderLabel} q={q} canEdit={canAddItems} profile={profile} onChanged={load} />
+    </div>
+  );
   if (view === "damage") return (
     <div className="space-y-4">
       {tabBar}
@@ -201,6 +219,10 @@ export default function Cutting({ profile }) {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-lg font-semibold">{view === "pending" ? "Cutting — pending review" : view === "approved" ? "Approved cutting" : "Rejected cutting (sent back to the cutting master)"}</h2>
         <div className="flex gap-2 flex-wrap">
+          <select className="border border-stone-300 rounded-lg px-2 py-2 text-sm bg-white" value="" onChange={(e) => e.target.value && setPrintOrder(e.target.value)} aria-label="Print cutting sheet">
+            <option value="">Print cutting sheet…</option>
+            {orders.filter((o) => entries.some((e) => e.order_id === o.id)).map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
+          </select>
           {canAddItems && <Btn variant="ghost" onClick={() => setItemModal(true)}><Plus size={15} /> Add item / size range to an order</Btn>}
           {(isCuttingMaster || profile?.role === "pm") && (
             <Btn onClick={() => setModal({})}>
@@ -372,6 +394,7 @@ export default function Cutting({ profile }) {
         {shownEntries.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">{EMPTY[view]}</Card>}
       </div>
 
+      {printOrder && <OrderPrintModal orderId={printOrder} mode="cutting" onClose={() => setPrintOrder(null)} />}
       {itemModal && <AddItemModal orders={orders} onClose={() => setItemModal(false)} onSaved={load} />}
       {modal && <CuttingModal orders={orders} fabrics={fabrics} usage={usage} profile={profile} onClose={() => setModal(null)} onSaved={load} />}
       {resendEntry && <CuttingModal orders={orders} fabrics={fabrics} usage={usage} profile={profile} entry={resendEntry} onClose={() => setResendEntry(null)} onSaved={() => { load(); setView("pending"); }} />}

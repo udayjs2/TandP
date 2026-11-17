@@ -3,6 +3,7 @@ import { CheckCircle2, AlertTriangle, ShieldCheck, ClipboardCheck, Camera, Truck
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { LotCard } from "./DispatchLots";
+import { ProductionFlow, GateList } from "./QualityGates";
 
 // The checklist the Quality Manager answers for every order.
 export const QC_CHECKS = [
@@ -26,7 +27,25 @@ const QC_COLORS = {
   Rejected: "bg-rose-100 text-rose-800",
 };
 
+const QUALITY_TABS = [["flow", "Production flow"], ["g1", "Gate 1 · First piece"], ["g2", "Gate 2 · Final checklist"], ["g3", "Gate 3 · Final inspection"]];
+
+// Quality gates: Gate 1 first piece → team lead → PM review → Gate 2 final checklist → Gate 3 (the order inspection below)
 export default function Quality({ profile }) {
+  const [tab, setTab] = useState(["quality_manager", "qc"].includes(profile?.role) ? "g1" : "flow");
+  return (
+    <div className="space-y-4" data-quality-gates>
+      <div className="subtab-bar">
+        {QUALITY_TABS.map(([id, l]) => <button key={id} onClick={() => setTab(id)} className={`subtab ${tab === id ? "subtab-active" : ""}`}>{l}</button>)}
+      </div>
+      {tab === "flow" && <ProductionFlow profile={profile} />}
+      {tab === "g1" && <GateList gate="G1" profile={profile} />}
+      {tab === "g2" && <GateList gate="G2" profile={profile} />}
+      {tab === "g3" && <FinalInspection profile={profile} />}
+    </div>
+  );
+}
+
+function FinalInspection({ profile }) {
   const canInspect = ["quality_manager", "qc", "pm", "admin", "hr"].includes(profile?.role);
   const role = profile?.role;
   const [orders, setOrders] = useState([]);
@@ -39,6 +58,7 @@ export default function Quality({ profile }) {
   const [rejectDispatch, setRejectDispatch] = useState(null);
   const [lots, setLots] = useState([]);
   const [lotDeliveries, setLotDeliveries] = useState([]);
+  const [flows, setFlows] = useState({});
 
   const load = async () => {
     const [{ data: ord }, { data: cuts }, { data: prog }, { data: ins }, { data: lt }, { data: ld }] = await Promise.all([
@@ -49,6 +69,8 @@ export default function Quality({ profile }) {
       supabase.from("dispatch_lots").select("*").order("requested_at", { ascending: false }),
       supabase.from("order_deliveries").select("lot_id, item_description, quantity").not("lot_id", "is", null),
     ]);
+    const { data: fl } = await supabase.from("order_flow").select("order_id, first_piece_status, gate2_status");
+    setFlows(Object.fromEntries((fl || []).map((r) => [r.order_id, r])));
     setLots(lt || []);
     setLotDeliveries(ld || []);
     const c = {};
@@ -77,6 +99,7 @@ export default function Quality({ profile }) {
     return () => supabase.removeChannel(ch);
   }, []);
 
+  const gateLocked = (o) => { const f = flows[o.id]; return !!f && f.first_piece_status !== "Not requested" && f.gate2_status !== "Approved"; };
   const inFlight = (o) => !["Completed", "Shipped", "Rejected by Customer"].includes(o.status);
   const FILTERS = {
     "Needs inspection": (o) => o.quality_status !== "Approved" && inFlight(o),
@@ -190,7 +213,8 @@ export default function Quality({ profile }) {
               )}
 
               <div className="flex gap-2 mt-3 flex-wrap">
-                {canInspect && (
+                {canInspect && gateLocked(o) && <span className="text-xs text-amber-700 self-center" data-gate3-lock>Quality Gate 2 must be approved before this final inspection.</span>}
+                {canInspect && !gateLocked(o) && (
                   <Btn onClick={() => setInspect(o)}>
                     <ClipboardCheck size={13} /> {o.quality_status === "Not inspected" ? "Start inspection" : "Re-inspect"}
                   </Btn>

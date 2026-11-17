@@ -3,6 +3,7 @@ import { Ruler, Upload, Camera, Download, Search, Plus, Pencil, Trash2, X, FileS
 import { supabase } from "../supabaseClient";
 import { fetchAll } from "../lib/fetchAll";
 import { Card, StatCard, Field, inputCls, Btn } from "./ui";
+import CuttingSheet from "./CuttingSheet";
 import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSize, normClass, cleanText, TEMPLATE_HEADERS } from "../lib/measurements";
 
 // Reading photographed sheets uses the Anthropic API, which is paid. It stays hidden until you switch it on:
@@ -57,7 +58,7 @@ export default function Measurements({ profile }) {
 
   const loadBase = async () => {
     const [{ data: sc, error: e1 }, { data: it, error: e2 }] = await Promise.all([
-      supabase.from("orders").select("id, order_number, customer_name, status, order_date").order("order_date", { ascending: false }),
+      supabase.from("orders").select("id, order_number, customer_name, status, order_date, items").order("order_date", { ascending: false }),
       supabase.from("measurement_items").select("*").order("sort_no").order("name"),
     ]);
     if (e1 || e2) setErr(`${(e1 || e2).message} (run migration_56.sql and migration_57.sql if the tables are missing)`);
@@ -170,7 +171,7 @@ export default function Measurements({ profile }) {
           </div>
 
           <div className="subtab-bar">
-            {[["students", "Students"], ["summary", "Size count"]].map(([id, l]) => (
+            {[["students", "Students"], ["summary", "Size count"], ["sheet", "Cutting sheet"]].map(([id, l]) => (
               <button key={id} onClick={() => setTab(id)} className={`subtab ${tab === id ? "subtab-active" : ""}`}>{l}</button>
             ))}
           </div>
@@ -236,6 +237,7 @@ export default function Measurements({ profile }) {
             </>
           )}
 
+          {tab === "sheet" && ord && <CuttingSheet order={ord} items={items} records={records} students={students} profile={profile} />}
           {tab === "summary" && <SizeSummary items={items} students={students} records={records} onPick={(item, size) => { setF({ q: "", cls: "", sec: "", item, size }); setTab("students"); }} />}
         </>
       )}

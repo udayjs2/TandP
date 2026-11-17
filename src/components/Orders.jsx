@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, X, ClipboardList, Truck, Link as LinkIcon, Copy, Check, Users, FileText, Send, Star, AlertTriangle, Calculator } from "lucide-react";
+import { Shirt, Plus, Pencil, Trash2, X, ClipboardList, Truck, Link as LinkIcon, Copy, Check, Users, FileText, Send, Star, AlertTriangle, Calculator } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn } from "./ui";
 import { todayStr, HOUR_SLOTS, orderItemsRequired, ORDER_STATUSES, ORDER_STATUS_COLORS, buildItemBreakdown, computeLaborCost, fmtMoney, DELAY_CAUSES, FEEDBACK_ITEMS, isOrderOverdue, daysBetween } from "../lib/helpers";
 import { AgreementModal } from "./OrderAgreement";
+import OrderSpecModal from "./OrderSpec";
 import ActualCostModal from "./ActualCost";
 import { isSalesStaff } from "../lib/orgRoles";
 import { LotCard, RequestLotModal, lotRemaining } from "./DispatchLots";
@@ -35,6 +36,7 @@ export default function Orders({ profile }) {
   const [trackOrder, setTrackOrder] = useState(null);
   const [laborOrder, setLaborOrder] = useState(null);
   const [agreementOrder, setAgreementOrder] = useState(null);
+  const [specOrder, setSpecOrder] = useState(null);
   const [rcaOrder, setRcaOrder] = useState(null); // { order, nextStatus }
   const [view, setView] = useState("active"); // active | completed | master
   const [rejectOrder, setRejectOrder] = useState(null);
@@ -297,6 +299,9 @@ export default function Orders({ profile }) {
                   <button onClick={() => setFeedbackOrder(o)} className="text-stone-400 hover:text-amber-600 p-1" title="Customer feedback link">
                     <Star size={14} />
                   </button>
+                  <button onClick={() => setSpecOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Order spec — fabric, colours, image, fabric & accessories requirement, purchase request" data-spec-btn>
+                    <Shirt size={14} />
+                  </button>
                   <button onClick={() => setAgreementOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Generate order agreement">
                     <FileText size={14} />
                   </button>
@@ -392,6 +397,7 @@ export default function Orders({ profile }) {
       {rcaOrder && <RcaModal order={rcaOrder.order} existing={rcaByOrder[rcaOrder.order.id]} nextStatus={rcaOrder.nextStatus} profile={profile} onClose={() => setRcaOrder(null)} onDone={() => { setRcaOrder(null); load(); }} />}
       {sendAgreementOrder && <SendAgreementModal order={orders.find((x) => x.id === sendAgreementOrder.id) || sendAgreementOrder} onClose={() => setSendAgreementOrder(null)} onChanged={load} />}
       {feedbackOrder && <FeedbackLinkModal order={feedbackOrder} feedback={feedbackByOrder[feedbackOrder.id]} onClose={() => setFeedbackOrder(null)} onChanged={load} />}
+      {specOrder && <OrderSpecModal order={specOrder} profile={profile} onClose={() => setSpecOrder(null)} />}
       {agreementOrder && <AgreementModal order={agreementOrder} settings={settings} onClose={() => setAgreementOrder(null)} />}
     </div>
   );
