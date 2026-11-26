@@ -63,7 +63,7 @@ function Overview() {
     const [{ data: investments }, { data: expenditures }, { data: invoices }, { data: orderPayments }, { data: finance }, { data: loans }, { data: loanPayments }] = await Promise.all([
       supabase.from("investments").select("amount"),
       supabase.from("expenditures").select("amount, investor_id"),
-      supabase.from("invoices").select("amount"),
+      supabase.from("invoices").select("amount").neq("invoice_type", "proforma"),
       supabase.from("order_payments").select("amount"),
       supabase.from("order_finance").select("*"),
       supabase.from("loans").select("*"),
@@ -138,13 +138,20 @@ function Investors() {
   const [modal, setModal] = useState(null);
   const [historyFor, setHistoryFor] = useState(null);
   const [q, setQ] = useState("");
+  const [biz, setBiz] = useState({ revenue: 0, expenditure: 0 });
 
   const load = async () => {
-    const [{ data: inv }, { data: allInvestments }, { data: fundedExp }] = await Promise.all([
+    const [{ data: inv }, { data: allInvestments }, { data: fundedExp }, { data: invRows }, { data: expRows }] = await Promise.all([
       supabase.from("investors").select("*").order("created_at", { ascending: true }),
       supabase.from("investments").select("*").order("invested_date", { ascending: false }),
       supabase.from("expenditures").select("*").not("investor_id", "is", null).order("expense_date", { ascending: false }),
+      supabase.from("invoices").select("amount").neq("invoice_type", "proforma"),
+      supabase.from("expenditures").select("amount"),
     ]);
+    setBiz({
+      revenue: (invRows || []).reduce((t, r) => t + Number(r.amount || 0), 0),
+      expenditure: (expRows || []).reduce((t, r) => t + Number(r.amount || 0), 0),
+    });
     setInvestors(inv || []);
     const byInvestor = {};
     (allInvestments || []).forEach((r) => {
@@ -192,6 +199,16 @@ function Investors() {
   const cashTotal = Object.values(investmentsByInvestor).flat().reduce((s, r) => s + Number(r.amount || 0), 0);
   const fundedTotal = Object.values(fundedExpByInvestor).flat().reduce((s, r) => s + Number(r.amount || 0), 0);
   const totalInvested = cashTotal + fundedTotal;
+  // each investor's share of the business = their money in / all money in. The business result (invoiced revenue minus
+  // expenditure) is split in that same ratio; return % = their part of the result against what they put in.
+  const net = biz.revenue - biz.expenditure;
+  const perInvestor = investors.map((inv) => {
+    const put = (investmentsByInvestor[inv.id] || []).reduce((t, r) => t + Number(r.amount || 0), 0) + (fundedExpByInvestor[inv.id] || []).reduce((t, r) => t + Number(r.amount || 0), 0);
+    const sharePct = totalInvested > 0 ? (put / totalInvested) * 100 : 0;
+    const part = totalInvested > 0 ? (net * put) / totalInvested : 0;
+    return { inv, put, sharePct, part, retPct: put > 0 ? (part / put) * 100 : 0 };
+  });
+  const pct = (v) => `${v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%`;
 
   return (
     <div className="space-y-4">
@@ -204,6 +221,40 @@ function Investors() {
           <Plus size={15} /> Add investor
         </Btn>
       </div>
+      {investors.length > 0 && (
+        <Card className="p-4" data-investor-summary>
+          <div className="flex items-start justify-between flex-wrap gap-3 mb-3">
+            <div>
+              <h3 className="font-semibold text-sm">Investor share &amp; profit / loss</h3>
+              <p className="text-xs text-stone-500">Share % = investor's money ÷ total invested. Business result = invoiced revenue (proforma excluded) − expenditure, split in the same ratio.</p>
+            </div>
+            <div className={`text-right rounded-lg px-3 py-1.5 ${net >= 0 ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"}`}>
+              <div className="text-[10px] uppercase tracking-wide">{net >= 0 ? "Business profit" : "Business loss"}</div>
+              <div className="font-mono font-semibold">{fmtMoney(Math.abs(net))}{totalInvested > 0 && <span className="text-xs ml-1">({pct((net / totalInvested) * 100)} of capital)</span>}</div>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase text-stone-500 border-b border-stone-200"><th className="py-1.5">Investor</th><th className="text-right">Invested</th><th className="text-right">Share</th><th className="text-right">Profit / loss</th><th className="text-right">Profit % / loss %</th></tr></thead>
+              <tbody>
+                {perInvestor.map(({ inv, put, sharePct, part, retPct }) => (
+                  <tr key={inv.id} className="border-b border-stone-100">
+                    <td className="py-1.5 font-medium">{inv.name}</td>
+                    <td className="text-right font-mono">{fmtMoney(put)}</td>
+                    <td className="text-right font-mono">
+                      <span className="inline-flex items-center gap-1.5"><span className="hidden sm:inline-block w-16 h-1.5 rounded bg-stone-100 overflow-hidden"><span className="block h-full bg-indigo-500" style={{ width: `${Math.min(100, sharePct)}%` }} /></span>{sharePct.toFixed(1)}%</span>
+                    </td>
+                    <td className={`text-right font-mono ${part >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{part >= 0 ? "+" : "−"}{fmtMoney(Math.abs(part))}</td>
+                    <td className={`text-right font-mono font-semibold ${retPct >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{retPct >= 0 ? "Profit " : "Loss "}{pct(Math.abs(retPct))}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot><tr className="text-xs text-stone-500"><td className="pt-1.5">Total</td><td className="text-right font-mono pt-1.5">{fmtMoney(totalInvested)}</td><td className="text-right font-mono pt-1.5">{totalInvested > 0 ? "100.0%" : "—"}</td><td className="text-right font-mono pt-1.5">{net >= 0 ? "+" : "−"}{fmtMoney(Math.abs(net))}</td><td></td></tr></tfoot>
+            </table>
+          </div>
+          <p className="text-[11px] text-stone-400 mt-2">Revenue {fmtMoney(biz.revenue)} − expenditure {fmtMoney(biz.expenditure)}. If investors agreed a fixed profit-sharing ratio different from the money put in, tell me and I'll use that ratio instead.</p>
+        </Card>
+      )}
       <SearchBox value={q} onChange={setQ} placeholder="Search investor…" className="max-w-xl" />
       <div className="grid md:grid-cols-2 gap-3">
         {investors.filter((inv) => matchQ(q, inv)).map((inv) => {
@@ -224,7 +275,10 @@ function Investors() {
                   <button onClick={() => removeInvestor(inv.id)} className="text-stone-400 hover:text-rose-700 p-1"><Trash2 size={14} /></button>
                 </div>
               </div>
-              <div className="text-xl font-mono font-semibold mt-2">{fmtMoney(total)}</div>
+              <div className="flex items-baseline gap-2 mt-2">
+                <div className="text-xl font-mono font-semibold">{fmtMoney(total)}</div>
+                {totalInvested > 0 && <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">{((total / totalInvested) * 100).toFixed(1)}% share</span>}
+              </div>
               <div className="text-xs text-stone-400 mb-3">
                 {cashEntries.length} cash investment{cashEntries.length === 1 ? "" : "s"}
                 {funded > 0 && <> · {fmtMoney(funded)} funded purchases ({fundedEntries.length})</>}
@@ -575,7 +629,7 @@ function OrderProfitability() {
     const [{ data: ord }, { data: finance }, { data: invoices }, { data: payments }, { data: labor }, { data: employees }, { data: linkedExpenditures }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status").order("order_date", { ascending: false }),
       supabase.from("order_finance").select("*"),
-      supabase.from("invoices").select("linked_order_id, amount").not("linked_order_id", "is", null),
+      supabase.from("invoices").select("linked_order_id, amount").neq("invoice_type", "proforma").not("linked_order_id", "is", null),
       supabase.from("order_payments").select("order_id, amount"),
       supabase.from("order_labor").select("*"),
       supabase.from("employees").select("id, base_salary"),
@@ -974,7 +1028,7 @@ function Payments({ profile }) {
     const [{ data: ord }, { data: pay }, { data: inv }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status, due_date").order("order_date", { ascending: false }),
       supabase.from("order_payments").select("order_id, amount"),
-      supabase.from("invoices").select("linked_order_id, amount").not("linked_order_id", "is", null),
+      supabase.from("invoices").select("linked_order_id, amount").neq("invoice_type", "proforma").not("linked_order_id", "is", null),
     ]);
     const invd = {};
     (inv || []).forEach((i) => (invd[i.linked_order_id] = (invd[i.linked_order_id] || 0) + Number(i.amount || 0)));
@@ -1272,7 +1326,7 @@ export function PurchaseRequests({ profile }) {
             <Card key={r.id} className="p-4">
               <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div>
-                  <div className="font-semibold text-sm">{r.category} — {r.item}</div>
+                  <div className="font-semibold text-sm">{r.category} — {r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}</div>
                   <div className="text-xs text-stone-500">
                     {r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}₹{Number(r.amount).toLocaleString("en-IN")}{r.vendor ? ` · ${r.vendor}` : ""}
                   </div>
@@ -1363,7 +1417,7 @@ export function PurchaseRequests({ profile }) {
 }
 
 function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) {
-  const [f, setF] = useState({ category: "Fabric", item: "", quantity: "", unit: "", amount: "", vendor: "", order_id: "", investor_id: "", notes: "" });
+  const [f, setF] = useState({ category: "Fabric", item: "", size: "", quantity: "", unit: "", amount: "", vendor: "", order_id: "", investor_id: "", notes: "" });
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
@@ -1373,6 +1427,7 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
     const { error } = await supabase.from("purchase_requests").insert({
       category: f.category,
       item: f.item,
+      size: f.category === "Accessories" && f.size.trim() ? f.size.trim() : null,
       quantity: f.quantity === "" ? null : Number(f.quantity),
       unit: f.unit || null,
       amount: Number(f.amount) || 0,
@@ -1401,6 +1456,9 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
           <input required className={inputCls} value={f.item} onChange={set("item")}
             placeholder={f.category === "Accessories" ? "e.g. Elastic 20mm, collar cups, buttons" : f.category === "Machine" ? "e.g. JUKI single needle" : f.category === "Fabric" ? "e.g. Single jersey, navy" : "Item name"} />
         </Field>
+        {f.category === "Accessories" && (
+          <Field label="Size (collar & cuffs: e.g. 16 in / M · elastic: width · thread: count)"><input className={inputCls} value={f.size} onChange={set("size")} placeholder="e.g. Collar 7 in, Cuff 4.5 in" /></Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Quantity"><input type="number" min="0" step="any" className={inputCls} value={f.quantity} onChange={set("quantity")} /></Field>
           <Field label="Unit"><input className={inputCls} value={f.unit} onChange={set("unit")} placeholder="kg, m, pcs, rolls" /></Field>
@@ -1565,7 +1623,7 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
   const [mode, setMode] = useState("existing");
   const [inv, setInv] = useState({
     id: "", fabric_type: "", color: "", weight_gsm: "", kg: "", meters: "",
-    category: "Elastic", name: "", unit: row.unit || "", quantity: row.quantity ?? "",
+    category: /collar|cuff/i.test(row.item || "") ? "Collar & Cuffs" : "Elastic", name: "", size: row.size || "", unit: row.unit || "", quantity: row.quantity ?? "",
     model: "JUKI", model_other: "", machine_type: row.item || "", machine_id: "", part_name: row.item || "",
   });
   const [saving, setSaving] = useState(false);
@@ -1575,7 +1633,7 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
     (async () => {
       const [{ data: f }, { data: i }, { data: m }] = await Promise.all([
         supabase.from("inventory_fabric").select("id, fabric_type, color, stock_kg, stock_meters").order("fabric_type"),
-        supabase.from("inventory_items").select("id, name, category, quantity, unit").order("name"),
+        supabase.from("inventory_items").select("id, name, category, size, quantity, unit").order("name"),
         supabase.from("inventory_machines").select("id, model, model_other, machine_type, working_condition"),
       ]);
       setFabrics(f || []);
@@ -1594,7 +1652,7 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
       payload = { mode, id: inv.id, fabric_type: inv.fabric_type, color: inv.color, weight_gsm: inv.weight_gsm, kg: num(inv.kg) ?? 0, meters: num(inv.meters) ?? 0 };
     } else if (row.category === "Accessories") {
       if (mode === "existing" && !inv.id) return alert("Select which item to add to.");
-      payload = { mode, id: inv.id, category: inv.category, name: inv.name, unit: inv.unit, quantity: num(inv.quantity) ?? 0 };
+      payload = { mode, id: inv.id, category: inv.category, name: inv.name, size: inv.size, unit: inv.unit, quantity: num(inv.quantity) ?? 0 };
     } else if (row.category === "Machine") {
       payload = { model: inv.model, model_other: inv.model_other, machine_type: inv.machine_type, quantity: num(inv.quantity) ?? 1 };
     } else if (row.category === "Spare Parts") {
@@ -1661,17 +1719,18 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
               <Field label="Item">
                 <select className={inputCls} value={inv.id} onChange={set("id")}>
                   <option value="">— select —</option>
-                  {items.map((i) => <option key={i.id} value={i.id}>{i.category} · {i.name} (now {i.quantity} {i.unit})</option>)}
+                  {items.map((i) => <option key={i.id} value={i.id}>{i.category} · {i.name}{i.size ? ` · ${i.size}` : ""} (now {i.quantity} {i.unit})</option>)}
                 </select>
               </Field>
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Category">
                   <select className={inputCls} value={inv.category} onChange={set("category")}>
-                    {["Thread", "Elastic", "Accessory", "Other"].map((c) => <option key={c}>{c}</option>)}
+                    {["Thread", "Elastic", "Collar & Cuffs", "Accessory", "Other"].map((c) => <option key={c}>{c}</option>)}
                   </select>
                 </Field>
-                <Field label="Item name"><input required className={inputCls} value={inv.name} onChange={set("name")} placeholder="e.g. Collar cups" /></Field>
+                <Field label="Item name"><input required className={inputCls} value={inv.name} onChange={set("name")} placeholder="e.g. Collar & cuff set, navy" /></Field>
+                <Field label={inv.category === "Collar & Cuffs" ? "Collar size" : "Size / width"}><input required={inv.category === "Collar & Cuffs"} className={inputCls} value={inv.size} onChange={set("size")} placeholder={inv.category === "Collar & Cuffs" ? "e.g. 7 in or M" : "e.g. 20 mm"} /></Field>
                 <Field label="Unit"><input className={inputCls} value={inv.unit} onChange={set("unit")} placeholder="pcs, m, cones" /></Field>
               </div>
             )}

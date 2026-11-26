@@ -542,7 +542,7 @@ function CuttingModal({ orders, fabrics, usage = [], profile, entry, onClose, on
                 </div>
                 <select required aria-label={`Fabric ${i + 1}`} className={inputCls} value={l.fabricId} onChange={(e) => setLine(i, { fabricId: e.target.value })}>
                   <option value="">— select fabric from inventory —</option>
-                  {fabrics.map((f) => (
+                  {fabrics.filter((f) => f.id === l.fabricId || Number(f.stock_kg) > 0 || Number(f.stock_meters) > 0).map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.fabric_type}{f.color ? ` · ${f.color}` : ""}{f.weight_gsm ? ` · ${f.weight_gsm} GSM` : ""} — {f.stock_kg ?? 0} kg / {f.stock_meters ?? 0} m available
                     </option>

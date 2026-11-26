@@ -121,6 +121,14 @@ export default function Invoices({ isAdmin }) {
     load();
   };
 
+  const convertToInvoice = async (i) => {
+    if (!confirm(`Convert proforma ${i.invoice_number} into an actual invoice? It gets a new INV number.`)) return;
+    const n = invoices.filter((x) => (x.invoice_type || "invoice") === "invoice").length + 1;
+    const { error } = await supabase.from("invoices").update({ invoice_type: "invoice", invoice_number: `INV-${String(n).padStart(4, "0")}`, issue_date: todayStr() }).eq("id", i.id);
+    if (error) alert(`Couldn't convert:\n${error.message}${/invoice_type/.test(error.message) ? " (run migration_72.sql)" : ""}`);
+    load();
+  };
+
   const markPaid = async (id) => {
     await supabase.from("invoices").update({ status: "Paid" }).eq("id", id);
     load();
@@ -188,7 +196,7 @@ export default function Invoices({ isAdmin }) {
               const overdue = !isPaid && i.due_date && i.due_date < today;
               return (
                 <tr key={i.id} className="hover:bg-stone-50">
-                  <td className="px-4 py-2.5 font-medium">{i.invoice_number}{partOf[i.id] && <div className="text-[11px] font-normal text-stone-400">{partOf[i.id].order} · {partOf[i.id].of > 1 ? `part ${partOf[i.id].n} of ${partOf[i.id].of}` : "full order"}</div>}</td>
+                  <td className="px-4 py-2.5 font-medium">{i.invoice_number}{(i.invoice_type || "invoice") === "proforma" && <span className="ml-1.5 text-[10px] uppercase px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 align-middle">Proforma</span>}{partOf[i.id] && <div className="text-[11px] font-normal text-stone-400">{partOf[i.id].order} · {partOf[i.id].of > 1 ? `part ${partOf[i.id].n} of ${partOf[i.id].of}` : "full order"}</div>}</td>
                   <td className="px-4 py-2.5">{i.customer_name}</td>
                   <td className="px-4 py-2.5 text-stone-500">{i.issue_date}</td>
                   <td className="px-4 py-2.5 text-stone-500">{i.due_date || "—"}</td>
@@ -209,6 +217,9 @@ export default function Invoices({ isAdmin }) {
                       <button onClick={() => setPrintInvoice({ ...i, advance_received: i.linked_order_id ? paid : i.advance_received })} className="text-stone-400 hover:text-indigo-700 p-1" title="Print">
                         <Receipt size={14} />
                       </button>
+                      {(i.invoice_type || "invoice") === "proforma" && (
+                        <button onClick={() => convertToInvoice(i)} className="text-violet-500 hover:text-violet-800 text-[11px] px-1.5 border border-violet-200 rounded" title="Turn this proforma into the actual invoice">→ Invoice</button>
+                      )}
                       {!isPaid && (
                         <button onClick={() => markPaid(i.id)} className="text-stone-400 hover:text-emerald-700 p-1" title="Mark paid">
                           <Check size={14} />
@@ -327,9 +338,12 @@ function InvoiceModal({ settings = {}, inv, invoices = [], orders, onClose, onSa
       ? [{ description: "Item", quantity: 1, price: inv.amount }]
       : [{ description: "", quantity: 1, price: "" }];
 
+  const typeOf = (i) => i.invoice_type || "invoice";
+  const nextNo = (t) => `${t === "proforma" ? "PI" : "INV"}-${String(invoices.filter((i) => typeOf(i) === t).length + 1).padStart(4, "0")}`;
   const [f, setF] = useState({
     id: inv.id || null,
-    invoice_number: inv.invoice_number || `INV-${String(count + 1).padStart(4, "0")}`,
+    invoice_type: inv.invoice_type || "invoice",
+    invoice_number: inv.invoice_number || nextNo(inv.invoice_type || "invoice"),
     customer_name: inv.customer_name || "",
     linked_order_id: inv.linked_order_id || "",
     issue_date: inv.issue_date || todayStr(),
@@ -464,6 +478,15 @@ function InvoiceModal({ settings = {}, inv, invoices = [], orders, onClose, onSa
           });
         }}
       >
+        <Field label="Document type">
+          <div className="flex gap-2">
+            {[["invoice", "Invoice", "Final bill — payments and stock are settled against this"], ["proforma", "Proforma invoice", "Advance quotation sent before supply — not a tax document"]].map(([k, label, hint]) => (
+              <button key={k} type="button" title={hint}
+                onClick={() => setF((p) => ({ ...p, invoice_type: k, invoice_number: !inv.id && /^(PI|INV)-\d+$/.test(p.invoice_number) ? nextNo(k) : p.invoice_number }))}
+                className={`flex-1 text-sm px-3 py-2 rounded-lg border ${f.invoice_type === k ? "bg-indigo-700 text-white border-indigo-700" : "bg-white text-stone-600 border-stone-200"}`}>{label}</button>
+            ))}
+          </div>
+        </Field>
         <Field label="Invoice number">
           <input className={inputCls} value={f.invoice_number} onChange={(e) => setF({ ...f, invoice_number: e.target.value })} />
         </Field>

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Shirt, Plus, Pencil, Trash2, X, ClipboardList, Truck, Link as LinkIcon, Copy, Check, Users, FileText, Send, Star, AlertTriangle, Calculator } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { Shirt, Plus, Pencil, Trash2, X, ClipboardList, Truck, Link as LinkIcon, Copy, Check, Users, FileText, Send, Star, AlertTriangle, Calculator, Search, ChevronDown, ArrowDown, ArrowUp } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn } from "./ui";
 import { todayStr, HOUR_SLOTS, orderItemsRequired, ORDER_STATUSES, ORDER_STATUS_COLORS, buildItemBreakdown, computeLaborCost, fmtMoney, DELAY_CAUSES, FEEDBACK_ITEMS, isOrderOverdue, daysBetween } from "../lib/helpers";
@@ -43,6 +43,9 @@ export default function Orders({ profile }) {
   const [q, setQ] = useState("");
   const [monthF, setMonthF] = useState(""); // "" = all months, else YYYY-MM (by order date)
   const [sortDir, setSortDir] = useState("desc"); // newest first by default
+  const [statusF, setStatusF] = useState("");
+  const [expanded, setExpanded] = useState({});
+  const toggle = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
   const [costOrder, setCostOrder] = useState(null);
   const [sendAgreementOrder, setSendAgreementOrder] = useState(null);
   const [feedbackOrder, setFeedbackOrder] = useState(null);
@@ -163,8 +166,17 @@ export default function Orders({ profile }) {
   const matches = (o) =>
     (!needle || [o.order_number, o.customer_name, o.status, ...(o.items || []).map((i) => i.description)].some((v) => String(v || "").toLowerCase().includes(needle))) &&
     (!monthF || (o.order_date || "").startsWith(monthF));
-  const shownOrders = (view === "active" ? activeOrders : doneOrders)
+  const baseList = view === "active" ? activeOrders : doneOrders;
+  const statusCounts = ORDER_STATUSES.map((s) => [s, baseList.filter((o) => o.status === s).length]).filter(([, n]) => n > 0);
+  const fmtDate = (d) => { if (!d) return "—"; const [y, m, dd] = String(d).slice(0, 10).split("-"); return y && m && dd ? `${dd}/${m}/${y}` : String(d); };
+  const todayIso = todayStr();
+  const overdueCount = activeOrders.filter((o) => isOrderOverdue(o, todayIso)).length;
+  const dueSoon = activeOrders.filter((o) => o.due_date && o.due_date >= todayIso && daysBetween(todayIso, o.due_date) <= 7).length;
+  const totalReqAll = activeOrders.reduce((t, o) => t + orderItemsRequired(o.items), 0);
+  const totalMadeAll = activeOrders.reduce((t, o) => t + buildItemBreakdown(o.items, progressByOrder[o.id] || [], deliveriesByOrder[o.id] || []).reduce((s, b) => s + b.completed, 0), 0);
+  const shownOrders = baseList
     .filter(matches)
+    .filter((o) => !statusF || o.status === statusF)
     .sort((a, b) => {
       const c = String(a.order_date || "").localeCompare(String(b.order_date || "")) || String(a.order_number || "").localeCompare(String(b.order_number || ""));
       return sortDir === "asc" ? c : -c;
@@ -180,211 +192,261 @@ export default function Orders({ profile }) {
         ))}
       </div>
       {(<>
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="text-lg font-semibold">{view === "active" ? `Orders (${shownOrders.length}${shownOrders.length !== activeOrders.length ? ` of ${activeOrders.length}` : ""})` : `Completed orders (${shownOrders.length})`}</h2>
+      <div className="flex items-end justify-between gap-2 flex-wrap">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-stone-900">{view === "active" ? "Production orders" : "Completed orders"}</h2>
+          <p className="text-xs text-stone-500 mt-0.5">{view === "active" ? "Track every order from confirmation to delivery — status, due dates, quality and dispatch approvals." : "Orders delivered to and received by the customer."}</p>
+        </div>
         {view === "completed" ? null : (
           <Btn onClick={() => setModal({})}>
             <Plus size={15} /> New order
           </Btn>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <input className={inputCls + " flex-1 min-w-[200px]"} placeholder="Search by order name / number, customer or item…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className={inputCls + " w-auto"} value={monthF} onChange={(e) => setMonthF(e.target.value)}>
-          <option value="">All months</option>
-          {monthOptions.map((mk) => <option key={mk} value={mk}>{monthLabel(mk)}</option>)}
-        </select>
-        <select className={inputCls + " w-auto"} value={sortDir} onChange={(e) => setSortDir(e.target.value)}>
-          <option value="desc">Date: newest first</option>
-          <option value="asc">Date: oldest first</option>
-        </select>
-        {(q || monthF) && <button onClick={() => { setQ(""); setMonthF(""); }} className="text-xs text-indigo-700 hover:underline">Clear</button>}
+      {/* summary tiles */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          ["Active orders", activeOrders.length, "In the factory or in transit", "text-indigo-700 bg-indigo-50"],
+          ["Overdue", overdueCount, overdueCount ? "Past the due date" : "All on schedule", overdueCount ? "text-rose-700 bg-rose-50" : "text-emerald-700 bg-emerald-50"],
+          ["Due in 7 days", dueSoon, "Needs attention this week", "text-amber-700 bg-amber-50"],
+          ["Pieces made / ordered", `${totalMadeAll}/${totalReqAll}`, totalReqAll ? `${Math.round((totalMadeAll / totalReqAll) * 100)}% of active volume` : "—", "text-stone-700 bg-stone-100"],
+        ].map(([label, value, sub, tone]) => (
+          <div key={label} className="bg-white border border-stone-200 rounded-xl px-4 py-3 shadow-sm">
+            <div className="text-[11px] uppercase tracking-wide text-stone-500 font-medium">{label}</div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-semibold tracking-tight text-stone-900">{value}</span>
+              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${tone}`}>{sub}</span>
+            </div>
+          </div>
+        ))}
       </div>
-      <div className="grid gap-3">
-        {shownOrders.map((o) => {
-          const breakdown = buildItemBreakdown(o.items, progressByOrder[o.id] || [], deliveriesByOrder[o.id] || []);
-          const totalRequired = orderItemsRequired(o.items);
-          const totalDelivered = breakdown.reduce((s, b) => s + b.delivered, 0);
-          const totalPending = breakdown.reduce((s, b) => s + b.pending, 0);
-          const todayDone = todayTotals[o.id] || 0;
-          const overdue = isOrderOverdue(o, todayStr());
-          const daysLate = overdue ? daysBetween(o.due_date, todayStr()) : 0;
-          const rca = rcaByOrder[o.id];
-          const fb = feedbackByOrder[o.id];
-          const fbAvg = fb ? (() => { const v = Object.values(fb.ratings || {}).map(Number); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; })() : 0;
-          const agr = o.agreement_status || "Not sent";
-          return (
-            <Card key={o.id} className={`p-4 ${overdue ? "border-rose-400 bg-rose-50/60 ring-1 ring-rose-200" : ""}`}>
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div>
-                  <div className="font-semibold flex items-center gap-2 flex-wrap">
-                    <span className={overdue ? "text-rose-700" : ""}>{o.order_number} — {o.customer_name}</span>
-                    {overdue && <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 bg-rose-600 text-white flex items-center gap-1"><AlertTriangle size={11} /> {daysLate} day{daysLate === 1 ? "" : "s"} overdue</span>}
-                    {(overdue || rca) && (
-                      <button onClick={() => setRcaOrder({ order: o, nextStatus: null })} className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${rca ? "bg-stone-100 text-stone-600" : "bg-rose-100 text-rose-800"}`}>
-                        {rca ? "RCA done" : "RCA needed"}
-                      </button>
-                    )}
-                    <span className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${agr === "Agreed" ? "bg-emerald-100 text-emerald-800" : agr === "Disagreed" ? "bg-rose-600 text-white" : agr === "Sent" ? "bg-amber-100 text-amber-800" : "bg-stone-100 text-stone-500"}`}>
-                      {agr === "Agreed" ? "Customer agreed" : agr === "Disagreed" ? "Customer disagreed" : agr === "Sent" ? "Agreement sent" : "Agreement not sent"}
-                    </span>
-                    {fb && <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-amber-50 text-amber-800">Feedback {fbAvg.toFixed(1)}★</span>}
-                  </div>
-                  <div className="text-sm text-stone-500">
-                    {(o.items || []).length === 0 ? "No items" : (o.items || []).map((it, i) => (
-                      <span key={i}>{i > 0 ? ", " : ""}{it.description} × {it.quantity}
-                        {it.added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title={`Item added from the Cutting module${it.added_at ? ` on ${String(it.added_at).slice(0, 10)}` : ""}`}>added by {it.added_by_role === "cutting_master" ? "Cutting Master" : it.added_by_role === "cutting" ? "Cutter" : "Cutting"} {it.added_by}</span>}
-                        {!it.added_by && it.size_added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title="Size range added from the Cutting module">sizes added by {it.size_added_by}</span>}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="text-xs text-stone-400 mt-1 flex flex-wrap gap-x-3">
-                    <span>Ordered {o.order_date}</span>
-                    <span>Planned {o.planned_start_date || "—"} → {o.planned_end_date || "—"}</span>
-                    <span className={overdue ? "text-rose-700 font-semibold" : ""}>Due {o.due_date || "—"}</span>
-                  </div>
-                  {o.daily_target > 0 && (
-                    <div className="text-xs text-stone-500 mt-1">Today: {todayDone}/{o.daily_target} items</div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={o.status}
-                    onChange={(e) => setStatus(o.id, e.target.value)}
-                    className={`text-xs font-medium rounded-full px-2 py-1 border-0 ${ORDER_STATUS_COLORS[o.status]}`}
-                  >
-                    {ORDER_STATUSES.map((s) => {
-                      const why = statusBlock(o, s, profile?.role);
-                      return <option key={s} value={s} disabled={!!why}>{s}{why ? ` (${why})` : ""}</option>;
-                    })}
-                  </select>
-                  <span
-                    className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${o.quality_status === "Approved" ? "bg-emerald-100 text-emerald-800" : o.quality_status === "Rejected" ? "bg-rose-100 text-rose-800" : "bg-stone-100 text-stone-500"}`}
-                    title="Set by the Quality Manager in the Quality tab"
-                  >
-                    {o.quality_status === "Approved" ? "QC approved" : o.quality_status === "Rejected" ? "QC rejected" : "QC pending"}
-                  </span>
-                  {o.quality_status === "Approved" && o.status !== "Completed" && (
-                    <span
-                      className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${o.dispatch_status === "Approved" ? "bg-emerald-100 text-emerald-800" : o.dispatch_status === "Rejected" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}
-                      title="Dispatch approval: Production Manager, then General Manager (Quality tab)"
-                    >
-                      {o.dispatch_status === "Approved" ? "Dispatch approved" : o.dispatch_status === "Pending GM" ? "Dispatch: awaiting GM" : o.dispatch_status === "Rejected" ? "Dispatch rejected" : "Dispatch: awaiting PM"}
-                    </span>
-                  )}
-                  {o.status === "Shipped" && (
-                    <button
-                      onClick={() => { if (window.confirm(`Mark ${o.order_number} as delivered to the customer? It will move to Completed.`)) setStatus(o.id, "Completed"); }}
-                      className="text-[11px] font-medium rounded-full px-2.5 py-1 bg-emerald-600 text-white hover:bg-emerald-700"
-                    >
-                      Mark delivered
-                    </button>
-                  )}
-                  {o.status === "Shipped" && ["admin", "gm", "pm"].includes(profile?.role) && (
-                    <button onClick={() => setRejectOrder(o)} className="text-[11px] font-medium rounded-full px-2.5 py-1 bg-rose-600 text-white hover:bg-rose-700" title="The customer rejected the goods">
-                      Customer rejected
-                    </button>
-                  )}
-                  <button onClick={() => setTrackOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Customer tracking link">
-                    <LinkIcon size={14} />
-                  </button>
-                  {profile?.role === "admin" && (
-                    <button onClick={() => setCostOrder({ order: o, made: breakdown.reduce((sum, b) => sum + b.completed, 0) })} className="text-stone-400 hover:text-emerald-700 p-1" title="Actual cost of this order">
-                      <Calculator size={14} />
-                    </button>
-                  )}
-                  <button onClick={() => setSendAgreementOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Send agreement to customer (agree / disagree link)">
-                    <Send size={14} />
-                  </button>
-                  <button onClick={() => setFeedbackOrder(o)} className="text-stone-400 hover:text-amber-600 p-1" title="Customer feedback link">
-                    <Star size={14} />
-                  </button>
-                  <button onClick={() => setSpecOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Order spec — fabric, colours, image, fabric & accessories requirement, purchase request" data-spec-btn>
-                    <Shirt size={14} />
-                  </button>
-                  <button onClick={() => setAgreementOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Generate order agreement">
-                    <FileText size={14} />
-                  </button>
-                  <button onClick={() => setDeliveryOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Deliveries">
-                    <Truck size={14} />
-                  </button>
-                  <button onClick={() => setLaborOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Manpower / labor cost">
-                    <Users size={14} />
-                  </button>
-                  <button onClick={() => setProgressOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Track progress">
-                    <ClipboardList size={14} />
-                  </button>
-                  <button onClick={() => setModal(o)} className="text-stone-400 hover:text-indigo-700 p-1" title="Edit order">
-                    <Pencil size={14} />
-                  </button>
-                  <button onClick={() => remove(o.id)} className="text-stone-400 hover:text-rose-700 p-1">
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
 
-              {o.status === "Rejected by Customer" && (
-                <div className="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm">
-                  <div className="font-semibold text-rose-800 flex items-center gap-1.5"><AlertTriangle size={14} /> Rejected by the customer</div>
-                  <div className="text-rose-900 mt-0.5">{o.customer_reject_reason || "No reason recorded."}</div>
-                  <div className="text-[11px] text-rose-700 mt-0.5">{o.customer_rejected_by ? `Recorded by ${o.customer_rejected_by}` : ""}{o.customer_rejected_at ? ` on ${String(o.customer_rejected_at).slice(0, 10)}` : ""}</div>
-                  {["admin", "gm", "pm"].includes(profile?.role) && (
-                    <div className="flex gap-2 mt-2 flex-wrap">
-                      <button onClick={() => setStatus(o.id, "Shipped")} className="text-[11px] font-medium rounded-full px-2.5 py-1 bg-indigo-700 text-white hover:bg-indigo-800">Goods sent again (back to Shipped)</button>
-                      <button onClick={() => { if (window.confirm(`The customer finally accepted ${o.order_number}? It will move to Completed.`)) setStatus(o.id, "Completed"); }} className="text-[11px] font-medium rounded-full px-2.5 py-1 bg-emerald-600 text-white hover:bg-emerald-700">Customer accepted (Completed)</button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {(() => {
-                const ls = lotsByOrder[o.id] || [];
-                const live = ls.filter((l) => l.status !== "Rejected");
-                if (!live.length) return null;
-                const waiting = live.filter((l) => l.status !== "Approved").length;
-                const ready = live.filter((l) => l.status === "Approved").length;
+      {/* toolbar */}
+      <div className="bg-white border border-stone-200 rounded-xl shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 p-3 border-b border-stone-100">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search size={15} className="absolute left-3 top-2.5 text-stone-400" />
+            <input className={inputCls + " pl-9"} placeholder="Search order no., customer, item or status…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search orders" />
+          </div>
+          <select className={inputCls} style={{ width: "auto" }} value={monthF} onChange={(e) => setMonthF(e.target.value)} aria-label="Month">
+            <option value="">All months</option>
+            {monthOptions.map((mk) => <option key={mk} value={mk}>{monthLabel(mk)}</option>)}
+          </select>
+          {(q || monthF || statusF) && <button onClick={() => { setQ(""); setMonthF(""); setStatusF(""); }} className="text-xs text-indigo-700 hover:underline px-1">Clear filters</button>}
+        </div>
+        <div className="flex flex-wrap gap-1.5 px-3 py-2 border-b border-stone-100 bg-stone-50/60">
+          <button onClick={() => setStatusF("")} className={`text-xs px-2.5 py-1 rounded-full border ${!statusF ? "bg-stone-800 text-white border-stone-800" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"}`}>All <span className="opacity-70">{baseList.length}</span></button>
+          {statusCounts.map(([s, n]) => (
+            <button key={s} onClick={() => setStatusF(statusF === s ? "" : s)} className={`text-xs px-2.5 py-1 rounded-full border ${statusF === s ? "bg-stone-800 text-white border-stone-800" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"}`}>{s} <span className="opacity-70">{n}</span></button>
+          ))}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[980px]" data-testid="orders-table">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wide text-stone-500 border-b border-stone-200 bg-stone-50">
+                <th className="text-left font-semibold px-4 py-2.5">Order</th>
+                <th className="text-left font-semibold px-3 py-2.5">Items</th>
+                <th className="text-left font-semibold px-3 py-2.5 whitespace-nowrap">
+                  <button onClick={() => setSortDir(sortDir === "desc" ? "asc" : "desc")} className="inline-flex items-center gap-1 uppercase tracking-wide font-semibold hover:text-stone-800" title="Sort by order date">
+                    Date {sortDir === "desc" ? <ArrowDown size={12} /> : <ArrowUp size={12} />}
+                  </button>
+                </th>
+                <th className="text-left font-semibold px-3 py-2.5 whitespace-nowrap">Due date</th>
+                <th className="text-left font-semibold px-3 py-2.5 w-44">Progress</th>
+                <th className="text-left font-semibold px-3 py-2.5">Status</th>
+                <th className="text-left font-semibold px-3 py-2.5">Approvals</th>
+                <th className="text-right font-semibold px-4 py-2.5">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shownOrders.map((o) => {
+                const breakdown = buildItemBreakdown(o.items, progressByOrder[o.id] || [], deliveriesByOrder[o.id] || []);
+                const totalRequired = orderItemsRequired(o.items);
+                const totalDelivered = breakdown.reduce((s, b) => s + b.delivered, 0);
+                const totalPending = breakdown.reduce((s, b) => s + b.pending, 0);
+                const totalMade = breakdown.reduce((s, b) => s + b.completed, 0);
+                const pctDone = totalRequired > 0 ? Math.min(100, Math.round((totalMade / totalRequired) * 100)) : 0;
+                const todayDone = todayTotals[o.id] || 0;
+                const overdue = isOrderOverdue(o, todayStr());
+                const daysLate = overdue ? daysBetween(o.due_date, todayStr()) : 0;
+                const rca = rcaByOrder[o.id];
+                const fb = feedbackByOrder[o.id];
+                const fbAvg = fb ? (() => { const v = Object.values(fb.ratings || {}).map(Number); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; })() : 0;
+                const agr = o.agreement_status || "Not sent";
+                const open = !!expanded[o.id];
+                const items = o.items || [];
+                const tools = [
+                  [LinkIcon, "Tracking link", () => setTrackOrder(o)],
+                  [Send, "Send agreement", () => setSendAgreementOrder(o)],
+                  [FileText, "Order agreement", () => setAgreementOrder(o)],
+                  [Star, "Customer feedback", () => setFeedbackOrder(o)],
+                  [Truck, "Deliveries", () => setDeliveryOrder(o)],
+                  [Users, "Manpower / labour", () => setLaborOrder(o)],
+                  ...(profile?.role === "admin" ? [[Calculator, "Actual cost", () => setCostOrder({ order: o, made: totalMade })]] : []),
+                ];
                 return (
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className="rounded-full px-2 py-0.5 bg-indigo-50 text-indigo-800">Partial dispatches: {live.length}</span>
-                    {waiting > 0 && <span className="rounded-full px-2 py-0.5 bg-amber-50 text-amber-800">{waiting} awaiting approval</span>}
-                    {ready > 0 && <span className="rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-800">{ready} approved for dispatch</span>}
-                  </div>
+                  <Fragment key={o.id}>
+                    <tr className={`border-b border-stone-100 align-top transition-colors hover:bg-indigo-50/30 ${open ? "bg-indigo-50/40" : ""} ${overdue ? "bg-rose-50/50" : ""}`} data-order-row={o.order_number}>
+                      <td className="px-4 py-3">
+                        <div className={`font-semibold ${overdue ? "text-rose-700" : "text-stone-900"}`}>{o.order_number}</div>
+                        <div className="text-stone-600 text-[13px] leading-tight">{o.customer_name}</div>
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          <span className={`text-[10px] font-medium rounded px-1.5 py-0.5 ${agr === "Agreed" ? "bg-emerald-50 text-emerald-700" : agr === "Disagreed" ? "bg-rose-600 text-white" : agr === "Sent" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-500"}`}>
+                            {agr === "Agreed" ? "Customer agreed" : agr === "Disagreed" ? "Customer disagreed" : agr === "Sent" ? "Agreement sent" : "Agreement not sent"}
+                          </span>
+                          {fb && <span className="text-[10px] font-medium rounded px-1.5 py-0.5 bg-amber-50 text-amber-800">{fbAvg.toFixed(1)}★</span>}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-[13px] text-stone-700 max-w-[260px]">
+                        {items.length === 0 ? <span className="text-stone-400">No items</span> : (
+                          <>
+                            {items.slice(0, 2).map((it, i) => (
+                              <div key={i} className="leading-snug">{it.description} <span className="text-stone-400">×</span> <span className="font-mono">{it.quantity}</span>
+                                {it.added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title={`Item added from the Cutting module${it.added_at ? ` on ${String(it.added_at).slice(0, 10)}` : ""}`}>added by {it.added_by_role === "cutting_master" ? "Cutting Master" : it.added_by_role === "cutting" ? "Cutter" : "Cutting"} {it.added_by}</span>}
+                                {!it.added_by && it.size_added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title="Size range added from the Cutting module">sizes added by {it.size_added_by}</span>}
+                              </div>
+                            ))}
+                            {items.length > 2 && <button onClick={() => toggle(o.id)} className="text-[11px] text-indigo-700 hover:underline">+{items.length - 2} more</button>}
+                          </>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap text-stone-600 font-mono text-[13px]">{fmtDate(o.order_date)}</td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className={`font-mono text-[13px] ${overdue ? "text-rose-700 font-semibold" : "text-stone-600"}`}>{fmtDate(o.due_date)}</div>
+                        {overdue && <div className="text-[10px] font-semibold text-rose-700 flex items-center gap-1 mt-0.5"><AlertTriangle size={10} /> {daysLate} day{daysLate === 1 ? "" : "s"} overdue</div>}
+                        {(overdue || rca) && (
+                          <button onClick={() => setRcaOrder({ order: o, nextStatus: null })} className={`mt-1 text-[10px] font-medium rounded px-1.5 py-0.5 ${rca ? "bg-stone-100 text-stone-600" : "bg-rose-100 text-rose-800"}`}>{rca ? "RCA done" : "RCA needed"}</button>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex items-center justify-between text-[11px] text-stone-500 mb-1"><span className="font-mono">{totalMade}/{totalRequired || "—"}</span><span className="font-semibold text-stone-700">{pctDone}%</span></div>
+                        <div className="h-1.5 rounded-full bg-stone-100 overflow-hidden"><div className={`h-full rounded-full ${pctDone >= 100 ? "bg-emerald-500" : overdue ? "bg-rose-500" : "bg-indigo-500"}`} style={{ width: `${pctDone}%` }} /></div>
+                        <div className="text-[10px] text-stone-400 mt-1">{totalDelivered} delivered{o.daily_target > 0 ? ` · today ${todayDone}/${o.daily_target}` : ""}</div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <select value={o.status} onChange={(e) => setStatus(o.id, e.target.value)} aria-label={`Status of ${o.order_number}`}
+                          style={{ width: "9.5rem" }}
+                          className={`text-xs font-semibold rounded-full pl-2.5 pr-6 py-1 border-0 cursor-pointer ${ORDER_STATUS_COLORS[o.status]}`}>
+                          {ORDER_STATUSES.map((s) => {
+                            const why = statusBlock(o, s, profile?.role);
+                            return <option key={s} value={s} disabled={!!why}>{s}{why ? ` (${why})` : ""}</option>;
+                          })}
+                        </select>
+                        {o.status === "Shipped" && (
+                          <div className="flex gap-1 mt-1.5 flex-wrap">
+                            <button onClick={() => { if (window.confirm(`Mark ${o.order_number} as delivered to the customer? It will move to Completed.`)) setStatus(o.id, "Completed"); }} className="text-[10px] font-medium rounded px-2 py-0.5 bg-emerald-600 text-white hover:bg-emerald-700">Mark delivered</button>
+                            {["admin", "gm", "pm"].includes(profile?.role) && <button onClick={() => setRejectOrder(o)} className="text-[10px] font-medium rounded px-2 py-0.5 bg-rose-600 text-white hover:bg-rose-700" title="The customer rejected the goods">Customer rejected</button>}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 ${o.quality_status === "Approved" ? "bg-emerald-50 text-emerald-700" : o.quality_status === "Rejected" ? "bg-rose-50 text-rose-700" : "bg-stone-100 text-stone-500"}`} title="Set by the Quality Manager in the Quality tab">
+                            {o.quality_status === "Approved" ? "QC approved" : o.quality_status === "Rejected" ? "QC rejected" : "QC pending"}
+                          </span>
+                          {o.quality_status === "Approved" && o.status !== "Completed" && (
+                            <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 ${o.dispatch_status === "Approved" ? "bg-emerald-50 text-emerald-700" : o.dispatch_status === "Rejected" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`} title="Dispatch approval: Production Manager, then General Manager (Quality tab)">
+                              {o.dispatch_status === "Approved" ? "Dispatch approved" : o.dispatch_status === "Pending GM" ? "Dispatch: awaiting GM" : o.dispatch_status === "Rejected" ? "Dispatch rejected" : "Dispatch: awaiting PM"}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
+                          <button onClick={() => setProgressOrder(o)} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-700 border border-indigo-200 rounded-md px-2 py-1 hover:bg-indigo-50" title="Track progress"><ClipboardList size={13} /> Progress</button>
+                          <button onClick={() => setSpecOrder(o)} className="text-stone-400 hover:text-indigo-700 p-1.5 rounded hover:bg-stone-100" title="Order spec — fabric, colours, image, fabric & accessories requirement, purchase request" data-spec-btn><Shirt size={15} /></button>
+                          <button onClick={() => setModal(o)} className="text-stone-400 hover:text-indigo-700 p-1.5 rounded hover:bg-stone-100" title="Edit order"><Pencil size={15} /></button>
+                          <button onClick={() => toggle(o.id)} className={`text-stone-400 hover:text-stone-800 p-1.5 rounded hover:bg-stone-100 ${open ? "bg-stone-100 text-stone-800" : ""}`} title={open ? "Hide details" : "Details and more actions"} aria-expanded={open} aria-label="Details"><ChevronDown size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                    {open && (
+                      <tr className="border-b border-stone-200 bg-stone-50/70">
+                        <td colSpan={8} className="px-4 py-4">
+                          <div className="grid lg:grid-cols-[1.3fr_1fr] gap-5">
+                            <div>
+                              <div className="text-[11px] uppercase tracking-wide text-stone-500 font-semibold mb-1.5">Schedule</div>
+                              <div className="text-xs text-stone-600 flex flex-wrap gap-x-5 gap-y-1 mb-3">
+                                <span>Ordered <b className="font-medium text-stone-800">{fmtDate(o.order_date)}</b></span>
+                                <span>Planned <b className="font-medium text-stone-800">{fmtDate(o.planned_start_date)} → {fmtDate(o.planned_end_date)}</b></span>
+                                <span>Due <b className={`font-medium ${overdue ? "text-rose-700" : "text-stone-800"}`}>{fmtDate(o.due_date)}</b></span>
+                              </div>
+                              <div className="text-[11px] uppercase tracking-wide text-stone-500 font-semibold mb-1.5">Items &amp; production</div>
+                              {breakdown.length > 0 ? (
+                                <div className="rounded-lg border border-stone-200 bg-white overflow-hidden">
+                                  <table className="w-full text-xs">
+                                    <thead><tr className="bg-stone-50 text-stone-500 text-[10px] uppercase"><th className="text-left px-3 py-1.5">Item</th><th className="text-right px-3">Made</th><th className="text-right px-3">Delivered</th><th className="text-right px-3">Pending</th></tr></thead>
+                                    <tbody>
+                                      {breakdown.map((b) => (
+                                        <tr key={b.description} className="border-t border-stone-100"><td className="px-3 py-1.5">{b.description}</td><td className="text-right px-3 font-mono">{b.completed}/{b.required}</td><td className="text-right px-3 font-mono">{b.delivered}</td><td className={`text-right px-3 font-mono ${b.pending > 0 ? "text-amber-700 font-medium" : "text-stone-400"}`}>{b.pending}</td></tr>
+                                      ))}
+                                    </tbody>
+                                    {totalRequired > 0 && <tfoot><tr className="border-t border-stone-200 bg-stone-50 text-stone-600 font-medium"><td className="px-3 py-1.5">Total</td><td className="text-right px-3 font-mono">{totalMade}/{totalRequired}</td><td className="text-right px-3 font-mono">{totalDelivered}</td><td className="text-right px-3 font-mono">{totalPending}</td></tr></tfoot>}
+                                  </table>
+                                </div>
+                              ) : <p className="text-xs text-stone-400">No items on this order.</p>}
+                              {items.length > 2 && (
+                                <div className="text-xs text-stone-600 mt-2">{items.map((it, i) => <span key={i}>{i ? ", " : ""}{it.description} × {it.quantity}</span>)}</div>
+                              )}
+                            </div>
+                            <div>
+                              <div className="text-[11px] uppercase tracking-wide text-stone-500 font-semibold mb-1.5">More actions</div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {tools.map(([Icon, label, fn]) => (
+                                  <button key={label} onClick={fn} className="inline-flex items-center gap-2 text-xs text-stone-700 bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 hover:border-indigo-300 hover:text-indigo-700 text-left"><Icon size={13} className="shrink-0" /> {label}</button>
+                                ))}
+                                <button onClick={() => remove(o.id)} className="inline-flex items-center gap-2 text-xs text-rose-700 bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 hover:bg-rose-50 text-left"><Trash2 size={13} className="shrink-0" /> Delete order</button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {o.status === "Rejected by Customer" && (
+                            <div className="mt-4 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm">
+                              <div className="font-semibold text-rose-800 flex items-center gap-1.5"><AlertTriangle size={14} /> Rejected by the customer</div>
+                              <div className="text-rose-900 mt-0.5">{o.customer_reject_reason || "No reason recorded."}</div>
+                              <div className="text-[11px] text-rose-700 mt-0.5">{o.customer_rejected_by ? `Recorded by ${o.customer_rejected_by}` : ""}{o.customer_rejected_at ? ` on ${String(o.customer_rejected_at).slice(0, 10)}` : ""}</div>
+                              {["admin", "gm", "pm"].includes(profile?.role) && (
+                                <div className="flex gap-2 mt-2 flex-wrap">
+                                  <button onClick={() => setStatus(o.id, "Shipped")} className="text-[11px] font-medium rounded-full px-2.5 py-1 bg-indigo-700 text-white hover:bg-indigo-800">Goods sent again (back to Shipped)</button>
+                                  <button onClick={() => { if (window.confirm(`The customer finally accepted ${o.order_number}? It will move to Completed.`)) setStatus(o.id, "Completed"); }} className="text-[11px] font-medium rounded-full px-2.5 py-1 bg-emerald-600 text-white hover:bg-emerald-700">Customer accepted (Completed)</button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {(() => {
+                            const ls = (lotsByOrder[o.id] || []).filter((l) => l.status !== "Rejected");
+                            const ds = deliveriesByOrder[o.id] || [];
+                            if (!ls.length && !ds.length) return null;
+                            const waiting = ls.filter((l) => l.status !== "Approved").length;
+                            const ready = ls.filter((l) => l.status === "Approved").length;
+                            const acc = ds.reduce((t, d) => t + (Number(d.accepted_qty) || 0), 0);
+                            const rej = ds.reduce((t, d) => t + (Number(d.rejected_qty) || 0), 0);
+                            const wait = ds.filter((d) => (d.customer_status || "Pending") === "Pending").reduce((t, d) => t + (Number(d.quantity) || 0), 0);
+                            return (
+                              <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                                {ls.length > 0 && <span className="rounded-full px-2 py-0.5 bg-indigo-50 text-indigo-800">Partial dispatches: {ls.length}</span>}
+                                {waiting > 0 && <span className="rounded-full px-2 py-0.5 bg-amber-50 text-amber-800">{waiting} awaiting approval</span>}
+                                {ready > 0 && <span className="rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-800">{ready} approved for dispatch</span>}
+                                {ds.length > 0 && <span className="rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-800">Customer accepted {acc}</span>}
+                                {rej > 0 && <span className="rounded-full px-2 py-0.5 bg-rose-100 text-rose-800 font-semibold">Customer rejected {rej}</span>}
+                                {wait > 0 && <span className="rounded-full px-2 py-0.5 bg-amber-50 text-amber-800">{wait} awaiting customer reply</span>}
+                              </div>
+                            );
+                          })()}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
-              })()}
-              {(() => {
-                const ds = deliveriesByOrder[o.id] || [];
-                if (!ds.length) return null;
-                const acc = ds.reduce((t, d) => t + (Number(d.accepted_qty) || 0), 0);
-                const rej = ds.reduce((t, d) => t + (Number(d.rejected_qty) || 0), 0);
-                const wait = ds.filter((d) => (d.customer_status || "Pending") === "Pending").reduce((t, d) => t + (Number(d.quantity) || 0), 0);
-                return (
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className="rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-800">Customer accepted {acc}</span>
-                    {rej > 0 && <span className="rounded-full px-2 py-0.5 bg-rose-100 text-rose-800 font-semibold">Customer rejected {rej}</span>}
-                    {wait > 0 && <span className="rounded-full px-2 py-0.5 bg-amber-50 text-amber-800">{wait} awaiting customer reply</span>}
-                  </div>
-                );
-              })()}
-              {breakdown.length > 0 && (
-                <div className="mt-3 border-t border-stone-100 pt-2 grid gap-1">
-                  {breakdown.map((b) => (
-                    <div key={b.description} className="flex items-center justify-between text-xs text-stone-500">
-                      <span className="w-28 truncate">{b.description}</span>
-                      <span className="font-mono">
-                        {b.completed}/{b.required} made · {b.delivered} delivered · <span className={b.pending > 0 ? "text-amber-700 font-medium" : ""}>{b.pending} pending</span>
-                      </span>
-                    </div>
-                  ))}
-                  {totalRequired > 0 && (
-                    <div className="text-xs text-stone-400 pt-0.5">
-                      Total: {totalDelivered}/{totalRequired} delivered, {totalPending} pending
-                    </div>
-                  )}
-                </div>
+              })}
+              {shownOrders.length === 0 && (
+                <tr><td colSpan={8} className="px-4 py-12 text-center text-stone-400 text-sm">{(q || monthF || statusF) ? "No orders match your search or filters." : view === "completed" ? "No completed orders yet. Orders move here once they are Shipped and then marked Completed after the customer receives them." : "No active orders. Add a new order."}</td></tr>
               )}
-            </Card>
-          );
-        })}
-        {shownOrders.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">{(q || monthF) ? "No orders match your search or month filter." : view === "completed" ? "No completed orders yet. Orders move here once they are Shipped and then marked Completed after the customer receives them." : "No active orders. Add a new order."}</Card>}
+            </tbody>
+          </table>
+        </div>
+        <div className="px-4 py-2 border-t border-stone-100 text-xs text-stone-500 flex justify-between"><span>Showing {shownOrders.length} of {baseList.length} {view === "active" ? "active" : "completed"} order{baseList.length === 1 ? "" : "s"}</span><span className="text-stone-400">Click ⌄ on a row for the schedule, item breakdown and more actions</span></div>
       </div>
       </>)}
       {modal && <OrderModal order={modal} rcaBlocked={!!modal.id && needsRca(modal)} onClose={() => setModal(null)} onSave={save} count={orders.length} canLinkSales={["admin", "gm", "pm"].includes(profile?.role)} />}

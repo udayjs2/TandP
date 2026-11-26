@@ -1,3 +1,12 @@
+## v94 — Orders page redesign, spec options, collar size, invoice types, investor share (run migration_72.sql)
+- **Production orders** is now a professional table: summary tiles (active, overdue, due in 7 days, pieces made), search, month and status chips, date-sortable columns, progress bars, QC / dispatch approval chips, and an expandable row with schedule, item breakdown and all other actions.
+- **Order spec:** cuff tipping type (single / double stripe) and placket colour; both appear in the picture, print sheets, requirement label and Quality Gate 1.
+- **Inventory & procurement:** new category *Collar & Cuffs*; every thread / elastic / collar item has a Size; purchase requests for accessories take a size, which carries into Inventory when goods are received.
+- **Cutting master** sees only fabric that is in stock (zero-stock rows are hidden in the fabric picker and in Inventory).
+- **Barcode scan counted twice** — fixed: the camera counts a label once per appearance, a repeated Enter / double event is ignored, and the database rejects an identical scan within 1.5 s.
+- **Invoices:** two types — *Proforma invoice* (PI-0001, not counted as revenue) and *Invoice* (INV-0001, Tax Invoice when GST is on). Proformas can be converted to an actual invoice with one click.
+- **Investors:** share % of total capital, business profit / loss (invoiced revenue − expenditure) and each investor's profit % or loss % on what they put in.
+
 ## v93 — Order spec, requirements & purchase request, cutting plan, print sheets, 3 quality gates
 Run `supabase/migration_71.sql` (after 70).
 - **Orders → Spec (shirt icon)**: T-shirt fabric type / GSM / colour, collar & cuff colour, tipping (+ colour); pant fabric type / GSM / colour, zip or elastic, side stripes (colour, 1–3 lines), zero piping (colour). A garment illustration is drawn from it (download as PNG); a real photo can be taken or uploaded.

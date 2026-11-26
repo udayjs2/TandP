@@ -6,7 +6,7 @@ import { fmtMoney } from "../lib/helpers";
 
 const MODELS = ["JUKI", "ZOJE", "JIN", "JACK", "KANSAI", "OTHER"];
 const CONDITIONS = ["Working", "Needs service", "Under repair", "Not working"];
-const ITEM_CATEGORIES = ["Thread", "Elastic", "Accessory", "Other"];
+const ITEM_CATEGORIES = ["Thread", "Elastic", "Collar & Cuffs", "Accessory", "Other"];
 const COND_COLORS = {
   Working: "bg-emerald-100 text-emerald-800",
   "Needs service": "bg-amber-100 text-amber-800",
@@ -88,7 +88,9 @@ export default function Inventory({ profile }) {
   const totalMachines = rows.machines.reduce((s, m) => s + (Number(m.quantity) || 0), 0);
   const fq = ff.q.trim().toLowerCase();
   // fabric that has been used up (stock reached zero) moves to Inventory -> History Logs
-  const activeFabric = rows.fabric.filter((f) => !f.exhausted_at);
+  // the cutting master only sees fabric that is actually available (no zero-stock rows)
+  const cutterView = ["cutting_master", "cutting"].includes(profile?.role);
+  const activeFabric = rows.fabric.filter((f) => !f.exhausted_at && (!cutterView || Number(f.stock_kg) > 0 || Number(f.stock_meters) > 0));
   const fabricShown = activeFabric.filter((f) =>
     (!ff.color || (f.color || "").trim() === ff.color) &&
     (!ff.supplier || (f.supplier || "").trim() === ff.supplier) &&
@@ -272,6 +274,7 @@ export default function Inventory({ profile }) {
               <tr>
                 <th className="text-left px-3 py-2.5">Category</th>
                 <th className="text-left px-3 py-2.5">Item</th>
+                <th className="text-left px-3 py-2.5">Size</th>
                 <th className="text-right px-3 py-2.5">Quantity</th>
                 <th className="text-left px-3 py-2.5">Unit</th>
                 <th className="text-right px-3 py-2.5">₹ / unit</th>
@@ -284,6 +287,7 @@ export default function Inventory({ profile }) {
                 <tr key={i.id} className="hover:bg-stone-50">
                   <td className="px-3 py-2">{i.category}</td>
                   <td className="px-3 py-2 font-medium">{i.name}</td>
+                  <td className="px-3 py-2">{i.size || <span className="text-stone-300">—</span>}</td>
                   <td className="px-3 py-2 text-right font-mono">{i.quantity}</td>
                   <td className="px-3 py-2">{i.unit}</td>
                   <td className="px-3 py-2 text-right font-mono">{i.unit_price ? fmtMoney(i.unit_price) : <span className="text-amber-600 text-xs">not set</span>}</td>
@@ -338,7 +342,7 @@ function InventoryModal({ kind, row, onClose, onSaved }) {
   const defaults = {
     machines: { model: "JUKI", model_other: "", machine_type: "", quantity: 1, working_condition: "Working", purchase_date: "", last_service_date: "", notes: "" },
     fabric: { fabric_type: "", color: "", weight_gsm: "", stock_kg: "", stock_meters: "", price_per_kg: "", price_per_meter: "", supplier: "", notes: "" },
-    items: { category: "Thread", name: "", quantity: "", unit: "pcs", unit_price: "", notes: "" },
+    items: { category: "Thread", name: "", size: "", quantity: "", unit: "pcs", unit_price: "", notes: "" },
   }[kind];
   const [f, setF] = useState({ ...defaults, ...(row || {}) });
   const [saving, setSaving] = useState(false);
@@ -459,6 +463,9 @@ function InventoryModal({ kind, row, onClose, onSaved }) {
             </Field>
             <Field label="Item name">
               <input required className={inputCls} placeholder="e.g. Polyester thread 40s white, 20mm elastic" value={f.name} onChange={set("name")} />
+            </Field>
+            <Field label={f.category === "Collar & Cuffs" ? "Collar size (required)" : f.category === "Elastic" ? "Width / size" : "Size"}>
+              <input required={f.category === "Collar & Cuffs"} className={inputCls} placeholder={f.category === "Collar & Cuffs" ? "e.g. 7 in, or S / M / L / XL" : f.category === "Elastic" ? "e.g. 20 mm" : "e.g. 40s, 5000 m"} value={f.size || ""} onChange={set("size")} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Quantity">

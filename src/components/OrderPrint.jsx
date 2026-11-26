@@ -15,7 +15,7 @@ export const MODE_TITLE = { job: "PRODUCTION JOB CARD", cutting: "CUTTING SHEET"
 export function GarmentBlock({ kind, spec, photos = [], small = false }) {
   if (!spec || spec.enabled === false) return null;
   const rows = kind === "tshirt"
-    ? [["Fabric", `${spec.fabric_type || "—"}${spec.gsm ? `, ${spec.gsm} GSM` : ""}`], ["Fabric colour", spec.color], ["Collar", spec.collar_color || spec.color], ["Cuffs", spec.cuff_color || spec.collar_color || spec.color], ["Tipping", spec.tipping ? `Yes — ${spec.tipping_color || "colour?"}` : "No"]]
+    ? [["Fabric", `${spec.fabric_type || "—"}${spec.gsm ? `, ${spec.gsm} GSM` : ""}`], ["Fabric colour", spec.color], ["Collar", spec.collar_color || spec.color], ["Cuffs", spec.cuff_color || spec.collar_color || spec.color], ["Placket", spec.placket_color || spec.color], ["Tipping", spec.tipping ? `Yes — ${spec.tipping_color || "colour?"}, ${spec.tipping_type === "double" ? "double" : "single"} stripe` : "No"]]
     : [["Fabric", `${spec.fabric_type || "—"}${spec.gsm ? `, ${spec.gsm} GSM` : ""}`], ["Fabric colour", spec.color], ["Waist", spec.closure === "elastic" ? "Elastic" : "Zip & button"], ["Stripes", spec.stripes ? `Yes — ${spec.stripe_color || "colour?"}, ${spec.stripe_count || 1} line(s) each side` : "No"], ["Zero piping", spec.piping ? `Yes — ${spec.piping_color || "colour?"}` : "No"]];
   return (
     <div className="avoid-break border border-stone-400 rounded p-2 flex gap-3 items-start" data-garment-block={kind}>

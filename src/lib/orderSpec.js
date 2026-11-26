@@ -154,7 +154,7 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       Object.entries(counts).forEach(([sz, q]) => { kg += (Number(q) || 0) * fabricPerPiece("tshirt", sz, { type: tshirt.fabric_type, gsm: tshirt.gsm, calib }).kg; });
       add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${tshirt.color || ""}`.replace(/\s+/g, " ").trim(),
         required: round(kg, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: tshirt.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null });
-      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_color || tshirt.color || "colour?"}${tshirt.tipping ? ` with ${tshirt.tipping_color || ""} tipping` : ""}`.replace(/\s+/g, " "),
+      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_color || tshirt.color || "colour?"}${tshirt.tipping ? ` with ${tshirt.tipping_type === "double" ? "double " : ""}${tshirt.tipping_color || ""} tipping` : ""}`.replace(/\s+/g, " "),
         required: up(total * BOM.tshirt.collarSets * (1 + ACC_SPARE)), unit: "sets", keywords: [["collar"], ["cuff"]], color: tshirt.collar_color || tshirt.color });
       add({ kind: "tshirt", group: "Buttons", label: "Buttons (placket)", required: up(total * BOM.tshirt.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: tshirt.button_color || tshirt.color });
       add({ kind: "tshirt", group: "Thread", label: `Sewing thread — ${tshirt.color || "body colour"}`, required: up(total * BOM.tshirt.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: tshirt.color });
@@ -255,7 +255,7 @@ const G1_COMMON = [
 ];
 const G1_TSHIRT = [
   { key: "collar_colour", label: "Collar and cuff colour matches the image", hint: "Compare with the collar & cuff swatch." },
-  { key: "tipping", label: "Tipping stripes: colour, number and position as per image", hint: "Same colour and order as the image; evenly placed on collar and both cuffs." },
+  { key: "tipping", label: "Tipping stripes: colour, single / double type and position as per image (placket colour too)", hint: "Same colour and order as the image; evenly placed on collar and both cuffs." },
   { key: "collar_shape", label: "Collar shape, roll and symmetry", hint: "Points equal, lies flat, no twisting." },
   { key: "placket", label: "Placket, buttons and buttonholes", hint: "Straight placket, firm buttons, holes cut clean." },
   { key: "sleeve_hem", label: "Sleeve and bottom hem", hint: "Even, same on both sides." },

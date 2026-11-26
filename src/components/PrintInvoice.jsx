@@ -11,6 +11,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
   const gb = gstBreakup(items, gstType);
   const total = gb.total;
   const hasGst = !!gstType;
+  const isProforma = (invoice.invoice_type || "invoice") === "proforma";
   const advanceReceived = Number(invoice.advance_received) || 0;
   const balanceDue = total - advanceReceived;
   const [deliveries, setDeliveries] = useState([]);
@@ -50,13 +51,14 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
       <div id="print-invoice" className="print-page max-w-2xl mx-auto"><div>
         <PrintFrame header={<PrintHeader name={businessName} address={settings.address} phone={settings.phone} gstin={settings.gstin} />}>
 
-        <h2 className="text-center text-lg font-bold uppercase tracking-wide mb-4">{hasGst ? "Tax Invoice" : "Pro Forma Invoice"}</h2>
+        <h2 className="text-center text-lg font-bold uppercase tracking-wide mb-4">{isProforma ? "Proforma Invoice" : hasGst ? "Tax Invoice" : "Invoice"}</h2>
+        {isProforma && <p className="text-center text-[11px] text-stone-500 -mt-3 mb-3">This is a proforma invoice for advance / confirmation only — not a tax invoice.</p>}
 
         {/* Invoice No / Date box */}
         <table className="w-full text-sm border border-stone-800 border-collapse mb-4">
           <tbody>
             <tr>
-              <td className="border border-stone-800 px-3 py-1.5 font-semibold w-1/4 bg-stone-50">Invoice No.</td>
+              <td className="border border-stone-800 px-3 py-1.5 font-semibold w-1/4 bg-stone-50">{isProforma ? "Proforma No." : "Invoice No."}</td>
               <td className="border border-stone-800 px-3 py-1.5 w-1/4">{invoice.invoice_number}</td>
               <td className="border border-stone-800 px-3 py-1.5 font-semibold w-1/4 bg-stone-50">Date</td>
               <td className="border border-stone-800 px-3 py-1.5 w-1/4">{invoice.issue_date}</td>

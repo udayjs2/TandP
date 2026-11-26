@@ -11,6 +11,8 @@ export function TeeArt({ spec = {}, width = 220 }) {
   const collar = spec.collar_color || spec.collar_color_hex ? hx(spec, "collar_color", body) : body;
   const cuff = spec.cuff_color || spec.cuff_color_hex ? hx(spec, "cuff_color", collar) : collar;
   const tip = spec.tipping ? hx(spec, "tipping_color", "#d0302f") : null;
+  const dbl = spec.tipping_type === "double";
+  const plk = spec.placket_color || spec.placket_color_hex ? hx(spec, "placket_color", body) : body;
   const out = "#2b2b2b";
   const L = [[90, 22], [118, 26], [112, 50], [84, 34]];
   const R = L.map(([x, y]) => [240 - x, y]);
@@ -32,7 +34,7 @@ export function TeeArt({ spec = {}, width = 220 }) {
       {/* cuffs */}
       <polygon points={poly(cuffL)} fill={cuff} stroke={out} strokeWidth="1.2" />
       <polygon points={poly(cuffR)} fill={cuff} stroke={out} strokeWidth="1.2" />
-      {tip && [0.34, 0.68].map((t) => (
+      {tip && (dbl ? [0.34, 0.68] : [0.5]).map((t) => (
         <g key={t}>
           <g clipPath="url(#ccL)"><line x1={stripeL(t)[0][0]} y1={stripeL(t)[0][1]} x2={stripeL(t)[1][0]} y2={stripeL(t)[1][1]} stroke={tip} strokeWidth="2.2" /></g>
           <g clipPath="url(#ccR)"><line x1={mir(stripeL(t))[0][0]} y1={mir(stripeL(t))[0][1]} x2={mir(stripeL(t))[1][0]} y2={mir(stripeL(t))[1][1]} stroke={tip} strokeWidth="2.2" /></g>
@@ -41,14 +43,14 @@ export function TeeArt({ spec = {}, width = 220 }) {
       {/* collar flaps */}
       <polygon points={poly(L)} fill={collar} stroke={out} strokeWidth="1.2" />
       <polygon points={poly(R)} fill={collar} stroke={out} strokeWidth="1.2" />
-      {tip && [3, 6.5].map((o) => (
+      {tip && (dbl ? [3, 6.5] : [4.7]).map((o) => (
         <g key={o}>
           <g clipPath="url(#clL)"><line x1={84 + 0.5 * o} y1={34 - 0.87 * o} x2={112 + 0.5 * o} y2={50 - 0.87 * o} stroke={tip} strokeWidth="2.2" /></g>
           <g clipPath="url(#clR)"><line x1={240 - (84 + 0.5 * o)} y1={34 - 0.87 * o} x2={240 - (112 + 0.5 * o)} y2={50 - 0.87 * o} stroke={tip} strokeWidth="2.2" /></g>
         </g>
       ))}
       {/* placket */}
-      <rect x="114" y="28" width="12" height="52" fill={body} stroke={out} strokeWidth="1" />
+      <rect x="114" y="28" width="12" height="52" fill={plk} stroke={out} strokeWidth="1" />
       <circle cx="120" cy="42" r="2.2" fill="#f5f5f5" stroke={out} strokeWidth=".8" />
       <circle cx="120" cy="60" r="2.2" fill="#f5f5f5" stroke={out} strokeWidth=".8" />
     </svg>
@@ -100,7 +102,7 @@ export function Swatch({ label, name, hex }) {
 }
 
 export function swatchesFor(kind, s = {}) {
-  if (kind === "tshirt") return [["Body", s.color, s.color_hex], ["Collar", s.collar_color, s.collar_color_hex], ["Cuffs", s.cuff_color || s.collar_color, s.cuff_color_hex], s.tipping ? ["Tipping", s.tipping_color, s.tipping_color_hex] : null].filter(Boolean);
+  if (kind === "tshirt") return [["Body", s.color, s.color_hex], ["Collar", s.collar_color, s.collar_color_hex], ["Cuffs", s.cuff_color || s.collar_color, s.cuff_color_hex], s.placket_color ? ["Placket", s.placket_color, s.placket_color_hex] : null, s.tipping ? [`Tipping (${s.tipping_type === "double" ? "double" : "single"})`, s.tipping_color, s.tipping_color_hex] : null].filter(Boolean);
   if (kind === "pant") return [["Pant", s.color, s.color_hex], s.stripes ? ["Stripes", s.stripe_color, s.stripe_color_hex] : null, s.piping ? ["Piping", s.piping_color, s.piping_color_hex] : null].filter(Boolean);
   return [];
 }

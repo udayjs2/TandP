@@ -10,7 +10,7 @@ import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
 
 const EMPTY = {
-  tshirt: { enabled: true, fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, tipping_color: "", note: "" },
+  tshirt: { enabled: true, fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, tipping_type: "single", tipping_color: "", placket_color: "", note: "" },
   pant: { enabled: true, fabric_type: "Twill", gsm: "", color: "", closure: "zip", stripes: false, stripe_color: "", stripe_count: 1, piping: false, piping_color: "", note: "" },
 };
 
@@ -172,8 +172,10 @@ export default function OrderSpecModal({ order, profile, onClose }) {
                 {k === "tshirt" && <>
                   <ColorField label="Collar colour" spec={s} k="collar_color" set={set} />
                   <ColorField label="Cuffs colour" spec={s} k="cuff_color" set={set} />
+                  <ColorField label="Placket colour" spec={s} k="placket_color" set={set} />
                   <div className="col-span-2 md:col-span-1 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Collar &amp; cuff tipping</span><Toggle checked={s.tipping} onChange={(v) => set({ tipping: v })}>Tipping stripes</Toggle></div>
                   {s.tipping && <ColorField label="Tipping colour" spec={s} k="tipping_color" set={set} />}
+                  {s.tipping && <Field label="Cuff tipping type"><select className={inputCls} value={s.tipping_type || "single"} onChange={(e) => set({ tipping_type: e.target.value })} disabled={!canEdit} aria-label="Tipping type"><option value="single">Single stripe</option><option value="double">Double stripe</option></select></Field>}
                 </>}
                 {k === "pant" && <>
                   <Field label="Waist closure"><select className={inputCls} value={s.closure} onChange={(e) => set({ closure: e.target.value })} aria-label="Pant closure"><option value="zip">Zip &amp; button</option><option value="elastic">Elastic waist</option></select></Field>

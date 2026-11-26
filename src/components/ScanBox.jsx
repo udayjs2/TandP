@@ -53,8 +53,10 @@ export default function ScanBox({ onScan, placeholder = "Scan with a scanner or 
     const found = (code) => {
       if (!code) return;
       const now = Date.now();
-      if (code === last && now - lastAt < 1800) return; // same label still in view
-      last = code; lastAt = now;
+      const sameInView = code === last && now - lastAt < 1200; // label still in front of the camera
+      lastAt = now; // keep extending while it stays visible, so one label = one count
+      if (sameInView) return;
+      last = code;
       beep();
       scanRef.current(code);
       if (!keepOpen) setCam(false);
@@ -97,11 +99,18 @@ export default function ScanBox({ onScan, placeholder = "Scan with a scanner or 
     };
   }, [cam, keepOpen]);
 
-  const submit = () => {
+  const sent = useRef({ code: "", at: 0 });
+  const busy = useRef(false);
+  const submit = async () => {
     const c = v.trim();
-    if (!c) { setCam(true); return; } // empty box: the Scan button opens the camera
+    if (!c) { return; } // empty box: nothing to count (a scanner's stray 2nd Enter must not do anything)
     setV("");
-    scanRef.current(c);
+    const now = Date.now();
+    // a scanner that sends Enter twice, or a double event, must not count the same label twice
+    if (busy.current || (c === sent.current.code && now - sent.current.at < 900)) { input.current?.focus(); return; }
+    sent.current = { code: c, at: now };
+    busy.current = true;
+    try { await scanRef.current(c); } finally { busy.current = false; sent.current.at = Date.now(); }
     input.current?.focus();
   };
 
@@ -137,7 +146,7 @@ export default function ScanBox({ onScan, placeholder = "Scan with a scanner or 
         <div className="relative flex-1 min-w-[180px]">
           <ScanLine size={15} className="absolute left-2.5 top-2.5 text-stone-400" />
           <input ref={input} aria-label="Barcode" className={inputCls + " pl-8 font-mono"} placeholder={placeholder} value={v}
-            onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }} />
+            onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit(); } }} />
         </div>
         <Btn onClick={() => (v.trim() ? submit() : setCam(!cam))}>{cam ? <X size={14} /> : <Camera size={14} />} {v.trim() ? "Add" : cam ? "Stop camera" : "Scan with camera"}</Btn>
         <Btn variant="ghost" onClick={() => file.current?.click()}><ImageIcon size={14} /> Photo</Btn>
