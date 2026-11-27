@@ -1,3 +1,13 @@
+## v96 — Customers can request extra quantity through the tracking link (run migration_73.sql)
+- Tracking page: "Need more pieces?" form (existing or new item, quantity, sizes, name, phone, note) plus the status of the customer's requests.
+- GM, PM and Admin see each request in Approvals (type "Extra quantity") and approve or decline it with a reason.
+- On approval the quantity is added to the matching order item (shown as "+N extra"), or a new item is added (tagged "requested by customer"). Orders that are Completed or rejected cannot take requests; at most 5 pending requests per order.
+
+## v95 — Production orders: view-specific dashboard, no Items column, sortable columns (no migration)
+- Active tab tiles show only active-order data; Completed tab tiles show completed orders, delivered on time / late and pieces delivered.
+- Items column removed (page no longer wide); full item list stays in the expanded row.
+- Sort by Order, Date, Due date, Progress, Status and Approvals (click a heading again to reverse).
+
 ## v94 — Orders page redesign, spec options, collar size, invoice types, investor share (run migration_72.sql)
 - **Production orders** is now a professional table: summary tiles (active, overdue, due in 7 days, pieces made), search, month and status chips, date-sortable columns, progress bars, QC / dispatch approval chips, and an expandable row with schedule, item breakdown and all other actions.
 - **Order spec:** cuff tipping type (single / double stripe) and placket colour; both appear in the picture, print sheets, requirement label and Quality Gate 1.

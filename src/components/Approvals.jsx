@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, X, CalendarDays, Scissors, ShoppingCart, Truck, CheckCircle2, ClipboardCheck } from "lucide-react";
+import { Check, X, CalendarDays, Scissors, ShoppingCart, Truck, CheckCircle2, ClipboardCheck, PackagePlus } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Btn, SearchBox, matchQ } from "./ui";
 import { fmtMoney } from "../lib/helpers";
@@ -10,6 +10,7 @@ const TYPES = {
   purchase: { label: "Purchase", icon: ShoppingCart, cls: "bg-emerald-100 text-emerald-800" },
   dispatch: { label: "Dispatch", icon: Truck, cls: "bg-indigo-100 text-indigo-800" },
   assignment: { label: "Order assignment", icon: ClipboardCheck, cls: "bg-violet-100 text-violet-800" },
+  extra: { label: "Extra quantity", icon: PackagePlus, cls: "bg-rose-100 text-rose-800" },
 };
 const dFmt = (v) => (v ? new Date(v).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }) : "");
 const sizesTotal = (s) => Object.values(s || {}).reduce((t, v) => t + (Number(v) || 0), 0);
@@ -23,7 +24,7 @@ export default function Approvals({ profile }) {
   const [q, setQ] = useState("");
 
   const load = async () => {
-    const [lv, emp, cut, ord, pr, lots, asg] = await Promise.all([
+    const [lv, emp, cut, ord, pr, lots, asg, ext] = await Promise.all([
       supabase.from("leave_requests").select("*").eq("status", "Pending").order("created_at", { ascending: true }),
       supabase.from("employees").select("id, name"),
       supabase.from("cutting_entries").select("*").eq("status", "Submitted").order("created_at", { ascending: true }),
@@ -31,13 +32,14 @@ export default function Approvals({ profile }) {
       supabase.from("purchase_requests").select("*").eq("status", "Pending").order("created_at", { ascending: true }),
       supabase.from("dispatch_lots").select("*").in("status", ["Pending PM", "Pending GM"]).order("requested_at", { ascending: true }),
       supabase.from("order_assignments").select("*").eq("pm_status", "Pending PM").order("work_date", { ascending: true }),
+      supabase.from("order_extra_requests").select("*").eq("status", "Pending").order("created_at", { ascending: true }),
     ]);
-    setData({ leave: lv.data || [], emp: emp.data || [], cutting: cut.data || [], orders: ord.data || [], purchase: pr.data || [], lots: lots.data || [], assignments: asg.data || [] });
+    setData({ leave: lv.data || [], emp: emp.data || [], cutting: cut.data || [], orders: ord.data || [], purchase: pr.data || [], lots: lots.data || [], assignments: asg.data || [], extra: ext.data || [] });
   };
   useEffect(() => {
     load();
     const ch = supabase.channel("approvals-changes");
-    ["leave_requests", "cutting_entries", "purchase_requests", "dispatch_lots", "orders", "order_assignments"].forEach((t) => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, load));
+    ["leave_requests", "cutting_entries", "purchase_requests", "dispatch_lots", "orders", "order_assignments", "order_extra_requests"].forEach((t) => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, load));
     ch.subscribe();
     return () => supabase.removeChannel(ch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,6 +89,13 @@ export default function Approvals({ profile }) {
       key: "a" + a.id, type: "assignment", when: a.created_at, noReject: true, title: `Plan for ${ordLabel(a.order_id)}`,
       detail: `${a.item_description || "Whole order"} · ${a.priority || "Normal"} priority · ${a.work_date}${a.target_qty ? ` · target ${a.target_qty}` : ""}${a.instructions ? ` · ${a.instructions}` : ""}`,
       approve: () => supabase.rpc("pm_accept_assignment", { p_id: a.id, p_priority: a.priority, p_date: a.work_date, p_reason: null }),
+    }));
+    // customers asking for more pieces through their tracking link
+    if (["admin", "gm", "pm"].includes(role)) data.extra.forEach((x) => out.push({
+      key: "x" + x.id, type: "extra", when: x.created_at, title: `Extra quantity — ${ordLabel(x.order_id)}`,
+      detail: `${x.is_new_item ? "New item: " : ""}${x.item_description} +${x.quantity} pcs · requested by ${x.requested_by_name || "customer"}${x.requested_by_phone ? ` (${x.requested_by_phone})` : ""}${x.size_note ? ` · sizes: ${x.size_note}` : ""}${x.note ? ` · "${x.note}"` : ""}`,
+      approve: () => supabase.rpc("decide_extra_request", { p_id: x.id, p_approve: true, p_note: null }),
+      reject: async () => { const note = window.prompt("Reason for declining (shown to the customer, optional):"); if (note === null) return { cancelled: true }; return supabase.rpc("decide_extra_request", { p_id: x.id, p_approve: false, p_note: note || null }); },
     }));
     data.lots.forEach((l) => {
       const mine = (l.status === "Pending PM" && ["pm", "admin"].includes(role)) || (l.status === "Pending GM" && ["gm", "admin"].includes(role));

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, Search, PackageCheck, Truck, ThumbsUp, IndianRupee, Ruler, FileCheck, Star } from "lucide-react";
+import { Loader2, Search, PackageCheck, Truck, ThumbsUp, IndianRupee, Ruler, FileCheck, Star, PackagePlus } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import { ORDER_STATUSES } from "../lib/helpers";
@@ -12,6 +12,28 @@ export default function TrackOrder() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [searched, setSearched] = useState(false);
+  const [extras, setExtras] = useState([]);
+  const [xf, setXf] = useState({ item: "", newItem: "", qty: "", sizes: "", note: "", name: "", phone: "" });
+  const [xBusy, setXBusy] = useState(false);
+  const [xMsg, setXMsg] = useState(null);
+  const loadExtras = async () => {
+    const { data } = await supabase.rpc("public_extra_requests", { p_order_number: orderNumber.trim(), p_tracking_code: code.trim() });
+    setExtras(Array.isArray(data) ? data : []);
+  };
+  const submitExtra = async (e) => {
+    e.preventDefault();
+    const item = (xf.item === "__new" ? xf.newItem : xf.item).trim();
+    setXBusy(true); setXMsg(null);
+    const { data, error: err } = await supabase.rpc("public_request_extra", {
+      p_order_number: orderNumber.trim(), p_tracking_code: code.trim(), p_item: item, p_qty: Number(xf.qty), p_new_item: xf.item === "__new",
+      p_size_note: xf.sizes.trim() || null, p_note: xf.note.trim() || null, p_name: xf.name.trim(), p_phone: xf.phone.trim() || null,
+    });
+    setXBusy(false);
+    if (err || !data?.ok) { setXMsg({ ok: false, text: data?.error || "Couldn't send your request. Please try again." }); return; }
+    setXMsg({ ok: true, text: "Request sent. T&P Textiles will review it and the status will show below." });
+    setXf({ ...xf, item: "", newItem: "", qty: "", sizes: "", note: "" });
+    loadExtras();
+  };
 
   const lookup = async (e) => {
     e?.preventDefault();
@@ -30,6 +52,7 @@ export default function TrackOrder() {
       return;
     }
     setResult(data);
+    loadExtras();
   };
 
   // auto-lookup if the link already has both params
@@ -149,6 +172,45 @@ const stages = ORDER_STATUSES.filter((s) => s !== "Rejected by Customer" || resu
               })}
               {(!result.items || result.items.length === 0) && <p className="text-sm text-stone-400">No item details available yet.</p>}
             </div>
+          </Card>
+        )}
+
+        {result && !["Completed", "Rejected by Customer"].includes(result.status) && (
+          <Card className="p-5 mt-4" data-extra-form>
+            <div className="flex items-center gap-2 mb-1"><PackagePlus size={16} className="text-indigo-800" /><h3 className="font-semibold">Need more pieces?</h3></div>
+            <p className="text-xs text-stone-500 mb-3">Request additional quantity on this order. Our team reviews it, and once approved it is added to your order.</p>
+            <form onSubmit={submitExtra} className="grid sm:grid-cols-2 gap-3">
+              <Field label="Item">
+                <select required className={inputCls} value={xf.item} onChange={(e) => setXf({ ...xf, item: e.target.value })} aria-label="Item">
+                  <option value="">Choose…</option>
+                  {(result.items || []).map((it) => <option key={it.description} value={it.description}>{it.description}</option>)}
+                  <option value="__new">Another item (not on this order)</option>
+                </select>
+              </Field>
+              {xf.item === "__new"
+                ? <Field label="Item name"><input required className={inputCls} value={xf.newItem} onChange={(e) => setXf({ ...xf, newItem: e.target.value })} aria-label="New item name" placeholder="e.g. Girls skirt navy" /></Field>
+                : <Field label="Extra quantity"><input required type="number" min="1" className={inputCls} value={xf.qty} onChange={(e) => setXf({ ...xf, qty: e.target.value })} aria-label="Extra quantity" /></Field>}
+              {xf.item === "__new" && <Field label="Extra quantity"><input required type="number" min="1" className={inputCls} value={xf.qty} onChange={(e) => setXf({ ...xf, qty: e.target.value })} aria-label="Extra quantity" /></Field>}
+              <Field label="Sizes (optional)"><input className={inputCls} value={xf.sizes} onChange={(e) => setXf({ ...xf, sizes: e.target.value })} placeholder="e.g. 32 × 10, 34 × 15" /></Field>
+              <Field label="Your name"><input required className={inputCls} value={xf.name} onChange={(e) => setXf({ ...xf, name: e.target.value })} aria-label="Your name" /></Field>
+              <Field label="Phone (optional)"><input className={inputCls} value={xf.phone} onChange={(e) => setXf({ ...xf, phone: e.target.value })} /></Field>
+              <div className="sm:col-span-2"><Field label="Note (optional)"><input className={inputCls} value={xf.note} onChange={(e) => setXf({ ...xf, note: e.target.value })} placeholder="Anything we should know" /></Field></div>
+              <div className="sm:col-span-2"><Btn type="submit" className="w-full justify-center" disabled={xBusy}>{xBusy ? <Loader2 size={15} className="animate-spin" /> : <PackagePlus size={15} />} Submit request</Btn></div>
+            </form>
+            {xMsg && <p className={`text-sm mt-2 ${xMsg.ok ? "text-emerald-700" : "text-rose-700"}`}>{xMsg.text}</p>}
+            {extras.length > 0 && (
+              <div className="mt-4 border-t border-stone-100 pt-3">
+                <div className="text-xs font-semibold text-stone-600 uppercase mb-2">Your requests</div>
+                <ul className="space-y-1.5 text-sm">
+                  {extras.map((x, i) => (
+                    <li key={i} className="flex items-center justify-between gap-2">
+                      <span>{x.item} <span className="text-stone-400">+{x.quantity}</span>{x.decision_note ? <span className="block text-xs text-stone-400">{x.decision_note}</span> : null}</span>
+                      <span className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${x.status === "Approved" ? "bg-emerald-100 text-emerald-800" : x.status === "Rejected" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{x.status === "Pending" ? "Waiting for approval" : x.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </Card>
         )}
       </div>

@@ -42,7 +42,9 @@ export default function Orders({ profile }) {
   const [rejectOrder, setRejectOrder] = useState(null);
   const [q, setQ] = useState("");
   const [monthF, setMonthF] = useState(""); // "" = all months, else YYYY-MM (by order date)
+  const [sortKey, setSortKey] = useState("date");
   const [sortDir, setSortDir] = useState("desc"); // newest first by default
+  const sortBy = (k) => { if (sortKey === k) setSortDir(sortDir === "desc" ? "asc" : "desc"); else { setSortKey(k); setSortDir(k === "order" || k === "status" ? "asc" : "desc"); } };
   const [statusF, setStatusF] = useState("");
   const [expanded, setExpanded] = useState({});
   const toggle = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
@@ -174,11 +176,39 @@ export default function Orders({ profile }) {
   const dueSoon = activeOrders.filter((o) => o.due_date && o.due_date >= todayIso && daysBetween(todayIso, o.due_date) <= 7).length;
   const totalReqAll = activeOrders.reduce((t, o) => t + orderItemsRequired(o.items), 0);
   const totalMadeAll = activeOrders.reduce((t, o) => t + buildItemBreakdown(o.items, progressByOrder[o.id] || [], deliveriesByOrder[o.id] || []).reduce((s, b) => s + b.completed, 0), 0);
+  const lastDelivery = (o) => (deliveriesByOrder[o.id] || []).reduce((m, d) => (String(d.date || "") > m ? String(d.date).slice(0, 10) : m), "");
+  const doneOnTime = doneOrders.filter((o) => { const l = lastDelivery(o); return !o.due_date || !l || l <= o.due_date; }).length;
+  const doneLate = doneOrders.length - doneOnTime;
+  const doneQty = doneOrders.reduce((t, o) => t + orderItemsRequired(o.items), 0);
+  const pctOf = (o) => {
+    const req = orderItemsRequired(o.items);
+    if (!req) return 0;
+    const made = buildItemBreakdown(o.items, progressByOrder[o.id] || [], deliveriesByOrder[o.id] || []).reduce((s, b) => s + b.completed, 0);
+    return Math.min(100, (made / req) * 100);
+  };
+  // QC first (pending < rejected < approved), then dispatch step
+  const approvalRank = (o) => (o.quality_status === "Approved" ? 10 : o.quality_status === "Rejected" ? 5 : 0) + (o.quality_status === "Approved" ? ({ Approved: 3, "Pending GM": 2, Rejected: 1 }[o.dispatch_status] || 0) : 0);
+  const SortTh = ({ k, label, cls = "" }) => (
+    <th className={`text-left font-semibold px-3 py-2.5 whitespace-nowrap ${cls}`} aria-sort={sortKey === k ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+      <button onClick={() => sortBy(k)} className="inline-flex items-center gap-1 uppercase tracking-wide font-semibold hover:opacity-80" style={{ color: "inherit" }} title={`Sort by ${label.toLowerCase()}`}>
+        {label}
+        {sortKey === k ? (sortDir === "desc" ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <span className="opacity-40 text-[10px]">⇅</span>}
+      </button>
+    </th>
+  );
   const shownOrders = baseList
     .filter(matches)
     .filter((o) => !statusF || o.status === statusF)
     .sort((a, b) => {
-      const c = String(a.order_date || "").localeCompare(String(b.order_date || "")) || String(a.order_number || "").localeCompare(String(b.order_number || ""));
+      const text = (x, y) => String(x || "").localeCompare(String(y || ""), undefined, { numeric: true });
+      let c = 0;
+      if (sortKey === "order") c = text(a.order_number, b.order_number);
+      else if (sortKey === "due") c = text(a.due_date, b.due_date);
+      else if (sortKey === "progress") c = pctOf(a) - pctOf(b);
+      else if (sortKey === "status") c = ORDER_STATUSES.indexOf(a.status) - ORDER_STATUSES.indexOf(b.status);
+      else if (sortKey === "approvals") c = approvalRank(a) - approvalRank(b);
+      else c = text(a.order_date, b.order_date);
+      c = c || text(a.order_date, b.order_date) || text(a.order_number, b.order_number);
       return sortDir === "asc" ? c : -c;
     });
   const monthOptions = [...new Set(orders.map((o) => (o.order_date || "").slice(0, 7)).filter(Boolean))].sort().reverse();
@@ -205,12 +235,17 @@ export default function Orders({ profile }) {
       </div>
       {/* summary tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
+        {(view === "active" ? [
           ["Active orders", activeOrders.length, "In the factory or in transit", "text-indigo-700 bg-indigo-50"],
           ["Overdue", overdueCount, overdueCount ? "Past the due date" : "All on schedule", overdueCount ? "text-rose-700 bg-rose-50" : "text-emerald-700 bg-emerald-50"],
           ["Due in 7 days", dueSoon, "Needs attention this week", "text-amber-700 bg-amber-50"],
           ["Pieces made / ordered", `${totalMadeAll}/${totalReqAll}`, totalReqAll ? `${Math.round((totalMadeAll / totalReqAll) * 100)}% of active volume` : "—", "text-stone-700 bg-stone-100"],
-        ].map(([label, value, sub, tone]) => (
+        ] : [
+          ["Completed orders", doneOrders.length, "Delivered to customers", "text-emerald-700 bg-emerald-50"],
+          ["Delivered on time", doneOnTime, doneOrders.length ? `${Math.round((doneOnTime / doneOrders.length) * 100)}% of completed` : "—", "text-emerald-700 bg-emerald-50"],
+          ["Delivered late", doneLate, doneLate ? "After the due date" : "None late", doneLate ? "text-rose-700 bg-rose-50" : "text-stone-600 bg-stone-100"],
+          ["Pieces delivered", doneQty, "Across completed orders", "text-stone-700 bg-stone-100"],
+        ]        ).map(([label, value, sub, tone]) => (
           <div key={label} className="bg-white border border-stone-200 rounded-xl px-4 py-3 shadow-sm">
             <div className="text-[11px] uppercase tracking-wide text-stone-500 font-medium">{label}</div>
             <div className="flex items-baseline gap-2 mt-1">
@@ -245,17 +280,12 @@ export default function Orders({ profile }) {
           <table className="w-full text-sm min-w-[980px]" data-testid="orders-table">
             <thead>
               <tr className="text-[11px] uppercase tracking-wide text-stone-500 border-b border-stone-200 bg-stone-50">
-                <th className="text-left font-semibold px-4 py-2.5">Order</th>
-                <th className="text-left font-semibold px-3 py-2.5">Items</th>
-                <th className="text-left font-semibold px-3 py-2.5 whitespace-nowrap">
-                  <button onClick={() => setSortDir(sortDir === "desc" ? "asc" : "desc")} className="inline-flex items-center gap-1 uppercase tracking-wide font-semibold hover:text-stone-800" title="Sort by order date">
-                    Date {sortDir === "desc" ? <ArrowDown size={12} /> : <ArrowUp size={12} />}
-                  </button>
-                </th>
-                <th className="text-left font-semibold px-3 py-2.5 whitespace-nowrap">Due date</th>
-                <th className="text-left font-semibold px-3 py-2.5 w-44">Progress</th>
-                <th className="text-left font-semibold px-3 py-2.5">Status</th>
-                <th className="text-left font-semibold px-3 py-2.5">Approvals</th>
+                <SortTh k="order" label="Order" cls="px-4" />
+                <SortTh k="date" label="Date" />
+                <SortTh k="due" label="Due date" />
+                <SortTh k="progress" label="Progress" cls="w-44" />
+                <SortTh k="status" label="Status" />
+                <SortTh k="approvals" label="Approvals" />
                 <th className="text-right font-semibold px-4 py-2.5">Action</th>
               </tr>
             </thead>
@@ -298,19 +328,6 @@ export default function Orders({ profile }) {
                           {fb && <span className="text-[10px] font-medium rounded px-1.5 py-0.5 bg-amber-50 text-amber-800">{fbAvg.toFixed(1)}★</span>}
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-[13px] text-stone-700 max-w-[260px]">
-                        {items.length === 0 ? <span className="text-stone-400">No items</span> : (
-                          <>
-                            {items.slice(0, 2).map((it, i) => (
-                              <div key={i} className="leading-snug">{it.description} <span className="text-stone-400">×</span> <span className="font-mono">{it.quantity}</span>
-                                {it.added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title={`Item added from the Cutting module${it.added_at ? ` on ${String(it.added_at).slice(0, 10)}` : ""}`}>added by {it.added_by_role === "cutting_master" ? "Cutting Master" : it.added_by_role === "cutting" ? "Cutter" : "Cutting"} {it.added_by}</span>}
-                                {!it.added_by && it.size_added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title="Size range added from the Cutting module">sizes added by {it.size_added_by}</span>}
-                              </div>
-                            ))}
-                            {items.length > 2 && <button onClick={() => toggle(o.id)} className="text-[11px] text-indigo-700 hover:underline">+{items.length - 2} more</button>}
-                          </>
-                        )}
-                      </td>
                       <td className="px-3 py-3 whitespace-nowrap text-stone-600 font-mono text-[13px]">{fmtDate(o.order_date)}</td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <div className={`font-mono text-[13px] ${overdue ? "text-rose-700 font-semibold" : "text-stone-600"}`}>{fmtDate(o.due_date)}</div>
@@ -341,7 +358,7 @@ export default function Orders({ profile }) {
                         )}
                       </td>
                       <td className="px-3 py-3">
-                        <div className="flex flex-col items-start gap-1">
+                        <div className="flex flex-col items-start gap-1 whitespace-nowrap">
                           <span className={`text-[11px] font-medium rounded px-1.5 py-0.5 ${o.quality_status === "Approved" ? "bg-emerald-50 text-emerald-700" : o.quality_status === "Rejected" ? "bg-rose-50 text-rose-700" : "bg-stone-100 text-stone-500"}`} title="Set by the Quality Manager in the Quality tab">
                             {o.quality_status === "Approved" ? "QC approved" : o.quality_status === "Rejected" ? "QC rejected" : "QC pending"}
                           </span>
@@ -363,7 +380,7 @@ export default function Orders({ profile }) {
                     </tr>
                     {open && (
                       <tr className="border-b border-stone-200 bg-stone-50/70">
-                        <td colSpan={8} className="px-4 py-4">
+                        <td colSpan={7} className="px-4 py-4">
                           <div className="grid lg:grid-cols-[1.3fr_1fr] gap-5">
                             <div>
                               <div className="text-[11px] uppercase tracking-wide text-stone-500 font-semibold mb-1.5">Schedule</div>
@@ -386,8 +403,15 @@ export default function Orders({ profile }) {
                                   </table>
                                 </div>
                               ) : <p className="text-xs text-stone-400">No items on this order.</p>}
-                              {items.length > 2 && (
-                                <div className="text-xs text-stone-600 mt-2">{items.map((it, i) => <span key={i}>{i ? ", " : ""}{it.description} × {it.quantity}</span>)}</div>
+                              {items.length > 0 && (
+                                <ul className="text-xs text-stone-700 mt-2 space-y-0.5">
+                                  {items.map((it, i) => (
+                                    <li key={i}>{it.description} <span className="text-stone-400">×</span> <span className="font-mono">{it.quantity}</span>{it.extra_qty ? <span className="ml-1 text-[10px] rounded-full px-1.5 py-0.5 bg-rose-100 text-rose-800" title="Approved additional quantity from the customer">+{it.extra_qty} extra</span> : null}
+                                      {it.added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title={`Item added from the Cutting module${it.added_at ? ` on ${String(it.added_at).slice(0, 10)}` : ""}`}>{it.added_by_role === "customer" ? `requested by customer ${it.added_by}` : `added by ${it.added_by_role === "cutting_master" ? "Cutting Master" : it.added_by_role === "cutting" ? "Cutter" : "Cutting"} ${it.added_by}`}</span>}
+                                      {!it.added_by && it.size_added_by && <span className="ml-1 text-[10px] font-medium rounded-full px-1.5 py-0.5 bg-amber-100 text-amber-800" data-testid="added-by" title="Size range added from the Cutting module">sizes added by {it.size_added_by}</span>}
+                                    </li>
+                                  ))}
+                                </ul>
                               )}
                             </div>
                             <div>
@@ -441,12 +465,12 @@ export default function Orders({ profile }) {
                 );
               })}
               {shownOrders.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-12 text-center text-stone-400 text-sm">{(q || monthF || statusF) ? "No orders match your search or filters." : view === "completed" ? "No completed orders yet. Orders move here once they are Shipped and then marked Completed after the customer receives them." : "No active orders. Add a new order."}</td></tr>
+                <tr><td colSpan={7} className="px-4 py-12 text-center text-stone-400 text-sm">{(q || monthF || statusF) ? "No orders match your search or filters." : view === "completed" ? "No completed orders yet. Orders move here once they are Shipped and then marked Completed after the customer receives them." : "No active orders. Add a new order."}</td></tr>
               )}
             </tbody>
           </table>
         </div>
-        <div className="px-4 py-2 border-t border-stone-100 text-xs text-stone-500 flex justify-between"><span>Showing {shownOrders.length} of {baseList.length} {view === "active" ? "active" : "completed"} order{baseList.length === 1 ? "" : "s"}</span><span className="text-stone-400">Click ⌄ on a row for the schedule, item breakdown and more actions</span></div>
+        <div className="px-4 py-2 border-t border-stone-100 text-xs text-stone-500 flex justify-between"><span>Showing {shownOrders.length} of {baseList.length} {view === "active" ? "active" : "completed"} order{baseList.length === 1 ? "" : "s"}</span><span className="text-stone-400">Click ⌄ on a row for items, schedule and more actions</span></div>
       </div>
       </>)}
       {modal && <OrderModal order={modal} rcaBlocked={!!modal.id && needsRca(modal)} onClose={() => setModal(null)} onSave={save} count={orders.length} canLinkSales={["admin", "gm", "pm"].includes(profile?.role)} />}
