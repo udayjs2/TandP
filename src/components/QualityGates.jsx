@@ -8,7 +8,7 @@ import { toPlain, totalOf } from "./SizePlan";
 import { sortSizes } from "../lib/measurements";
 import { kindOf, KIND_LABEL, g1Checks, defaultChart, DEFAULT_TOL, G2_SECTIONS, G2_CHECKS, SEVERITY, aqlPlan } from "../lib/orderSpec";
 
-const QC_ROLES = ["admin", "quality_manager", "qc"];
+const QC_ROLES = ["admin", "quality_manager", "qc", "pm"];
 const TL_ROLES = ["admin", "hr", "gm", "pm", "tl"];
 const PM_ROLES = ["admin", "gm", "pm"];
 const inFlight = (o) => !["Completed", "Shipped", "Rejected by Customer"].includes(o.status);

@@ -63,8 +63,8 @@ function FinalInspection({ profile }) {
   const load = async () => {
     const [{ data: ord }, { data: cuts }, { data: prog }, { data: ins }, { data: lt }, { data: ld }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status, items, quality_status, quality_approved_at, quality_approved_by, dispatch_status, dispatch_pm_by, dispatch_gm_by, dispatch_note").order("order_date", { ascending: false }),
-      supabase.from("cutting_entries").select("order_id, sizes").eq("status", "Approved"),
-      supabase.from("order_progress").select("order_id, quantity"),
+      supabase.from("cutting_entries").select("order_id, item_description, sizes").eq("status", "Approved"),
+      supabase.from("order_progress").select("order_id, item_description, quantity"),
       supabase.from("quality_inspections").select("*").order("created_at", { ascending: false }),
       supabase.from("dispatch_lots").select("*").order("requested_at", { ascending: false }),
       supabase.from("order_deliveries").select("lot_id, item_description, quantity").not("lot_id", "is", null),
@@ -75,12 +75,17 @@ function FinalInspection({ profile }) {
     setLotDeliveries(ld || []);
     const c = {};
     (cuts || []).forEach((e) => {
-      c[e.order_id] = c[e.order_id] || { cut: 0, stitched: 0 };
-      Object.values(e.sizes || {}).forEach((q) => (c[e.order_id].cut += Number(q) || 0));
+      c[e.order_id] = c[e.order_id] || { cut: 0, stitched: 0, items: {} };
+      c[e.order_id].items = c[e.order_id].items || {};
+      const it = (c[e.order_id].items[e.item_description || "—"] ||= { cut: 0, stitched: 0 });
+      Object.values(e.sizes || {}).forEach((q) => { c[e.order_id].cut += Number(q) || 0; it.cut += Number(q) || 0; });
     });
     (prog || []).forEach((p) => {
-      c[p.order_id] = c[p.order_id] || { cut: 0, stitched: 0 };
+      c[p.order_id] = c[p.order_id] || { cut: 0, stitched: 0, items: {} };
+      c[p.order_id].items = c[p.order_id].items || {};
+      const it = (c[p.order_id].items[p.item_description || "—"] ||= { cut: 0, stitched: 0 });
       c[p.order_id].stitched += Number(p.quantity) || 0;
+      it.stitched += Number(p.quantity) || 0;
     });
     setCounts(c);
     setOrders(ord || []);
@@ -231,16 +236,19 @@ function FinalInspection({ profile }) {
         {filter !== LOTS && shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No orders in this list.</Card>}
       </div>
 
-      {inspect && <InspectionModal order={inspect} counts={counts[inspect.id] || { cut: 0, stitched: 0 }} onClose={() => setInspect(null)} onSaved={load} />}
+      {inspect && <InspectionModal order={inspect} role={role} counts={counts[inspect.id] || { cut: 0, stitched: 0 }} onClose={() => setInspect(null)} onSaved={load} />}
       {rejectDispatch && <RejectDispatchModal order={rejectDispatch} onClose={() => setRejectDispatch(null)} onSaved={load} />}
       {historyFor && <HistoryModal order={historyFor} rows={inspections.filter((i) => i.order_id === historyFor.id)} onClose={() => setHistoryFor(null)} />}
     </div>
   );
 }
 
-function InspectionModal({ order, counts, onClose, onSaved }) {
+function InspectionModal({ order, counts, onClose, onSaved, role }) {
   const hasCut = counts.cut > 0;
   const countsEqual = counts.cut === counts.stitched;
+  const canOverride = ["pm", "admin"].includes(role);
+  const [overrideReason, setOverrideReason] = useState("");
+  const overriding = hasCut && !countsEqual && canOverride && overrideReason.trim().length > 0;
   const [answers, setAnswers] = useState(() => {
     const a = Object.fromEntries(QC_CHECKS.map((c) => [c.key, { result: "", note: "" }]));
     if (hasCut) a.count_match = { result: countsEqual ? "Pass" : "Fail", note: `Cut ${counts.cut} · Stitched ${counts.stitched}` };
@@ -258,7 +266,7 @@ function InspectionModal({ order, counts, onClose, onSaved }) {
   };
   const setNote = (key, note) => setAnswers({ ...answers, [key]: { ...answers[key], note } });
 
-  const failed = QC_CHECKS.filter((c) => answers[c.key].result === "Fail");
+  const failed = QC_CHECKS.filter((c) => answers[c.key].result === "Fail" && !(c.key === "count_match" && overriding));
   const unanswered = QC_CHECKS.filter((c) => !answers[c.key].result);
   const canApprove = failed.length === 0 && unanswered.length === 0;
   const defectPct = Number(inspectedQty) > 0 ? ((Number(defectiveQty) || 0) / Number(inspectedQty)) * 100 : null;
@@ -287,6 +295,7 @@ function InspectionModal({ order, counts, onClose, onSaved }) {
       p_defective: defectiveQty === "" ? null : Number(defectiveQty),
       p_notes: notes,
       p_photos: photos,
+      p_count_override: overriding ? overrideReason.trim() : null,
     });
     setSaving(false);
     if (error || data?.ok === false) return alert(error?.message || data?.error);
@@ -313,8 +322,22 @@ function InspectionModal({ order, counts, onClose, onSaved }) {
           Cut {counts.cut} pcs · Stitched {counts.stitched} pcs
         </div>
         <div className="text-xs">
-          {!hasCut ? "No approved cutting entry for this order, so the count check is manual." : countsEqual ? "Counts match." : "Counts do not match — the order cannot be approved until they do."}
+          {!hasCut ? "No approved cutting entry for this order, so the count check is manual." : countsEqual ? "Counts match." : canOverride ? "Counts differ. Fix them, or approve the difference below by writing the reason." : "Counts do not match — the order cannot be approved until they do (the Production Manager can approve a difference)."}
         </div>
+        {hasCut && !countsEqual && counts.items && Object.keys(counts.items).length > 0 && (
+          <table className="w-full text-xs mt-2 text-stone-700">
+            <thead><tr className="text-left text-stone-500"><th>Item</th><th className="text-right">Cut</th><th className="text-right">Stitched</th><th className="text-right">Difference</th></tr></thead>
+            <tbody>{Object.entries(counts.items).map(([d, v]) => (
+              <tr key={d} className="border-t border-rose-200/60"><td className="py-0.5">{d}</td><td className="text-right font-mono">{v.cut}</td><td className="text-right font-mono">{v.stitched}</td><td className={`text-right font-mono ${v.cut === v.stitched ? "" : "font-semibold"}`}>{v.stitched - v.cut > 0 ? "+" : ""}{v.stitched - v.cut}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+        {hasCut && !countsEqual && canOverride && (
+          <div className="mt-2">
+            <label className="block text-xs font-medium mb-1">Reason to approve the difference (recorded in the inspection)</label>
+            <input className="w-full border border-rose-300 rounded-lg px-2 py-1.5 text-sm bg-white text-stone-800" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="e.g. 4 extra pieces cut as spare, no shortage for the customer" aria-label="Count difference reason" />
+          </div>
+        )}
       </div>
 
       <div className="space-y-2.5 mb-3">

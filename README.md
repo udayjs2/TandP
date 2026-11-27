@@ -1,3 +1,7 @@
+## v100 — Production Manager can approve Quality Gate 2 / Gate 3; cut-vs-stitched difference (run migration_75.sql)
+- PM can now submit Gate 2 (and Gate 3) inspections. Gate 3 already allowed PM; Gate 2 did not.
+- Final inspection shows **cut vs stitched per item**, so you can see where the difference is. When the counts differ, the PM (or admin) can approve by writing a reason; it is recorded in the inspection. Quality Manager / QC still cannot override.
+
 ## v99 — Push notification + pop-up for materials received (run migration_74.sql, add 3 Vercel env vars)
 - **Pop-up on opening the app:** PM, GM and Admin see a "Material received at factory" pop-up for deliveries they haven't acknowledged (last 7 days). "Got it" is remembered on that device; "View on dashboard" jumps to the dashboard.
 - **Push notification:** when the goods-received form is saved, PM / GM / Admin devices that turned on **Alerts** (bell in the header) get a phone / desktop notification even when the app is closed. Tapping it opens the app.
