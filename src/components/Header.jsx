@@ -1,5 +1,29 @@
-import { Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Loader2, Bell, BellOff } from "lucide-react";
+import { pushSupported, pushConfigured, pushState, enablePush, disablePush } from "../lib/push";
 import { ROLE_LABELS } from "../lib/helpers";
+
+function PushBell({ profile }) {
+  const [st, setSt] = useState("off");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { pushState().then(setSt); }, []);
+  if (!["admin", "gm", "pm"].includes(profile?.role) || !pushSupported() || !pushConfigured()) return null;
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      if (st === "on") { await disablePush(); setSt("off"); }
+      else { await enablePush(profile.id); setSt("on"); }
+    } catch (e) { alert(e.message); setSt(await pushState()); }
+    setBusy(false);
+  };
+  const on = st === "on";
+  return (
+    <button onClick={toggle} disabled={busy || st === "blocked"} title={st === "blocked" ? "Notifications are blocked in this browser" : on ? "Push notifications are on for this device — click to turn off" : "Turn on push notifications for materials received at the factory"}
+      aria-label="Push notifications" className={`flex items-center gap-1 rounded-full px-2 py-1 ${on ? "bg-emerald-500/20 text-emerald-200" : "hover:text-white"}`}>
+      {on ? <Bell size={14} /> : <BellOff size={14} />}<span className="hidden sm:inline">{on ? "Alerts on" : "Alerts off"}</span>
+    </button>
+  );
+}
 
 export default function Header({ tabs, tab, setTab, profile, onLogout, saving }) {
   return (
@@ -19,6 +43,7 @@ export default function Header({ tabs, tab, setTab, profile, onLogout, saving })
                 <Loader2 size={12} className="animate-spin" /> saving
               </span>
             )}
+            <PushBell profile={profile} />
             <span className="text-stone-100">
               {profile?.name} <span className="text-indigo-400">· {ROLE_LABELS[profile?.role] || "Staff"}</span>
             </span>

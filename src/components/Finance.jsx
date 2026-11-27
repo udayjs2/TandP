@@ -1,3 +1,4 @@
+import { notifyReceived } from "../lib/push";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, TrendingUp, LayoutDashboard, Banknote, CreditCard, Receipt, ShoppingCart, Check, X, Truck, FileText, PackageCheck } from "lucide-react";
 import { supabase } from "../supabaseClient";
@@ -1662,6 +1663,7 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
     const { data, error } = await supabase.rpc("receive_purchase_request", { p_id: row.id, p_received_qty: num(recvQty), p_notes: notes, p_inv: payload });
     setSaving(false);
     if (error || data?.ok === false) return alert(`Couldn't save:\n${error?.message || data?.error}`);
+    notifyReceived(row.id); // push to PM / GM / Admin (fire and forget)
     onSaved();
     onClose();
   };

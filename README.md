@@ -1,3 +1,11 @@
+## v99 — Push notification + pop-up for materials received (run migration_74.sql, add 3 Vercel env vars)
+- **Pop-up on opening the app:** PM, GM and Admin see a "Material received at factory" pop-up for deliveries they haven't acknowledged (last 7 days). "Got it" is remembered on that device; "View on dashboard" jumps to the dashboard.
+- **Push notification:** when the goods-received form is saved, PM / GM / Admin devices that turned on **Alerts** (bell in the header) get a phone / desktop notification even when the app is closed. Tapping it opens the app.
+- Setup: run `npx web-push generate-vapid-keys`, then in Vercel set `VITE_VAPID_PUBLIC_KEY` (public key), `VAPID_PUBLIC_KEY` (same), `VAPID_PRIVATE_KEY` (private key); `SUPABASE_SERVICE_ROLE_KEY` must already be set. Redeploy. On iPhone the app must be added to the Home Screen first.
+
+## v98 — Materials received at factory on the PM / GM / Admin dashboard (no migration)
+- When a purchase request is marked received, it appears on the dashboard of the Production Manager, General Manager and Admin with the material, size, ordered-for order, requested vs received quantity (short deliveries flagged), vendor, amount, who received it, and what was added to stock. A banner pops up if it arrives while the dashboard is open. Entries drop off automatically 7 days after receipt.
+
 ## v97 — "Need more pieces" is now a button on the tracking page, like the others (no new migration; needs migration_73)
 - Opens its own page (`?extra=1`) with the request form and the status of the customer's requests, so the tracking page stays clean.
 

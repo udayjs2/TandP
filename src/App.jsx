@@ -8,6 +8,7 @@ import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
 import Header from "./components/Header";
 import Dashboard from "./components/Dashboard";
+import { ReceivedPopup } from "./components/ReceivedMaterials";
 import Employees from "./components/Employees";
 import Orders from "./components/Orders";
 import Attendance from "./components/Attendance";
@@ -180,6 +181,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
+      <ReceivedPopup profile={profile} onView={() => setTab("dashboard")} />
       <Header tabs={visibleTabs} tab={activeTab} setTab={setTab} profile={profile} onLogout={logout} saving={false} />
       <main className="max-w-6xl mx-auto px-4 py-6">
         {activeTab === "dashboard" && <Dashboard profile={profile} />}

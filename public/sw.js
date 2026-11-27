@@ -4,7 +4,7 @@
 // served from an old cache it would request a JS file that no longer exists
 // on the server (404), breaking the whole app. Network-first for navigation
 // requests prevents that permanently.
-const CACHE_NAME = "tp-textiles-shell-v2";
+const CACHE_NAME = "tp-textiles-shell-v3";
 const SHELL_FILES = ["/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -45,4 +45,21 @@ self.addEventListener("fetch", (event) => {
   // safe here because Vite content-hashes these filenames — an old cached
   // entry simply won't match a new build's URL, so it never goes stale.
   event.respondWith(caches.match(req).then((cached) => cached || fetch(req)));
+});
+
+// Push notifications (materials received at the factory, etc.)
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = { title: "T&P Textiles", body: event.data ? event.data.text() : "" }; }
+  event.waitUntil(self.registration.showNotification(d.title || "T&P Textiles", {
+    body: d.body || "", icon: "/icon-192.png", badge: "/icon-192.png", tag: d.tag || undefined, data: { url: d.url || "/" },
+  }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ("focus" in c) { c.focus(); if ("navigate" in c) c.navigate(url); return; } }
+    return self.clients.openWindow(url);
+  }));
 });
