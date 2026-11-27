@@ -1,3 +1,6 @@
+## v97 — "Need more pieces" is now a button on the tracking page, like the others (no new migration; needs migration_73)
+- Opens its own page (`?extra=1`) with the request form and the status of the customer's requests, so the tracking page stays clean.
+
 ## v96 — Customers can request extra quantity through the tracking link (run migration_73.sql)
 - Tracking page: "Need more pieces?" form (existing or new item, quantity, sizes, name, phone, note) plus the status of the customer's requests.
 - GM, PM and Admin see each request in Approvals (type "Extra quantity") and approve or decline it with a reason.

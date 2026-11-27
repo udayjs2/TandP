@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, ArrowLeft, Star, ThumbsUp, ThumbsDown, CheckCircle2 } from "lucide-react";
+import { Loader2, ArrowLeft, Star, ThumbsUp, ThumbsDown, CheckCircle2, PackagePlus } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import { FEEDBACK_ITEMS, DELIVERY_TIMINGS } from "../lib/helpers";
@@ -453,6 +453,90 @@ export function DeliveryPage() {
         </Card>
       )}
       <a href={trackUrl} className="flex items-center justify-center gap-1.5 text-sm font-medium text-indigo-800 mt-5"><ArrowLeft size={15} /> Back to order tracking</a>
+    </Shell>
+  );
+}
+
+
+// ================= Need more pieces: customer asks for extra quantity =================
+export function ExtraRequestPage() {
+  const params = new URLSearchParams(window.location.search);
+  const order = params.get("order") || "";
+  const code = params.get("code") || "";
+  const trackUrl = `/?track=1&order=${encodeURIComponent(order)}&code=${encodeURIComponent(code)}`;
+  const [info, setInfo] = useState(undefined);
+  const [extras, setExtras] = useState([]);
+  const [f, setF] = useState({ item: "", newItem: "", qty: "", sizes: "", note: "", name: "", phone: "" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const loadExtras = async () => {
+    const { data } = await supabase.rpc("public_extra_requests", { p_order_number: order, p_tracking_code: code });
+    setExtras(Array.isArray(data) ? data : []);
+  };
+  useEffect(() => {
+    supabase.rpc("public_order_status", { p_order_number: order, p_tracking_code: code }).then(({ data }) => setInfo(data || null));
+    loadExtras();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const submit = async (e) => {
+    e.preventDefault();
+    const item = (f.item === "__new" ? f.newItem : f.item).trim();
+    setBusy(true); setMsg(null);
+    const { data, error } = await supabase.rpc("public_request_extra", {
+      p_order_number: order, p_tracking_code: code, p_item: item, p_qty: Number(f.qty), p_new_item: f.item === "__new",
+      p_size_note: f.sizes.trim() || null, p_note: f.note.trim() || null, p_name: f.name.trim(), p_phone: f.phone.trim() || null,
+    });
+    setBusy(false);
+    if (error || !data?.ok) return setMsg({ ok: false, text: data?.error || "Couldn't send your request. Please try again." });
+    setMsg({ ok: true, text: "Request sent. T&P Textiles will review it and the status will show below." });
+    setF({ ...f, item: "", newItem: "", qty: "", sizes: "", note: "" });
+    loadExtras();
+  };
+  const sub = "Need more pieces?";
+  if (info === undefined) return <Shell subtitle={sub}><p className="text-center text-stone-500"><Loader2 className="inline animate-spin mr-1" size={15} />Loading…</p></Shell>;
+  if (info === null) return <Shell subtitle={sub}><Card className="p-5 text-sm text-rose-700 bg-rose-50 border-rose-200">This link isn't valid. Please ask T&amp;P Textiles to send it again.</Card></Shell>;
+  const closed = ["Completed", "Rejected by Customer"].includes(info.status);
+  return (
+    <Shell subtitle={sub}>
+      <a href={trackUrl} className="inline-flex items-center gap-1 text-xs text-indigo-800 mb-3"><ArrowLeft size={13} /> Back to tracking</a>
+      <Card className="p-5" data-extra-form>
+        <div className="flex items-center gap-2 mb-1"><PackagePlus size={16} className="text-indigo-800" /><h3 className="font-semibold">Order {info.order_number}</h3></div>
+        {closed ? <p className="text-sm text-stone-600">This order is closed. Please place a new order with T&amp;P Textiles for more pieces.</p> : (
+          <>
+            <p className="text-xs text-stone-500 mb-3">Request additional quantity on this order. Our team reviews it, and once approved it is added to your order.</p>
+            <form onSubmit={submit} className="grid sm:grid-cols-2 gap-3">
+              <Field label="Item">
+                <select required className={inputCls} value={f.item} onChange={(e) => setF({ ...f, item: e.target.value })} aria-label="Item">
+                  <option value="">Choose…</option>
+                  {(info.items || []).map((it) => <option key={it.description} value={it.description}>{it.description}</option>)}
+                  <option value="__new">Another item (not on this order)</option>
+                </select>
+              </Field>
+              {f.item === "__new" && <Field label="Item name"><input required className={inputCls} value={f.newItem} onChange={(e) => setF({ ...f, newItem: e.target.value })} aria-label="New item name" placeholder="e.g. Girls skirt navy" /></Field>}
+              <Field label="Extra quantity"><input required type="number" min="1" className={inputCls} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} aria-label="Extra quantity" /></Field>
+              <Field label="Sizes (optional)"><input className={inputCls} value={f.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} placeholder="e.g. 32 × 10, 34 × 15" /></Field>
+              <Field label="Your name"><input required className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Your name" /></Field>
+              <Field label="Phone (optional)"><input className={inputCls} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+              <div className="sm:col-span-2"><Field label="Note (optional)"><input className={inputCls} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Anything we should know" /></Field></div>
+              <div className="sm:col-span-2"><Btn type="submit" className="w-full justify-center" disabled={busy}>{busy ? <Loader2 size={15} className="animate-spin" /> : <PackagePlus size={15} />} Submit request</Btn></div>
+            </form>
+            {msg && <p className={`text-sm mt-2 ${msg.ok ? "text-emerald-700" : "text-rose-700"}`}>{msg.text}</p>}
+          </>
+        )}
+        {extras.length > 0 && (
+          <div className="mt-4 border-t border-stone-100 pt-3">
+            <div className="text-xs font-semibold text-stone-600 uppercase mb-2">Your requests</div>
+            <ul className="space-y-1.5 text-sm">
+              {extras.map((x, i) => (
+                <li key={i} className="flex items-center justify-between gap-2">
+                  <span>{x.item} <span className="text-stone-400">+{x.quantity}</span>{x.decision_note ? <span className="block text-xs text-stone-400">{x.decision_note}</span> : null}</span>
+                  <span className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${x.status === "Approved" ? "bg-emerald-100 text-emerald-800" : x.status === "Rejected" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{x.status === "Pending" ? "Waiting for approval" : x.status}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Card>
     </Shell>
   );
 }
