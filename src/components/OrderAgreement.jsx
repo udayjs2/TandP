@@ -1,5 +1,5 @@
 import { useState } from "react";
-import PrintSheet from "./PrintSheet";
+import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { X, FileText } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Modal, Field, inputCls, Btn } from "./ui";
@@ -147,7 +147,7 @@ export function AgreementModal({ order, settings, onClose }) {
   );
 }
 
-function PrintAgreement({ agreement, order, settings, onClose }) {
+export function PrintAgreement({ agreement, order, settings, onClose }) {
   const items = order.items || [];
   const rateFor = (desc) => (agreement.item_rates || []).find((r) => r.description === desc)?.rate || 0;
   const totalQty = orderItemsRequired(items);
@@ -165,8 +165,7 @@ function PrintAgreement({ agreement, order, settings, onClose }) {
       </div>
 
       <div id="print-agreement" className="print-page max-w-2xl mx-auto p-8 text-[12px] leading-relaxed">
-        {/* ===== PAGE 1 ===== */}
-        <Letterhead businessName={businessName} businessAddress={businessAddress} settings={settings} />
+        <PrintFrame header={<PrintHeader name={businessName.toUpperCase()} subtitle="SCHOOL UNIFORMS • GARMENT MANUFACTURING" address={businessAddress || "Chinthavaram Ponnavolu Road, Chillakuru Mandal, Nellore District, Andhra Pradesh - 524412"} phone={settings?.phone} gstin={settings?.gstin} />}>
 
         <h2 className="text-center text-base font-bold my-3">SCHOOL UNIFORM ORDER CONFIRMATION &amp; SUPPLY AGREEMENT</h2>
 
@@ -291,9 +290,11 @@ function PrintAgreement({ agreement, order, settings, onClose }) {
           Amendments should be made in writing and acknowledged by both Parties.
         </Clause>
 
-        {/* ===== PAGE 2 ===== */}
-        <div className="page-break" />
-        <Letterhead businessName={businessName} businessAddress={businessAddress} settings={settings} />
+        {/* ===== PAGE 2 (the company header repeats on every printed page) ===== */}
+        </PrintFrame>
+        {/* part 2 is its own framed block that always starts on a fresh page, with the same company header */}
+        <div style={{ breakBefore: "page", pageBreakBefore: "always" }}>
+        <PrintFrame header={<PrintHeader name={businessName.toUpperCase()} subtitle="SCHOOL UNIFORMS • GARMENT MANUFACTURING" address={businessAddress || "Chinthavaram Ponnavolu Road, Chillakuru Mandal, Nellore District, Andhra Pradesh - 524412"} phone={settings?.phone} gstin={settings?.gstin} />}>
         <h2 className="text-center text-base font-bold my-3">ORDER / SIZE SCHEDULE &amp; SIGNATURE PAGE</h2>
 
         <p className="font-bold mb-1">A. CUSTOMER &amp; ORDER DETAILS</p>
@@ -374,22 +375,10 @@ function PrintAgreement({ agreement, order, settings, onClose }) {
             <p className="mt-2 text-stone-400">School Seal</p>
           </div>
         </div>
+        </PrintFrame>
+        </div>
       </div>
     </PrintSheet>
-  );
-}
-
-function Letterhead({ businessName, businessAddress, settings }) {
-  return (
-    <div className="text-center border-b-2 border-stone-800 pb-2 mb-2">
-      <img src="/logo-mark-navy.png" alt="" className="h-10 mx-auto mb-1" />
-      <h1 className="text-lg font-extrabold">{businessName}</h1>
-      <p className="text-[11px] text-stone-600">School Uniforms • Garment Manufacturing • Custom Uniform Solutions</p>
-      <p className="text-[11px] text-stone-600">{businessAddress}</p>
-      <p className="text-[11px] text-stone-600">
-        GSTIN: {settings?.gstin || "—"} {settings?.phone ? `| Contact: ${settings.phone}` : ""}
-      </p>
-    </div>
   );
 }
 

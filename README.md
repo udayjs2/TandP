@@ -1,3 +1,6 @@
+## v101 — Order agreement print: company header on every page (no migration)
+- The agreement now uses the same repeating letterhead and page border as the Invoice and Offer letter, so every printed page starts with the T&P header. The size schedule / signature page starts on a new page with the same header.
+
 ## v100 — Production Manager can approve Quality Gate 2 / Gate 3; cut-vs-stitched difference (run migration_75.sql)
 - PM can now submit Gate 2 (and Gate 3) inspections. Gate 3 already allowed PM; Gate 2 did not.
 - Final inspection shows **cut vs stitched per item**, so you can see where the difference is. When the counts differ, the PM (or admin) can approve by writing a reason; it is recorded in the inspection. Quality Manager / QC still cannot override.
