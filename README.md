@@ -1045,3 +1045,9 @@ Run `supabase/migration_55.sql` and `supabase/migration_56.sql` after 54 (order 
 ## v75 — Fabric filters + Fabric Yield & Forecast report
 - Inventory → Fabric: search box, colour, supplier and "Only available (in stock)" (on by default; untick to see finished fabric). It shows "Showing x of y fabrics" with the kg / m available in the list.
 - Reports → **Fabric Yield & Forecast**: for each fabric, kg / m left, kg used, pieces cut, dresses made (stitched), fabric per dress and **how many more dresses the leftover fabric can make** (left ÷ average fabric one dress used so far). A second table does the same per fabric × garment. Filter by fabric or "only fabric in stock"; exports to PDF / PowerPoint / Excel. Rejected cutting entries are ignored (their fabric is returned). No database change.
+
+## v102 — Customer student list (Excel import/export) + staff picker
+Run `supabase/migration_76.sql` (adds `public_import_students`).
+- Tracking link → **Measurements** tab: *Download blank template*, *Export student list*, *Import Excel* (Student Name, Class, Section, Roll Number). Preview, then upload; duplicates (same name/class/section/roll) are skipped. Customers can add students but never edit or delete.
+- Customer view filters: student name, roll number, class, section.
+- Staff **Measurements**: imported students appear under the order. New *Roll no* filter and a *Pick a student* dropdown that opens the measurement entry form.

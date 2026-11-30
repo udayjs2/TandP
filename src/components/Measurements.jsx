@@ -51,7 +51,7 @@ export default function Measurements({ profile }) {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState("students");
-  const [f, setF] = useState({ q: "", cls: "", sec: "", item: "", size: "" });
+  const [f, setF] = useState({ q: "", roll: "", cls: "", sec: "", item: "", size: "" });
   const [limit, setLimit] = useState(100);
   const [modal, setModal] = useState(null); // student | import | scan | items
   const [err, setErr] = useState("");
@@ -78,7 +78,7 @@ export default function Measurements({ profile }) {
     setLoading(false);
   };
   useEffect(() => { loadBase().then((sc) => { if (sc.length && !orderId) setOrderId(sc[0].id); }); /* eslint-disable-next-line */ }, []);
-  useEffect(() => { setF({ q: "", cls: "", sec: "", item: "", size: "" }); setLimit(100); loadSchool(orderId); /* eslint-disable-next-line */ }, [orderId]);
+  useEffect(() => { setF({ q: "", roll: "", cls: "", sec: "", item: "", size: "" }); setLimit(100); loadSchool(orderId); /* eslint-disable-next-line */ }, [orderId]);
   const reload = () => loadSchool(orderId);
 
   const ord = orders.find((o) => o.id === orderId);
@@ -90,7 +90,8 @@ export default function Measurements({ profile }) {
 
   // students shown: class / section / name, then (item + size)
   const base = students.filter((s) => (!f.cls || s.class_name === f.cls) && (!f.sec || s.section === f.sec)
-    && (!f.q || `${s.student_name} ${s.roll_no || ""}`.toLowerCase().includes(f.q.toLowerCase())));
+    && (!f.q || `${s.student_name} ${s.roll_no || ""}`.toLowerCase().includes(f.q.toLowerCase()))
+    && (!f.roll || String(s.roll_no || "").toLowerCase().includes(f.roll.toLowerCase())));
   const baseIds = new Set(base.map((s) => s.id));
   const counts = f.item ? sizeCounts(records, f.item, baseIds) : {};
   const shown = base.filter((s) => {
@@ -179,11 +180,18 @@ export default function Measurements({ profile }) {
           {tab === "students" && (
             <>
               <Card className="p-3">
-                <div className="grid grid-cols-2 md:grid-cols-6 gap-2 items-end">
+                <div className="mb-2"><label className="text-[11px] text-stone-500">Pick a student to enter measurements
+                  <select className={inputCls} value="" aria-label="Pick student" onChange={(e) => { const st = students.find((x) => x.id === e.target.value); if (st) setModal({ kind: "student", student: st }); }}>
+                    <option value="">Select student name… ({base.length})</option>
+                    {base.map((st) => <option key={st.id} value={st.id}>{st.student_name}{st.roll_no ? ` · Roll ${st.roll_no}` : ""} · {[st.class_name, st.section].filter(Boolean).join(" ") || "—"}</option>)}
+                  </select></label></div>
+                <div className="grid grid-cols-2 md:grid-cols-7 gap-2 items-end">
                   <label className="col-span-2 text-[11px] text-stone-500">Search
                     <div className="relative"><Search size={13} className="absolute left-2 top-2.5 text-stone-400" />
                       <input className={`${inputCls} pl-7`} placeholder="Student name or roll no" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Search student" /></div>
                   </label>
+                  <label className="text-[11px] text-stone-500">Roll no
+                    <input className={inputCls} placeholder="Roll no" value={f.roll || ""} onChange={(e) => setF({ ...f, roll: e.target.value })} aria-label="Roll number filter" /></label>
                   <label className="text-[11px] text-stone-500">Class
                     <select className={inputCls} value={f.cls} onChange={(e) => setF({ ...f, cls: e.target.value, sec: "" })} aria-label="Class filter"><option value="">All</option>{classes.map((c) => <option key={c}>{c}</option>)}</select></label>
                   <label className="text-[11px] text-stone-500">Section
@@ -197,7 +205,7 @@ export default function Measurements({ profile }) {
                       {f.item && <option value="__none">No size recorded</option>}
                     </select></label>
                 </div>
-                {(f.q || f.cls || f.sec || f.item) && <button className="text-xs text-indigo-700 mt-2" onClick={() => setF({ q: "", cls: "", sec: "", item: "", size: "" })}>Clear filters</button>}
+                {(f.q || f.roll || f.cls || f.sec || f.item) && <button className="text-xs text-indigo-700 mt-2" onClick={() => setF({ q: "", roll: "", cls: "", sec: "", item: "", size: "" })}>Clear filters</button>}
               </Card>
               {answer && <div className="bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-lg px-4 py-3 text-lg font-semibold" data-testid="size-answer">{answer}{f.cls ? ` in class ${f.cls}${f.sec ? `-${f.sec}` : ""}` : ""}</div>}
               <Card className="overflow-x-auto">

@@ -163,3 +163,11 @@ export function sizeCounts(records, item, studentIds = null) {
 
 // the sheet to hand out for filling in
 export const TEMPLATE_HEADERS = (items) => ["Student name", "Class", "Section", "Roll no", ...items.flatMap((it) => [`${it.name} size`, ...(it.fields || []).map((f) => `${it.name} ${f}`)])];
+
+// ---- customer roster (student name, class, section, roll no)
+export const ROSTER_HEADERS = ["Student Name", "Class", "Section", "Roll Number"];
+export function rosterFromTable(table) {
+  const map = autoMap(table.headers, []);
+  const entries = buildEntries(table.rows, map).map((e) => e.student);
+  return { entries, found: { name: map.some((m) => m.kind === "name"), class: map.some((m) => m.kind === "class"), section: map.some((m) => m.kind === "section"), roll: map.some((m) => m.kind === "roll") } };
+}
