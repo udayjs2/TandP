@@ -1051,3 +1051,9 @@ Run `supabase/migration_76.sql` (adds `public_import_students`).
 - Tracking link → **Measurements** tab: *Download blank template*, *Export student list*, *Import Excel* (Student Name, Class, Section, Roll Number). Preview, then upload; duplicates (same name/class/section/roll) are skipped. Customers can add students but never edit or delete.
 - Customer view filters: student name, roll number, class, section.
 - Staff **Measurements**: imported students appear under the order. New *Roll no* filter and a *Pick a student* dropdown that opens the measurement entry form.
+
+## v103 — T-shirt spec options, Collar & Cuffs module, cutting search
+Run `supabase/migration_77.sql` (tables `collar_cuff_items`, `collar_cuff_allocations` and functions `collar_cuff_save / adjust / delete / assign / release`).
+- **Order spec (T-shirt):** separate *collar* and *cuff* tipping type (single/double) and colour; *sleeves (hands)* colour; *multi-colour body* (two or three colour blocks, each colour selectable); *T-shirt stripes* (colour, 1–3 lines, chest / sleeves / both). Sketch, swatches, job print and fabric requirement (one line per colour) all follow.
+- **Inventory & Procurement → Collar & Cuffs:** separate *Collars* and *Cuffs* tabs; size dropdown 12–20; colour; no/single/double tipping with tipping colours; add / adjust stock; **Assign to order** (shows what the order spec asks for) and **Release**. Old "Collar & Cuffs" category removed from the general items form (existing rows still show).
+- **Cutting:** search boxes on the order pickers (order no., customer, item) and on each fabric line (type, colour, GSM).

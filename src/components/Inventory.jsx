@@ -6,7 +6,7 @@ import { fmtMoney } from "../lib/helpers";
 
 const MODELS = ["JUKI", "ZOJE", "JIN", "JACK", "KANSAI", "OTHER"];
 const CONDITIONS = ["Working", "Needs service", "Under repair", "Not working"];
-const ITEM_CATEGORIES = ["Thread", "Elastic", "Collar & Cuffs", "Accessory", "Other"];
+const ITEM_CATEGORIES = ["Thread", "Elastic", "Accessory", "Other"]; // collars and cuffs now have their own module (Collar & Cuffs tab)
 const COND_COLORS = {
   Working: "bg-emerald-100 text-emerald-800",
   "Needs service": "bg-amber-100 text-amber-800",
@@ -458,7 +458,7 @@ function InventoryModal({ kind, row, onClose, onSaved }) {
           <>
             <Field label="Category">
               <select className={inputCls} value={f.category} onChange={set("category")}>
-                {ITEM_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                {(ITEM_CATEGORIES.includes(f.category) || !f.category ? ITEM_CATEGORIES : [...ITEM_CATEGORIES, f.category]).map((c) => <option key={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Item name">

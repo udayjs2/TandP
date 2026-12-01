@@ -10,7 +10,7 @@ import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
 
 const EMPTY = {
-  tshirt: { enabled: true, fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, tipping_type: "single", tipping_color: "", placket_color: "", note: "" },
+  tshirt: { enabled: true, fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, collar_tipping_type: "single", cuff_tipping_type: "single", tipping_color: "", cuff_tipping_color: "", placket_color: "", sleeve_color: "", multi_color: false, block_layout: "two", color_upper: "", color_mid: "", color_lower: "", tee_stripes: false, tee_stripe_color: "", tee_stripe_count: 1, tee_stripe_place: "chest", note: "" },
   pant: { enabled: true, fabric_type: "Twill", gsm: "", color: "", closure: "zip", stripes: false, stripe_color: "", stripe_count: 1, piping: false, piping_color: "", note: "" },
 };
 
@@ -172,10 +172,30 @@ export default function OrderSpecModal({ order, profile, onClose }) {
                 {k === "tshirt" && <>
                   <ColorField label="Collar colour" spec={s} k="collar_color" set={set} />
                   <ColorField label="Cuffs colour" spec={s} k="cuff_color" set={set} />
+                  <ColorField label="Sleeves (hands) colour" spec={s} k="sleeve_color" set={set} />
                   <ColorField label="Placket colour" spec={s} k="placket_color" set={set} />
-                  <div className="col-span-2 md:col-span-1 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Collar &amp; cuff tipping</span><Toggle checked={s.tipping} onChange={(v) => set({ tipping: v })}>Tipping stripes</Toggle></div>
-                  {s.tipping && <ColorField label="Tipping colour" spec={s} k="tipping_color" set={set} />}
-                  {s.tipping && <Field label="Cuff tipping type"><select className={inputCls} value={s.tipping_type || "single"} onChange={(e) => set({ tipping_type: e.target.value })} disabled={!canEdit} aria-label="Tipping type"><option value="single">Single stripe</option><option value="double">Double stripe</option></select></Field>}
+                  <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Body colours</span><Toggle checked={s.multi_color} onChange={(v) => set({ multi_color: v })}>T-shirt has more than one colour on the body</Toggle></div>
+                  {s.multi_color && <>
+                    <Field label="Colour blocks"><select className={inputCls} value={s.block_layout || "two"} onChange={(e) => set({ block_layout: e.target.value })} disabled={!canEdit} aria-label="Colour blocks"><option value="two">Two colours (upper / lower)</option><option value="three">Three colours (upper / middle / lower)</option></select></Field>
+                    <ColorField label="Upper body colour" spec={s} k="color_upper" set={set} />
+                    {s.block_layout === "three" && <ColorField label="Middle band colour" spec={s} k="color_mid" set={set} />}
+                    <ColorField label="Lower body colour" spec={s} k="color_lower" set={set} />
+                  </>}
+                  <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Collar &amp; cuff tipping</span><Toggle checked={s.tipping} onChange={(v) => set({ tipping: v })}>Tipping stripes</Toggle></div>
+                  {s.tipping && <>
+                    <ColorField label="Collar tipping colour" spec={s} k="tipping_color" set={set} />
+                    <Field label="Collar tipping type"><select className={inputCls} value={s.collar_tipping_type || s.tipping_type || "single"} onChange={(e) => set({ collar_tipping_type: e.target.value })} disabled={!canEdit} aria-label="Collar tipping type"><option value="single">Single stripe</option><option value="double">Double stripe</option></select></Field>
+                    <div />
+                    <ColorField label="Cuff tipping colour (blank = same as collar)" spec={s} k="cuff_tipping_color" set={set} />
+                    <Field label="Cuff tipping type"><select className={inputCls} value={s.cuff_tipping_type || s.tipping_type || "single"} onChange={(e) => set({ cuff_tipping_type: e.target.value })} disabled={!canEdit} aria-label="Cuff tipping type"><option value="single">Single stripe</option><option value="double">Double stripe</option></select></Field>
+                    <div />
+                  </>}
+                  <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Striping</span><Toggle checked={s.tee_stripes} onChange={(v) => set({ tee_stripes: v })}>T-shirt has stripes</Toggle></div>
+                  {s.tee_stripes && <>
+                    <ColorField label="Stripe colour" spec={s} k="tee_stripe_color" set={set} />
+                    <Field label="Number of stripes"><select className={inputCls} value={s.tee_stripe_count || 1} onChange={(e) => set({ tee_stripe_count: Number(e.target.value) })} aria-label="Tee stripe count"><option>1</option><option>2</option><option>3</option></select></Field>
+                    <Field label="Where"><select className={inputCls} value={s.tee_stripe_place || "chest"} onChange={(e) => set({ tee_stripe_place: e.target.value })} aria-label="Tee stripe place"><option value="chest">Across the chest</option><option value="sleeves">On the sleeves</option><option value="both">Chest and sleeves</option></select></Field>
+                  </>}
                 </>}
                 {k === "pant" && <>
                   <Field label="Waist closure"><select className={inputCls} value={s.closure} onChange={(e) => set({ closure: e.target.value })} aria-label="Pant closure"><option value="zip">Zip &amp; button</option><option value="elastic">Elastic waist</option></select></Field>

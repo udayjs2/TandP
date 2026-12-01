@@ -128,6 +128,25 @@ export function calibrationFromHistory({ usage = [], entries = [], fabrics = [] 
   return out;
 }
 
+// ---------------------------------------------------------------- T-shirt colour helpers
+export const collarTipType = (t = {}) => t.collar_tipping_type || t.tipping_type || "single";
+export const cuffTipType = (t = {}) => t.cuff_tipping_type || t.tipping_type || "single";
+export const collarTipColor = (t = {}) => t.tipping_color || "";
+export const cuffTipColor = (t = {}) => t.cuff_tipping_color || t.tipping_color || "";
+export const TEE_PANELS = { two: [["color_upper", "Upper body", 0.4], ["color_lower", "Lower body", 0.6]], three: [["color_upper", "Upper body", 0.3], ["color_mid", "Middle band", 0.3], ["color_lower", "Lower body", 0.4]] };
+// who gets how much of the fabric: [{ part, color, share }] merged by colour name
+export function teeColourSplit(t = {}) {
+  const base = t.color || "";
+  const sleeveShare = t.sleeve_color && norm(t.sleeve_color) !== norm(base) ? 0.25 : 0;
+  const parts = [];
+  if (t.multi_color) (TEE_PANELS[t.block_layout === "three" ? "three" : "two"]).forEach(([k, label, w]) => parts.push({ part: label, color: t[k] || base, share: w * (1 - sleeveShare) }));
+  else parts.push({ part: "Body", color: base, share: 1 - sleeveShare });
+  if (sleeveShare) parts.push({ part: "Sleeves", color: t.sleeve_color, share: sleeveShare });
+  const merged = [];
+  parts.forEach((x) => { const hit = merged.find((m) => norm(m.color) === norm(x.color)); if (hit) { hit.share += x.share; hit.part += " + " + x.part; } else merged.push({ ...x }); });
+  return merged;
+}
+
 // ---------------------------------------------------------------- bill of materials
 export const BOM = {
   tshirt: { collarSets: 1, buttons: 2, threadCones: 0.05, labels: 3, polybag: 1 },
@@ -152,9 +171,11 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       const calib = calibMap[norm(tshirt.fabric_type)]?.factor || 1;
       let kg = 0;
       Object.entries(counts).forEach(([sz, q]) => { kg += (Number(q) || 0) * fabricPerPiece("tshirt", sz, { type: tshirt.fabric_type, gsm: tshirt.gsm, calib }).kg; });
-      add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${tshirt.color || ""}`.replace(/\s+/g, " ").trim(),
-        required: round(kg, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: tshirt.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null });
-      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_color || tshirt.color || "colour?"}${tshirt.tipping ? ` with ${tshirt.tipping_type === "double" ? "double " : ""}${tshirt.tipping_color || ""} tipping` : ""}`.replace(/\s+/g, " "),
+      const split = teeColourSplit(tshirt);
+      split.forEach((sp) => add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric${split.length > 1 ? ` (${sp.part})` : ""} — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${sp.color || ""}`.replace(/\s+/g, " ").trim(),
+        required: round(kg * sp.share, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: sp.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null }));
+      const tipTxt = tshirt.tipping ? ` — collar ${collarTipType(tshirt) === "double" ? "double " : ""}${collarTipColor(tshirt)} tipping, cuffs ${cuffTipType(tshirt) === "double" ? "double " : ""}${cuffTipColor(tshirt)} tipping` : "";
+      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_color || tshirt.color || "colour?"}${tipTxt}`.replace(/\s+/g, " "),
         required: up(total * BOM.tshirt.collarSets * (1 + ACC_SPARE)), unit: "sets", keywords: [["collar"], ["cuff"]], color: tshirt.collar_color || tshirt.color });
       add({ kind: "tshirt", group: "Buttons", label: "Buttons (placket)", required: up(total * BOM.tshirt.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: tshirt.button_color || tshirt.color });
       add({ kind: "tshirt", group: "Thread", label: `Sewing thread — ${tshirt.color || "body colour"}`, required: up(total * BOM.tshirt.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: tshirt.color });

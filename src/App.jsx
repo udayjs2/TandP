@@ -26,6 +26,7 @@ import Cutting from "./components/Cutting";
 import LeaveRequests from "./components/LeaveRequests";
 import ResetPassword from "./components/ResetPassword";
 import Inventory from "./components/Inventory";
+import CollarCuffs from "./components/CollarCuffs";
 import FinishedGoods from "./components/FinishedGoods";
 import FabricHistory from "./components/FabricHistory";
 import Approvals from "./components/Approvals";
@@ -156,6 +157,7 @@ export default function App() {
   ];
   const inventoryTabs = [
     { id: "inventory", label: "Inventory", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master"], render: () => <Inventory profile={profile} /> },
+    { id: "collar-cuffs", label: "Collar & Cuffs", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master"], render: () => <CollarCuffs profile={profile} /> },
     { id: "finished-goods", label: "Finished Goods", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master", "tl", "finance"], render: () => <FinishedGoods /> },
     { id: "history-logs", label: "History Logs", icon: History, roles: ["admin", "hr", "gm", "pm"], render: () => <FabricHistory /> },
     { id: "purchase", label: "Purchase Requests", icon: ShoppingCart, roles: ["admin", "hr", "gm", "pm", "finance"], render: () => <PurchaseRequests profile={profile} /> },

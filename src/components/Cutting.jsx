@@ -404,6 +404,21 @@ export default function Cutting({ profile }) {
   );
 }
 
+// order picker with a search box (order number, customer, item)
+function OrderSelect({ orders, value, onChange, disabled, label = "— select order —" }) {
+  const [q, setQ] = useState("");
+  const list = orders.filter((o) => o.id === value || matchQ(q, o.order_number, o.customer_name, (o.items || []).map((i) => i.description)));
+  return (
+    <>
+      {!disabled && <SearchBox value={q} onChange={setQ} placeholder="Search order no., customer or item…" className="mb-1" />}
+      <select required disabled={disabled} className={inputCls} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Order">
+        <option value="">{label}{q ? ` (${list.length} found)` : ""}</option>
+        {list.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
+      </select>
+    </>
+  );
+}
+
 function CuttingModal({ orders, fabrics, usage = [], profile, entry, onClose, onSaved }) {
   const resend = !!entry; // editing a rejected entry to send it back for approval
   const [orderId, setOrderId] = useState(entry?.order_id || "");
@@ -509,12 +524,7 @@ function CuttingModal({ orders, fabrics, usage = [], profile, entry, onClose, on
       )}
       <form onSubmit={save}>
         <Field label="Order">
-          <select required disabled={resend} className={inputCls} value={orderId} onChange={(e) => { setOrderId(e.target.value); setItemDesc(""); }}>
-            <option value="">— select order —</option>
-            {orders.map((o) => (
-              <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>
-            ))}
-          </select>
+          <OrderSelect orders={orders} disabled={resend} value={orderId} onChange={(v) => { setOrderId(v); setItemDesc(""); }} />
         </Field>
         <Field label="Item">
           {!resend && orderId && <div className="text-[11px] text-stone-400 mb-1">Item or size range missing from the order? Close this and use “Add item / size range to an order”.</div>}
@@ -540,9 +550,10 @@ function CuttingModal({ orders, fabrics, usage = [], profile, entry, onClose, on
                   <span className="text-[11px] font-medium text-stone-600">Fabric {i + 1}</span>
                   {lines.length > 1 && <button type="button" className="text-[11px] text-rose-600 hover:underline" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>Remove</button>}
                 </div>
+                <SearchBox value={l.q || ""} onChange={(v) => setLine(i, { q: v })} placeholder="Search fabric — type, colour, GSM…" className="mb-1" />
                 <select required aria-label={`Fabric ${i + 1}`} className={inputCls} value={l.fabricId} onChange={(e) => setLine(i, { fabricId: e.target.value })}>
-                  <option value="">— select fabric from inventory —</option>
-                  {fabrics.filter((f) => f.id === l.fabricId || Number(f.stock_kg) > 0 || Number(f.stock_meters) > 0).map((f) => (
+                  <option value="">— select fabric from inventory —{l.q ? ` (${fabrics.filter((f) => (Number(f.stock_kg) > 0 || Number(f.stock_meters) > 0) && matchQ(l.q, f.fabric_type, f.color, f.weight_gsm && `${f.weight_gsm} gsm`)).length} found)` : ""}</option>
+                  {fabrics.filter((f) => f.id === l.fabricId || ((Number(f.stock_kg) > 0 || Number(f.stock_meters) > 0) && matchQ(l.q, f.fabric_type, f.color, f.weight_gsm && `${f.weight_gsm} gsm`))).map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.fabric_type}{f.color ? ` · ${f.color}` : ""}{f.weight_gsm ? ` · ${f.weight_gsm} GSM` : ""} — {f.stock_kg ?? 0} kg / {f.stock_meters ?? 0} m available
                     </option>
@@ -782,10 +793,7 @@ function DamageModal({ orders, entries, onClose, onSaved }) {
       <form onSubmit={save}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Order">
-            <select required className={inputCls} value={orderId} onChange={(e) => { setOrderId(e.target.value); setItemDesc(""); setCounts({}); }}>
-              <option value="">— select —</option>
-              {orders.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
-            </select>
+            <OrderSelect orders={orders} value={orderId} onChange={(v) => { setOrderId(v); setItemDesc(""); setCounts({}); }} label="— select —" />
           </Field>
           <Field label="Item">
             <select required className={inputCls} value={itemDesc} onChange={(e) => { setItemDesc(e.target.value); setCounts({}); }} disabled={!orderId}>
@@ -855,10 +863,7 @@ function AddItemModal({ orders, onClose, onSaved }) {
       <form onSubmit={save}>
         <p className="text-xs text-stone-500 mb-3">Use this when the order does not list the item, or lists it without a size range. The item appears in Orders marked “Added by Cutting”. Items that are already complete cannot be changed here.</p>
         <Field label="Order">
-          <select required className={inputCls} value={orderId} onChange={(e) => { setOrderId(e.target.value); setExisting(""); }}>
-            <option value="">— select —</option>
-            {orders.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
-          </select>
+          <OrderSelect orders={orders} value={orderId} onChange={(v) => { setOrderId(v); setExisting(""); }} label="— select —" />
         </Field>
         {orderId && (
           <div className="text-xs text-stone-500 mb-2">On the order now: {(order?.items || []).map((it) => `${it.description}${it.size_mode ? ` (${itemSizeText(it)})` : " (no size range)"}`).join(", ") || "no items"}</div>
