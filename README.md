@@ -1086,3 +1086,6 @@ No migration needed. The size-wise tables on the job card and cutting sheet now 
 
 ## v109 — "Print job card" saves the spec first
 No migration needed. The job card is printed from what is saved in the database, so sizes typed into the spec but not yet saved were missing from the print. *Print job card* now saves the spec (and size plans) first. (Includes v108: size tables for every garment.)
+
+## v110 — Shorts (and other added garments) sizes now reach the job card
+No migration needed. Sizes that the spec shows as a starting spread of the order item's size range (e.g. 13 and 14, 60 each) were not saved unless edited, so the job card had no plan to print. *Save spec* / *Print job card* now also saves every added garment's displayed size plan.

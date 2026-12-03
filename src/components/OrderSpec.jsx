@@ -41,6 +41,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
   const [photos, setPhotos] = useState({});
   const [plans, setPlans] = useState({}); // kind -> plain { size: qty }
   const [planDirty, setPlanDirty] = useState({});
+  const planInDb = useRef({}); // plan keys that already have a saved row (the others only show a starting spread)
   const [garments, setGarments] = useState([]);
   const [fabrics, setFabrics] = useState([]);
   const [invItems, setInvItems] = useState([]);
@@ -89,6 +90,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
         const item = otherItemOf(o, items), desc = item?.description || otherLabel(o);
         const row = (pl || []).find((x) => x.item_description === desc);
         p[`o:${o.id}`] = row ? toPlain(row.sizes) : item ? spreadQuantity(item.quantity, itemSizes(item)) : {};
+        planInDb.current[`o:${o.id}`] = !!row;
       });
       setPlans(p);
       loadPrs();
@@ -117,8 +119,9 @@ export default function OrderSpecModal({ order, profile, onClose }) {
     const snapshot = lines.map((l) => ({ group: l.group, label: l.label, kind: l.kind, required: l.required, unit: l.unit, have: l.have, short: l.short, status: l.status }));
     const { error } = await supabase.from("order_specs").upsert({ order_id: order.id, spec, photos, requirements: snapshot, updated_by: profile?.name || null, updated_at: new Date().toISOString() });
     if (error) { setSaving(false); return alert(`Couldn't save the spec:\n${error.message}\n(run supabase/migration_71.sql if the table is missing)`); }
-    for (const k of Object.keys(planDirty)) {
-      if (!planDirty[k]) continue;
+    // sizes shown from the order item's size range but never saved would be missing from the job card / cutting plan: save them too
+    const toSave = new Set([...Object.keys(planDirty).filter((k) => planDirty[k]), ...Object.keys(plans).filter((k) => k.startsWith("o:") && !planInDb.current[k] && totalOf(plans[k]) > 0)]);
+    for (const k of toSave) {
       const og = k.startsWith("o:") ? (spec.others || []).find((x) => `o:${x.id}` === k) : null;
       if (k.startsWith("o:") && !og) continue;
       const item = og ? otherItemOf(og, items) : itemOf(k);
@@ -130,6 +133,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
       const { error: e2 } = ex ? await supabase.from("order_cutting_plans").update({ ...base, original_sizes: ex.original_sizes && Object.keys(ex.original_sizes).length ? ex.original_sizes : keyed }).eq("id", ex.id)
         : await supabase.from("order_cutting_plans").insert({ ...base, original_sizes: keyed });
       if (e2) { setSaving(false); return alert(`Couldn't save the size plan:\n${e2.message}`); }
+      planInDb.current[k] = true;
     }
     setPlanDirty({});
     setSaving(false); setMsg("Saved. The cutting master can see the size plan in Cutting → Cutting plan.");
