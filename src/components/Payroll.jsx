@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Receipt, CalendarDays } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, inputCls, Btn, Modal, SearchBox, matchQ } from "./ui";
@@ -21,6 +21,7 @@ function AdminPayroll() {
   const [profiles, setProfiles] = useState([]);
   const [settings, setSettings] = useState({});
   const [payslip, setPayslip] = useState(null);
+  const [loadedMk, setLoadedMk] = useState("");
   const [attBonus, setAttBonus] = useState({}); // { empId: { amount, label } } — attendance bonus paid in the first month of a quarter
   const [calFor, setCalFor] = useState(null); // { employee } shown in the attendance calendar
   const [rawAtt, setRawAtt] = useState({}); // { empId: [{date,status}] }
@@ -29,7 +30,9 @@ function AdminPayroll() {
   const totalDays = daysInMonth(mk);
   const workingDays = workingDaysInMonth(mk);
 
+  const loadSeq = useRef(0);
   const load = async () => {
+    const seq = ++loadSeq.current;
     const start = `${mk}-01`;
     const end = `${mk}-${String(totalDays).padStart(2, "0")}`;
     const [{ data: empAll }, { data: att }, { data: pay }, { data: profs }, { data: set }, { data: inv }] = await Promise.all([
@@ -40,6 +43,7 @@ function AdminPayroll() {
       supabase.from("settings").select("*").eq("id", 1).single(),
       supabase.rpc("investor_names"),
     ]);
+    if (seq !== loadSeq.current) return; // a newer month was picked while this was loading
     setInvestors(inv || []);
     // inactive employees drop off the list unless they already have payroll for this month
     const emp = (empAll || []).filter((e) => e.status !== "Inactive" || (pay || []).some((p) => p.employee_id === e.id));
@@ -60,6 +64,7 @@ function AdminPayroll() {
       const qStart = `${qMonths[0]}-01`;
       const qEnd = `${qMonths[2]}-${String(daysInMonth(qMonths[2])).padStart(2, "0")}`;
       const { data: qAtt } = await supabase.from("attendance").select("employee_id, date, status").gte("date", qStart).lte("date", qEnd);
+      if (seq !== loadSeq.current) return;
       const byQ = {};
       (qAtt || []).forEach((r) => (byQ[r.employee_id] = byQ[r.employee_id] || []).push(r));
       (emp || []).forEach((e) => { const b = attendanceBonusFor(e.base_salary, byQ[e.id] || [], qMonths, e.join_date || "", todayStr()); if (b) bonuses[e.id] = b; });
@@ -69,9 +74,12 @@ function AdminPayroll() {
     const rows = {};
     (pay || []).forEach((r) => (rows[r.employee_id] = r));
     setPayrollRows(rows);
+    setLoadedMk(mk);
   };
 
   useEffect(() => {
+    // never show or save the previous month's bonus / deductions / status for the newly picked month
+    setPayrollRows({}); setAttBonus({}); setAttByEmp({}); setLoadedMk("");
     load();
     const ch = supabase
       .channel("payroll-changes")
@@ -84,7 +92,8 @@ function AdminPayroll() {
   }, [mk]);
 
   const updateEntry = async (empId, patch) => {
-    const existing = payrollRows[empId] || { bonus: 0, deductions: 0, status: "Pending" };
+    if (loadedMk !== mk) { alert("Still loading this month — please try again in a moment."); return; }
+    const existing = payrollRows[empId] && payrollRows[empId].month === mk ? payrollRows[empId] : { bonus: 0, deductions: 0, status: "Pending" };
     const next = { ...existing, ...patch, employee_id: empId, month: mk };
     delete next.id;
     // The net amount is stored with the row so a Paid salary posts to Finance -> Expenditures
@@ -170,8 +179,9 @@ function AdminPayroll() {
                     min="0"
                     className="w-20 border border-stone-300 rounded px-2 py-1 text-right font-mono text-sm"
                     defaultValue={entry.bonus}
-                    key={`bonus-${emp.id}-${mk}`}
-                    onBlur={(e) => updateEntry(emp.id, { bonus: Number(e.target.value) || 0 })}
+                    key={`bonus-${emp.id}-${mk}-${loadedMk === mk ? "ready" : "wait"}-${entry.bonus}`}
+                    disabled={loadedMk !== mk}
+                    onBlur={(e) => { const v = Number(e.target.value) || 0; if (v !== Number(entry.bonus || 0)) updateEntry(emp.id, { bonus: v }); }}
                   />
                 </td>
                 <td className="px-4 py-2.5 text-right">
@@ -180,11 +190,13 @@ function AdminPayroll() {
                     min="0"
                     className="w-20 border border-stone-300 rounded px-2 py-1 text-right font-mono text-sm"
                     defaultValue={entry.deductions}
-                    key={`ded-${emp.id}-${mk}`}
-                    onBlur={(e) => updateEntry(emp.id, { deductions: Number(e.target.value) || 0 })}
+                    key={`ded-${emp.id}-${mk}-${loadedMk === mk ? "ready" : "wait"}-${entry.deductions}`}
+                    disabled={loadedMk !== mk}
+                    onBlur={(e) => { const v = Number(e.target.value) || 0; if (v !== Number(entry.deductions || 0)) updateEntry(emp.id, { deductions: v }); }}
                   />
                 </td>
-                <td className="px-4 py-2.5 text-right font-mono font-semibold">{fmtMoney(net)}</td>
+                <td className="px-4 py-2.5 text-right font-mono font-semibold">{fmtMoney(net)}
+                  <div className="text-[10px] font-normal text-stone-400 whitespace-nowrap" data-testid={`brk-${emp.id}`}>{fmtMoney(emp.base_salary)} − {att.deductDays} day{att.deductDays === 1 ? "" : "s"} ({fmtMoney(Math.round((Number(emp.base_salary) || 0) / 30 * att.deductDays * 100) / 100)}){attBonus[emp.id] ? ` + ${fmtMoney(attBonus[emp.id].amount)} att.` : ""}{Number(entry.bonus) ? ` + ${fmtMoney(entry.bonus)} bonus` : ""}{Number(entry.deductions) ? ` − ${fmtMoney(entry.deductions)}` : ""}</div></td>
                 <td className="px-4 py-2.5">
                   <button
                     onClick={() => updateEntry(emp.id, { status: entry.status === "Paid" ? "Pending" : "Paid" })}

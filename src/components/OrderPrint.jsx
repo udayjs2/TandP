@@ -5,7 +5,7 @@ import { Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { GarmentArt, Swatch, swatchesFor, SignedImg } from "./GarmentArt";
 import { toPlain, totalOf } from "./SizePlan";
-import { kindOf, KIND_LABEL } from "../lib/orderSpec";
+import { kindOf, KIND_LABEL, otherLabel } from "../lib/orderSpec";
 import { sortSizes } from "../lib/measurements";
 import { garmentNameForPrefix } from "../lib/garments";
 
@@ -31,6 +31,24 @@ export function GarmentBlock({ kind, spec, photos = [], small = false }) {
         </table>
         <div className="flex flex-wrap gap-1 mt-1.5">{swatchesFor(kind, spec).map(([l, n, h]) => <Swatch key={l} label={l} name={n} hex={h} />)}</div>
         {spec.note && <p className="text-xs mt-1.5"><b>Note:</b> {spec.note}</p>}
+      </div>
+    </div>
+  );
+}
+
+// other garments (shorts, skirt, shirt, coat, chudidhar, safari, custom)
+export function OtherBlock({ other, photos = [] }) {
+  if (!other || other.enabled === false) return null;
+  const rows = [["Quantity", other.qty ? `${other.qty} pcs` : "—"], ["Fabric", `${other.fabric_type || "—"}${other.gsm ? `, ${other.gsm} GSM` : ""}`], ["Fabric colour", other.color], ["Contrast colour", other.trim_color], ["Fabric per piece", other.m_per_piece ? `${other.m_per_piece} m` : ""]].filter(([, v]) => v);
+  return (
+    <div className="avoid-break border border-stone-400 rounded p-2 flex gap-3 items-start" data-garment-block="other">
+      <div className="text-center shrink-0"><GarmentArt kind="other" spec={other} width={120} /><div className="text-[10px] text-stone-500">Illustration</div></div>
+      {photos.length > 0 && <div className="shrink-0 space-y-1">{photos.slice(0, 2).map((p) => <SignedImg key={p} path={p} className="w-28 h-28 object-cover border border-stone-300" />)}<div className="text-[10px] text-stone-500 text-center">Sample photo</div></div>}
+      <div className="flex-1 min-w-0">
+        <div className="font-bold text-sm mb-1">{otherLabel(other)}</div>
+        <table className="w-full text-xs border-collapse"><tbody>{rows.map(([k, v]) => <tr key={k}><td className="border border-stone-300 px-1.5 py-0.5 bg-stone-50 w-28">{k}</td><td className="border border-stone-300 px-1.5 py-0.5 font-medium">{v}</td></tr>)}</tbody></table>
+        <div className="flex flex-wrap gap-1 mt-1.5"><Swatch label="Fabric" name={other.color} hex={other.color_hex} />{other.trim_color && <Swatch label="Contrast" name={other.trim_color} hex={other.trim_color_hex} />}</div>
+        {other.note && <p className="text-xs mt-1.5"><b>Note:</b> {other.note}</p>}
       </div>
     </div>
   );
@@ -118,7 +136,8 @@ export function OrderPrintModal({ orderId, mode = "job", measure = null, onClose
           ) : (
             <div className="space-y-3">
               {kindsOnOrder.map((k) => <GarmentBlock key={k} kind={k} spec={spec[k]} photos={photos[k] || []} />)}
-              {kindsOnOrder.length === 0 && <p className="text-xs text-amber-700">No order spec entered yet (Orders → Spec).</p>}
+              {(spec.others || []).filter((x) => x && x.enabled !== false).map((x) => <OtherBlock key={x.id} other={x} photos={photos[`other-${x.id}`] || []} />)}
+              {kindsOnOrder.length === 0 && !(spec.others || []).some((x) => x && x.enabled !== false) && <p className="text-xs text-amber-700">No order spec entered yet (Orders → Spec).</p>}
               {["tshirt", "pant"].map((k) => {
                 const plan = planFor(k);
                 if (!plan && !Object.keys(cutFor(k)).length) return null;

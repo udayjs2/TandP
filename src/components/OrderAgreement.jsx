@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { X, FileText } from "lucide-react";
 import { supabase } from "../supabaseClient";
@@ -26,6 +26,31 @@ export function AgreementModal({ order, settings, onClose }) {
   const [rates, setRates] = useState((order.items || []).map((it) => ({ description: it.description, rate: "" })));
   const [saving, setSaving] = useState(false);
   const [agreement, setAgreement] = useState(null);
+  const [saved, setSaved] = useState(null); // the agreement already generated for this order (edited in place)
+  const [loading, setLoading] = useState(true);
+
+  // reopen with what was entered last time, so only the changes need typing
+  useEffect(() => {
+    let alive = true;
+    supabase.from("order_agreements").select("*").eq("order_id", order.id).order("created_at", { ascending: false }).limit(1)
+      .then(({ data }) => {
+        if (!alive) return;
+        const a = data && data[0];
+        if (a) {
+          setSaved(a);
+          const keep = {};
+          Object.keys(f).forEach((k) => { if (a[k] !== null && a[k] !== undefined) keep[k] = a[k]; });
+          setF((x) => ({ ...x, ...keep }));
+          setRates((order.items || []).map((it) => {
+            const hit = (a.item_rates || []).find((r) => r.description === it.description);
+            return { description: it.description, rate: hit && hit.rate ? String(hit.rate) : "" };
+          }));
+        }
+        setLoading(false);
+      });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id]);
 
   const updateRate = (idx, rate) => setRates(rates.map((r, i) => (i === idx ? { ...r, rate } : r)));
 
@@ -43,7 +68,9 @@ export function AgreementModal({ order, settings, onClose }) {
       unclaimed_goods_days: Number(f.unclaimed_goods_days) || 0,
       item_rates: rates.map((r) => ({ description: r.description, rate: Number(r.rate) || 0 })),
     };
-    const { data, error } = await supabase.from("order_agreements").insert(payload).select().single();
+    const { data, error } = saved
+      ? await supabase.from("order_agreements").update(payload).eq("id", saved.id).select().single()
+      : await supabase.from("order_agreements").insert(payload).select().single();
     setSaving(false);
     if (error) {
       alert(`Couldn't generate agreement:\n${error.message}`);
@@ -59,6 +86,13 @@ export function AgreementModal({ order, settings, onClose }) {
   return (
     <Modal title={`Order agreement — ${order.order_number}`} onClose={onClose}>
       <form onSubmit={generate}>
+        {loading && <p className="text-xs text-stone-400 mb-2">Loading saved details…</p>}
+        {saved && (
+          <div className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 text-xs text-indigo-900 px-3 py-2" data-testid="agr-saved">
+            An agreement was already generated on {new Date(saved.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}. Its details are filled in below — change the rates, GST or payment terms and press <b>Save &amp; view agreement</b>.
+            {(order.agreement_status === "Agreed" || order.agreement_status === "Sent") && <div className="mt-1 text-amber-800">The customer has already been sent / agreed to this agreement ({order.agreement_status}). If you change the prices, send it to them again.</div>}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Agreement date">
             <input type="date" className={inputCls} value={f.agreement_date} onChange={(e) => setF({ ...f, agreement_date: e.target.value })} />
@@ -140,7 +174,7 @@ export function AgreementModal({ order, settings, onClose }) {
 
         <div className="flex justify-end gap-2 mt-4">
           <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-          <Btn type="submit" disabled={saving}>{saving ? "Generating…" : "Generate agreement"}</Btn>
+          <Btn type="submit" disabled={saving || loading}>{saving ? "Saving…" : saved ? "Save & view agreement" : "Generate agreement"}</Btn>
         </div>
       </form>
     </Modal>

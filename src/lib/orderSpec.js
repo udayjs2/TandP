@@ -12,6 +12,39 @@ export const kindOf = (desc) => {
 export const KIND_LABEL = { tshirt: "T-shirt", pant: "Pant", other: "Dress / other" };
 export const KIND_PREFIX = { tshirt: "T", pant: "P" }; // default size prefixes, the garment master can differ
 
+// ---------------------------------------------------------------- other garments (shorts, skirt, shirt, coat, chudidhar, safari, custom)
+// m = default fabric metres per piece at 150 cm width (editable per order); buttons / zips = accessories per piece
+export const OTHER_TYPES = [
+  { id: "short", label: "Shorts", m: 0.7, zips: 1, buttons: 1, re: /short|bermuda/ },
+  { id: "skirt", label: "Skirt", m: 0.9, zips: 1, buttons: 1, re: /skirt|skort|pinafore/ },
+  { id: "shirt_full", label: "Shirt — full sleeve", m: 1.6, buttons: 8, re: /full.{0,12}shirt|shirt.{0,12}full|long sleeve/ },
+  { id: "shirt_half", label: "Shirt — half sleeve", m: 1.3, buttons: 8, re: /half.{0,12}shirt|shirt.{0,12}half|short sleeve/ },
+  { id: "coat", label: "Coat", m: 2.2, buttons: 5, re: /coat|blazer|jacket/ },
+  { id: "chudidhar", label: "Chudidhar", m: 2.8, zips: 1, re: /chudi|churi|salwar|kameez|kurta|punjabi/ },
+  { id: "safari", label: "Safari", m: 2.5, buttons: 6, re: /safari/ },
+  { id: "custom", label: "Custom type…", m: 1.5 },
+];
+export const otherLabel = (o = {}) => (o.type === "custom" ? (String(o.name || "").trim() || "Custom garment") : (OTHER_TYPES.find((t) => t.id === o.type)?.label || "Garment"));
+// which picture to draw: the preset itself, or — for a custom name — the closest known shape to what was typed
+export function shapeFor(o = {}) {
+  if (o.type && o.type !== "custom") return o.type;
+  const n = String(o.name || "").toLowerCase();
+  if (/pant|trouser|track|jogger|legging/.test(n)) return "pant";
+  if (/shirt/.test(n) && /full|long/.test(n)) return "shirt_full";
+  const hit = OTHER_TYPES.find((t) => t.re && t.re.test(n));
+  if (hit) return hit.id;
+  if (/shirt|polo|tee|top|blouse|vest|bib|apron/.test(n)) return /blouse|long/.test(n) ? "shirt_full" : "shirt_half";
+  if (/frock|dress|pinafore/.test(n)) return "skirt";
+  if (/overall|coverall|suit|uniform|gown/.test(n)) return "coat";
+  return "generic";
+}
+export const otherDefaultQty = (o, items = []) => {
+  const t = OTHER_TYPES.find((x) => x.id === o.type);
+  const re = o.type === "custom" ? (o.name ? new RegExp(String(o.name).trim().replace(/[^a-z0-9 ]/gi, "").split(/\s+/).filter(Boolean).join(".*"), "i") : null) : t?.re;
+  const hit = re && items.find((it) => re.test(String(it.description || "").toLowerCase()));
+  return hit ? Number(hit.quantity) || 0 : 0;
+};
+
 // ---------------------------------------------------------------- colours
 export const COLOR_HEX = {
   white: "#f8f8f6", black: "#1c1c1e", navy: "#1f2a5c", "navy blue": "#1f2a5c", "royal blue": "#2457c5", "sky blue": "#7ab8e8", blue: "#2a62c9",
@@ -42,6 +75,10 @@ export const FABRIC_TYPES = [
   { name: "Twill", factor: 1.02, knit: false },
   { name: "Drill", factor: 1.03, knit: false },
   { name: "Polyester-viscose (suiting)", factor: 1.02, knit: false },
+  { name: "Super poly", factor: 0.98, knit: true },
+  { name: "T815", factor: 1.02, knit: false },
+  { name: "Honeycomb", factor: 1.05, knit: true },
+  { name: "Spandex", factor: 0.97, knit: true },
 ];
 export const fabricFactor = (type) => {
   const n = norm(type);
@@ -49,9 +86,10 @@ export const fabricFactor = (type) => {
   if (hit) return hit.factor;
   if (/lacoste|pique/.test(n)) return 1.06;
   if (/mars/.test(n)) return 1.08;
+  if (/honey/.test(n)) return 1.05;
   return 1.0;
 };
-export const DEFAULT_GSM = { "Single jersey": 180, "Lacoste / Pique": 200, Mars: 210, Interlock: 220, Rib: 220, "Dri-fit / Polyester": 140, "Lycra jersey": 190, "Cotton poplin": 120, Twill: 200, Drill: 240, "Polyester-viscose (suiting)": 220 };
+export const DEFAULT_GSM = { "Single jersey": 180, "Lacoste / Pique": 200, Mars: 210, Interlock: 220, Rib: 220, "Dri-fit / Polyester": 140, "Lycra jersey": 190, "Cotton poplin": 120, Twill: 200, Drill: 240, "Polyester-viscose (suiting)": 220, "Super poly": 150, T815: 230, Honeycomb: 190, Spandex: 200 };
 
 export const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -207,6 +245,22 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       add({ kind: "pant", group: "Labels & packing", label: "Poly bags (pant)", required: up(total * BOM.pant.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
     }
   }
+  (spec.others || []).filter((o) => o && o.enabled !== false).forEach((o) => {
+    const q = Number(o.qty) || 0; if (!(q > 0)) return;
+    const t = OTHER_TYPES.find((x) => x.id === o.type) || {};
+    const label = otherLabel(o);
+    const mPer = Number(o.m_per_piece) || t.m || 1.5;
+    const g = Number(o.gsm) || DEFAULT_GSM[o.fabric_type] || 180;
+    const kg = q * mPer * 1.5 * (g / 1000) * (1 + WASTAGE);
+    const pre = `other-${o.id}`;
+    add({ id: `${pre}-fabric`, kind: "other", group: "Fabric", label: `${label} fabric — ${o.fabric_type || "type?"} ${o.gsm || ""}${o.gsm ? " GSM" : ""} ${o.color || ""}`.replace(/\s+/g, " ").trim(),
+      required: round(kg, 1), unit: "kg", altRequired: round(q * mPer * (1 + WASTAGE), 0), altUnit: "m", fabric: { type: o.fabric_type, gsm: o.gsm, color: o.color }, pieces: q, calib: null });
+    if (t.buttons) add({ id: `${pre}-buttons`, kind: "other", group: "Buttons", label: `Buttons (${label})`, required: up(q * t.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: o.color });
+    if (t.zips) add({ id: `${pre}-zips`, kind: "other", group: "Zips", label: `Zips (${label})`, required: up(q * t.zips * (1 + ACC_SPARE)), unit: "pcs", keywords: [["zip"]], color: o.color });
+    add({ id: `${pre}-thread`, kind: "other", group: "Thread", label: `Sewing thread (${label}) — ${o.color || "body colour"}`, required: up(q * 0.03 * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: o.color });
+    add({ id: `${pre}-labels`, kind: "other", group: "Labels & packing", label: `Labels (${label})`, required: up(q), unit: "pcs", keywords: [["label"]] });
+    add({ id: `${pre}-bags`, kind: "other", group: "Labels & packing", label: `Poly bags (${label})`, required: up(q * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
+  });
   return lines;
 }
 const round = (x, d = 1) => Math.round(x * 10 ** d) / 10 ** d;

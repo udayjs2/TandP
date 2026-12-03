@@ -1057,3 +1057,15 @@ Run `supabase/migration_77.sql` (tables `collar_cuff_items`, `collar_cuff_alloca
 - **Order spec (T-shirt):** separate *collar* and *cuff* tipping type (single/double) and colour; *sleeves (hands)* colour; *multi-colour body* (two or three colour blocks, each colour selectable); *T-shirt stripes* (colour, 1–3 lines, chest / sleeves / both). Sketch, swatches, job print and fabric requirement (one line per colour) all follow.
 - **Inventory & Procurement → Collar & Cuffs:** separate *Collars* and *Cuffs* tabs; size dropdown 12–20; colour; no/single/double tipping with tipping colours; add / adjust stock; **Assign to order** (shows what the order spec asks for) and **Release**. Old "Collar & Cuffs" category removed from the general items form (existing rows still show).
 - **Cutting:** search boxes on the order pickers (order no., customer, item) and on each fabric line (type, colour, GSM).
+
+## v104 — Edit order agreement; payroll month carry-over fix
+No migration needed.
+- **Order agreement:** reopening it loads the details saved last time (address, contact, GST, rates, payment terms). Changing them and pressing *Save & view agreement* updates the same agreement (no duplicate); a warning shows if the customer was already sent / agreed.
+- **Payroll:** switching month cleared nothing before, so the previous month's bonus / deductions stayed in the boxes and were saved into the new month on blur. Now month data is cleared on switch, stale loads are ignored, boxes are locked until the month has loaded, and a value is saved only if changed. Each row shows its breakdown (salary − days deducted + bonus − deductions) under Net pay.
+
+## v105 — More fabric types and garments in the order spec
+No migration needed (stored inside the existing order spec).
+- **Fabric types:** Super poly, T815, Honeycomb, Spandex added (T-shirt, pant and other garments).
+- **Add another garment** (Order spec → below Pant): Shorts, Skirt, Shirt — full sleeve, Shirt — half sleeve, Coat, Chudidhar, Safari, or **Custom type** (type any name). Each has quantity, fabric type (pick or type), GSM, colour, contrast colour, fabric per piece (m) and notes.
+- **Pictures:** every garment gets a sketch in its colours. For a custom name the sketch follows the closest known shape (blazer → coat, apron → shirt, frock → skirt …; unknown → plain top) with the typed name under it; a real photo can also be added.
+- Fabric (kg and m), buttons, zips, thread, labels and poly bags are added to the requirement & stock check and the purchase-request draft; the job card print shows each garment.

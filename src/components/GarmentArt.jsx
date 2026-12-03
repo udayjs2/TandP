@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Upload, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { hexFor, contrastInk } from "../lib/orderSpec";
+import { hexFor, contrastInk, shapeFor, otherLabel } from "../lib/orderSpec";
 
 // Flat-sketch illustrations drawn from the order spec (colours, collar/cuff, tipping, stripes, piping).
 const hx = (spec, key, fallback) => spec?.[`${key}_hex`] || hexFor(spec?.[key], fallback);
@@ -111,9 +111,61 @@ export function PantArt({ spec = {}, width = 170 }) {
   );
 }
 
+
+// ---------------------------------------------------------------- other garments (shorts, skirt, shirts, coat, chudidhar, safari, custom)
+const shade = (hex, k = 0.82) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return "#9a9a9a";
+  const n = parseInt(m[1], 16);
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, "0");
+  return `#${c((n >> 16) & 255)}${c((n >> 8) & 255)}${c(n & 255)}`;
+};
+const mirrorPts = (pts) => pts.map(([x, y]) => [240 - x, y]);
+const pts = (a) => a.map((p) => p.join(",")).join(" ");
+export function OtherArt({ other = {}, width = 170 }) {
+  const shape = shapeFor(other);
+  const body = other.color_hex || hexFor(other.color, "#d9d9d9");
+  const trim = other.trim_color || other.trim_color_hex ? (other.trim_color_hex || hexFor(other.trim_color, shade(body))) : shade(body, 0.8);
+  const out = "#3b3b3b", sw = 1.4;
+  const btn = (x, y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2" fill="#fff" stroke={out} strokeWidth=".8" />;
+  const P = ({ d, fill = body, ...r }) => <path d={d} fill={fill} stroke={out} strokeWidth={sw} strokeLinejoin="round" {...r} />;
+  let g = null;
+  if (shape === "short") g = <><P d="M62 40 L178 40 L192 142 L126 142 L120 92 L114 142 L48 142 Z" /><P d="M62 40 L178 40 L178 54 L62 54 Z" fill={trim} />
+    <path d="M120 54 L120 92" stroke={out} strokeWidth=".9" /><path d="M72 66 Q84 88 92 70" fill="none" stroke={out} strokeWidth=".8" /><path d="M168 66 Q156 88 148 70" fill="none" stroke={out} strokeWidth=".8" />{btn(120, 62)}</>;
+  else if (shape === "pant") g = <><P d="M66 30 L174 30 L184 200 L128 200 L120 96 L112 200 L56 200 Z" /><P d="M66 30 L174 30 L174 44 L66 44 Z" fill={trim} /><path d="M120 44 L120 96" stroke={out} strokeWidth=".9" />{btn(120, 37)}</>;
+  else if (shape === "skirt") g = <><P d="M72 34 L168 34 L208 176 L32 176 Z" /><P d="M72 34 L168 34 L168 50 L72 50 Z" fill={trim} />
+    {[84, 100, 120, 140, 156].map((x, i) => <path key={i} d={`M${72 + (x - 72) * 0.9} 50 L${x * 1.0 + (x - 120) * 0.45} 176`} stroke={out} strokeWidth=".7" opacity=".55" />)}<path d="M32 176 L208 176" stroke={trim} strokeWidth="5" />{btn(120, 42)}</>;
+  else if (shape === "chudidhar") {
+    const legL = [[84, 146], [118, 146], [112, 206], [90, 206]];
+    g = <><polygon points={pts(legL)} fill={shade(body, 0.92)} stroke={out} strokeWidth={sw} strokeLinejoin="round" /><polygon points={pts(mirrorPts(legL))} fill={shade(body, 0.92)} stroke={out} strokeWidth={sw} strokeLinejoin="round" />
+      {[160, 170, 180, 190, 200].map((y) => <g key={y}><path d={`M91 ${y} L111 ${y}`} stroke={out} strokeWidth=".6" opacity=".5" /><path d={`M129 ${y} L149 ${y}`} stroke={out} strokeWidth=".6" opacity=".5" /></g>)}
+      <P d="M80 28 L102 22 L120 38 L138 22 L160 28 L204 62 L190 84 L168 68 L172 146 L68 146 L72 68 L50 84 L36 62 Z" />
+      <path d="M102 22 L120 70 L138 22" fill={trim} stroke={out} strokeWidth="1" opacity=".9" /><path d="M120 70 L120 146" stroke={out} strokeWidth=".8" /><path d="M68 146 L172 146" stroke={trim} strokeWidth="5" />{btn(120, 84)}{btn(120, 100)}</>;
+  } else if (shape === "coat") g = <><P d="M72 32 L100 24 L120 56 L140 24 L168 32 L216 164 L190 174 L168 108 L168 206 L72 206 L72 108 L50 174 L24 164 Z" />
+    <path d="M100 24 L120 130 L140 24" fill="none" stroke={out} strokeWidth="1" /><polygon points="100,24 120,56 112,92 96,60" fill={trim} stroke={out} strokeWidth="1" /><polygon points="140,24 120,56 128,92 144,60" fill={trim} stroke={out} strokeWidth="1" />
+    {btn(120, 112)}{btn(120, 134)}{btn(120, 156)}<rect x="80" y="150" width="26" height="4" fill="none" stroke={out} strokeWidth=".9" /><rect x="134" y="150" width="26" height="4" fill="none" stroke={out} strokeWidth=".9" /></>;
+  else if (shape === "shirt_full" || shape === "shirt_half" || shape === "safari" || shape === "generic") {
+    const long = shape === "shirt_full";
+    const shell = long ? "M78 38 L100 28 L120 44 L140 28 L162 38 L218 156 L192 166 L166 98 L166 204 L74 204 L74 98 L48 166 L22 156 Z"
+      : "M78 38 L100 28 L120 44 L140 28 L162 38 L208 84 L184 104 L166 86 L166 204 L74 204 L74 86 L56 104 L32 84 Z";
+    g = <><P d={shell} />
+      <polygon points="100,28 120,44 110,60 92,40" fill={trim} stroke={out} strokeWidth="1" /><polygon points="140,28 120,44 130,60 148,40" fill={trim} stroke={out} strokeWidth="1" />
+      {shape !== "generic" && <><path d="M120 44 L120 204" stroke={out} strokeWidth=".9" />{[64, 90, 116, 142, 168].map((y) => btn(120, y))}</>}
+      {long && <><rect x="26" y="152" width="22" height="9" fill={trim} stroke={out} strokeWidth=".8" transform="rotate(-24 37 156)" /><rect x="192" y="152" width="22" height="9" fill={trim} stroke={out} strokeWidth=".8" transform="rotate(24 203 156)" /></>}
+      {shape === "safari" && <><path d="M74 150 L166 150" stroke={trim} strokeWidth="6" /><rect x="82" y="78" width="26" height="26" fill="none" stroke={out} strokeWidth="1" /><rect x="132" y="78" width="26" height="26" fill="none" stroke={out} strokeWidth="1" /><rect x="80" y="160" width="30" height="30" fill="none" stroke={out} strokeWidth="1" /><rect x="130" y="160" width="30" height="30" fill="none" stroke={out} strokeWidth="1" /></>}</>;
+  } else g = null;
+  const caption = other.type === "custom" ? (String(other.name || "").trim() || "Custom garment") : "";
+  return (
+    <svg viewBox="0 0 240 232" width={width} role="img" aria-label={`${otherLabel(other)} sketch`} data-shape={shape}>
+      {g}
+      {caption && <text x="120" y="226" textAnchor="middle" fontSize="13" fontWeight="600" fill="#444">{caption.length > 26 ? caption.slice(0, 25) + "…" : caption}</text>}
+    </svg>
+  );
+}
+
 export function GarmentArt({ kind, spec, width }) {
   if (kind === "tshirt") return <TeeArt spec={spec} width={width} />;
   if (kind === "pant") return <PantArt spec={spec} width={width} />;
+  if (kind === "other") return <OtherArt other={spec} width={width} />;
   return null;
 }
 

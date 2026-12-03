@@ -4,7 +4,7 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, WideModal } from "./ui";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg, downloadSvgPng } from "./GarmentArt";
 import { SizePlanEditor, spreadQuantity, toPlain, toKeyed, totalOf } from "./SizePlan";
-import { kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
+import { OTHER_TYPES, otherLabel, otherDefaultQty, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
 import { garmentOfItem, itemSizes } from "../lib/garments";
 import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
@@ -37,6 +37,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
   const items = order.items || [];
   const itemOf = (kind) => items.find((it) => kindOf(it.description) === kind);
   const [spec, setSpec] = useState(null);
+  const [addType, setAddType] = useState("shirt_half");
   const [photos, setPhotos] = useState({});
   const [plans, setPlans] = useState({}); // kind -> plain { size: qty }
   const [planDirty, setPlanDirty] = useState({});
@@ -73,6 +74,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
       setSpec({
         tshirt: { ...EMPTY.tshirt, ...(s.tshirt || {}), enabled: s.tshirt ? s.tshirt.enabled !== false : !!itemOf("tshirt") || !itemOf("pant") },
         pant: { ...EMPTY.pant, ...(s.pant || {}), enabled: s.pant ? s.pant.enabled !== false : !!itemOf("pant") },
+        others: Array.isArray(s.others) ? s.others : [],
       });
       setPhotos(sp?.photos || {});
       const p = {};
@@ -148,6 +150,48 @@ export default function OrderSpecModal({ order, profile, onClose }) {
   if (!spec) return <WideModal title={`Order spec — ${order.order_number}`} onClose={onClose}><p className="text-sm text-stone-500">Loading…</p></WideModal>;
 
   const kinds = ["tshirt", "pant"];
+  const others = spec.others || [];
+  const setOther = (id, patch) => setSpec((x) => ({ ...x, others: (x.others || []).map((o) => (o.id === id ? { ...o, ...patch } : o)) }));
+  const addOther = () => {
+    const o = { id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, type: addType, name: "", enabled: true, fabric_type: addType === "short" || addType === "skirt" || addType === "coat" ? "Polyester-viscose (suiting)" : "Cotton poplin", gsm: "", color: "", trim_color: "", m_per_piece: "", qty: "", note: "" };
+    o.qty = otherDefaultQty(o, items) || "";
+    setSpec((x) => ({ ...x, others: [...(x.others || []), o] }));
+  };
+  const delOther = (id) => { if (window.confirm("Remove this garment from the spec?")) setSpec((x) => ({ ...x, others: (x.others || []).filter((o) => o.id !== id) })); };
+  const otherSection = (o) => {
+    const set = (patch) => setOther(o.id, patch);
+    const t = OTHER_TYPES.find((x) => x.id === o.type) || {};
+    return (
+      <Card className="p-4 space-y-3" key={o.id} data-other={o.id}>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="font-semibold flex items-center gap-1.5"><Shirt size={16} className="text-indigo-700" /> {otherLabel(o)}</h3>
+          <div className="flex items-center gap-3"><Toggle checked={o.enabled !== false} onChange={(v) => set({ enabled: v })}>Include in this order</Toggle>
+            {canEdit && <button type="button" onClick={() => delOther(o.id)} className="text-stone-400 hover:text-rose-700" title="Remove garment"><Trash2 size={15} /></button>}</div>
+        </div>
+        {o.enabled !== false && (
+          <div className="grid md:grid-cols-[1fr_auto] gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3">
+              {o.type === "custom" && <Field label="Garment name (the picture follows what you type)"><input className={inputCls} value={o.name || ""} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Blazer, Pinafore, Apron" disabled={!canEdit} aria-label="Custom garment name" /></Field>}
+              <Field label="Quantity (pieces)"><input className={inputCls} inputMode="numeric" value={o.qty ?? ""} onChange={(e) => set({ qty: e.target.value })} disabled={!canEdit} aria-label={`${otherLabel(o)} quantity`} /></Field>
+              <Field label="Fabric type">
+                <input className={inputCls} list="fabric-types" value={o.fabric_type || ""} onChange={(e) => set({ fabric_type: e.target.value })} disabled={!canEdit} aria-label={`${otherLabel(o)} fabric type`} />
+              </Field>
+              <Field label="Fabric GSM"><input className={inputCls} inputMode="numeric" value={o.gsm || ""} onChange={(e) => set({ gsm: e.target.value })} placeholder={`e.g. ${DEFAULT_GSM[o.fabric_type] || 180}`} disabled={!canEdit} aria-label={`${otherLabel(o)} gsm`} /></Field>
+              <ColorField label="Fabric colour" spec={o} k="color" set={set} />
+              <ColorField label="Contrast colour (collar / band / piping)" spec={o} k="trim_color" set={set} />
+              <Field label={`Fabric per piece (m) — default ${t.m || 1.5}`}><input className={inputCls} inputMode="decimal" value={o.m_per_piece || ""} onChange={(e) => set({ m_per_piece: e.target.value })} placeholder={String(t.m || 1.5)} disabled={!canEdit} aria-label={`${otherLabel(o)} fabric per piece`} /></Field>
+              <div className="col-span-2 md:col-span-3"><Field label="Notes"><input className={inputCls} value={o.note || ""} onChange={(e) => set({ note: e.target.value })} disabled={!canEdit} /></Field></div>
+            </div>
+            <div className="text-center space-y-2">
+              <div className="border border-stone-200 rounded-lg p-2 bg-white inline-block"><GarmentArt kind="other" spec={o} width={150} /></div>
+              {canEdit && <div className="text-left"><div className="text-[11px] text-stone-500 mb-1">Real sample photo (optional)</div><PhotoPicker prefix={`orderspec/${order.id}`} paths={photos[`other-${o.id}`] || []} onChange={(p) => setPhotos({ ...photos, [`other-${o.id}`]: p })} label="photo" /></div>}
+              {!canEdit && (photos[`other-${o.id}`] || []).map((p) => <SignedImg key={p} path={p} className="w-24 h-24 object-cover rounded-lg border" />)}
+            </div>
+          </div>
+        )}
+      </Card>
+    );
+  };
   const sectionFor = (k) => {
     const s = spec[k], set = setK(k);
     const item = itemOf(k);
@@ -233,6 +277,18 @@ export default function OrderSpecModal({ order, profile, onClose }) {
       <div className="space-y-4" data-order-spec>
         <p className="text-xs text-stone-500">Enter the fabric, GSM and colours once the order is confirmed. The illustration, the fabric (kg) and accessories needed, the stock check and the purchase request are all worked out from it. Quantities come from the size-wise counts below.</p>
         {kinds.map(sectionFor)}
+        <datalist id="fabric-types">{FABRIC_TYPES.map((f) => <option key={f.name} value={f.name} />)}</datalist>
+        {others.map(otherSection)}
+        {canEdit && (
+          <Card className="p-3 flex items-center gap-2 flex-wrap" data-add-garment>
+            <span className="text-sm font-medium">Add another garment</span>
+            <select className={inputCls} style={{ width: 220 }} value={addType} onChange={(e) => setAddType(e.target.value)} aria-label="Garment type to add">
+              {OTHER_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+            <Btn onClick={addOther}>+ Add</Btn>
+            <span className="text-[11px] text-stone-400">Shorts, skirt, shirt, coat, chudidhar, safari — or pick “Custom type…” and type any name.</span>
+          </Card>
+        )}
 
         <Card className="p-4 space-y-3" data-requirements>
           <div className="flex items-center justify-between flex-wrap gap-2">
