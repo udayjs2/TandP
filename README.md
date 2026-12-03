@@ -1069,3 +1069,14 @@ No migration needed (stored inside the existing order spec).
 - **Add another garment** (Order spec → below Pant): Shorts, Skirt, Shirt — full sleeve, Shirt — half sleeve, Coat, Chudidhar, Safari, or **Custom type** (type any name). Each has quantity, fabric type (pick or type), GSM, colour, contrast colour, fabric per piece (m) and notes.
 - **Pictures:** every garment gets a sketch in its colours. For a custom name the sketch follows the closest known shape (blazer → coat, apron → shirt, frock → skirt …; unknown → plain top) with the typed name under it; a real photo can also be added.
 - Fabric (kg and m), buttons, zips, thread, labels and poly bags are added to the requirement & stock check and the purchase-request draft; the job card print shows each garment.
+
+## v106 — Sizes and stripes for every added garment
+No migration needed.
+- Every garment added in the order spec (Shorts, Skirt, Shirt full/half, Coat, Chudidhar, Safari, Custom) now has a **Sizes** plan (range + single sizes, saved to the cutting plan like T-shirt/pant; the quantity then comes from the plan) and a **Striping** option: colour, 1–3 lines and where — bottoms (shorts, skirt, pant-like): side stripe each side or hem band; tops (shirts, coat, safari, chudidhar): across the chest, on the sleeves, or both.
+- Stripes are drawn on the sketch, printed on the job card, and a stripe-tape line (metres) is added to the requirement and stock check.
+
+## v107 — Agreed order value goes to the Sales Order
+Run `supabase/migration_78.sql`.
+- When the customer taps **I agree** on the agreement, the order value (sum of quantity × agreed rate for every item, **before GST**) is written to the Sales Order (`order_sales.order_value`, shown as "Order value" in the order's sales link, Leads and Commission) and to `orders.sales_order_value`. Orders with no sales record yet get one (salesperson can be linked later).
+- If the agreement rates are edited after the customer agreed, the value is refreshed automatically.
+- Orders already agreed are updated once when the migration runs. Items without a rate in the agreement count as ₹0.

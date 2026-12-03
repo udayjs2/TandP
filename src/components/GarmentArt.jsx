@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Upload, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { hexFor, contrastInk, shapeFor, otherLabel } from "../lib/orderSpec";
+import { hexFor, contrastInk, shapeFor, otherLabel, isBottom, stripePlace } from "../lib/orderSpec";
 
 // Flat-sketch illustrations drawn from the order spec (colours, collar/cuff, tipping, stripes, piping).
 const hx = (spec, key, fallback) => spec?.[`${key}_hex`] || hexFor(spec?.[key], fallback);
@@ -153,10 +153,34 @@ export function OtherArt({ other = {}, width = 170 }) {
       {long && <><rect x="26" y="152" width="22" height="9" fill={trim} stroke={out} strokeWidth=".8" transform="rotate(-24 37 156)" /><rect x="192" y="152" width="22" height="9" fill={trim} stroke={out} strokeWidth=".8" transform="rotate(24 203 156)" /></>}
       {shape === "safari" && <><path d="M74 150 L166 150" stroke={trim} strokeWidth="6" /><rect x="82" y="78" width="26" height="26" fill="none" stroke={out} strokeWidth="1" /><rect x="132" y="78" width="26" height="26" fill="none" stroke={out} strokeWidth="1" /><rect x="80" y="160" width="30" height="30" fill="none" stroke={out} strokeWidth="1" /><rect x="130" y="160" width="30" height="30" fill="none" stroke={out} strokeWidth="1" /></>}</>;
   } else g = null;
+  // stripes
+  let stripes = null;
+  if (other.stripes) {
+    const sc = other.stripe_color_hex || hexFor(other.stripe_color, "#d0302f");
+    const n = Math.min(3, Math.max(1, Number(other.stripe_count) || 1)), place = stripePlace(other);
+    const idx = Array.from({ length: n }, (_, i) => i);
+    const L = (x1, y1, x2, y2, k) => <line key={k} x1={x1} y1={y1} x2={x2} y2={y2} stroke={sc} strokeWidth="2.6" />;
+    if (isBottom(other)) {
+      if (place === "hem") { const y0 = shape === "skirt" ? 168 : 134, edgeX = (y) => (shape === "skirt" ? 72 - (40 * (y - 34)) / 142 : shape === "short" ? 62 - (14 * (y - 40)) / 102 : 66 - (10 * (y - 30)) / 170);
+        stripes = idx.map((i) => { const y = y0 - i * 6; const x = edgeX(y); return L(x + 1, y, 240 - x - 1, y, i); }); }
+      else { const top = shape === "short" ? 54 : shape === "pant" ? 44 : 50, bot = shape === "short" ? 142 : shape === "pant" ? 200 : 176;
+        const x0 = shape === "short" ? [62, 48] : shape === "pant" ? [66, 56] : [72, 32];
+        stripes = idx.flatMap((i) => { const o = 6 + i * 5; return [L(x0[0] + o, top, x0[1] + o, bot, `l${i}`), L(240 - x0[0] - o, top, 240 - x0[1] - o, bot, `r${i}`)]; }); }
+    } else {
+      const long = shape === "shirt_full" || shape === "coat";
+      if (place === "chest" || place === "both") stripes = [...(stripes || []), ...idx.map((i) => L(75, 96 + i * 9, 165, 96 + i * 9, `c${i}`))];
+      if (place === "sleeves" || place === "both") {
+        const cuff = long ? [[22, 156], [48, 166]] : [[32, 84], [56, 104]], dir = long ? [0.33, -0.94] : [1, -1];
+        stripes = [...(stripes || []), ...idx.flatMap((i) => { const sft = 9 + i * 6; const d = (pt) => [pt[0] + dir[0] * sft, pt[1] + dir[1] * sft];
+          const a = d(cuff[0]), b = d(cuff[1]); return [L(a[0], a[1], b[0], b[1], `sl${i}`), L(240 - a[0], a[1], 240 - b[0], b[1], `sr${i}`)]; })];
+      }
+    }
+  }
   const caption = other.type === "custom" ? (String(other.name || "").trim() || "Custom garment") : "";
   return (
     <svg viewBox="0 0 240 232" width={width} role="img" aria-label={`${otherLabel(other)} sketch`} data-shape={shape}>
       {g}
+      {stripes && <g data-garment-stripes="1">{stripes}</g>}
       {caption && <text x="120" y="226" textAnchor="middle" fontSize="13" fontWeight="600" fill="#444">{caption.length > 26 ? caption.slice(0, 25) + "…" : caption}</text>}
     </svg>
   );

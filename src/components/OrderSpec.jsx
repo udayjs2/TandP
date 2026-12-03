@@ -4,7 +4,7 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, WideModal } from "./ui";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg, downloadSvgPng } from "./GarmentArt";
 import { SizePlanEditor, spreadQuantity, toPlain, toKeyed, totalOf } from "./SizePlan";
-import { OTHER_TYPES, otherLabel, otherDefaultQty, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
+import { OTHER_TYPES, STRIPE_PLACES, isBottom, stripePlace, otherLabel, otherItemOf, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
 import { garmentOfItem, itemSizes } from "../lib/garments";
 import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
@@ -85,6 +85,11 @@ export default function OrderSpecModal({ order, profile, onClose }) {
         else if (item) p[k] = spreadQuantity(item.quantity, itemSizes(item));
         else p[k] = {};
       });
+      (Array.isArray(s.others) ? s.others : []).forEach((o) => {
+        const item = otherItemOf(o, items), desc = item?.description || otherLabel(o);
+        const row = (pl || []).find((x) => x.item_description === desc);
+        p[`o:${o.id}`] = row ? toPlain(row.sizes) : item ? spreadQuantity(item.quantity, itemSizes(item)) : {};
+      });
       setPlans(p);
       loadPrs();
     })();
@@ -114,8 +119,10 @@ export default function OrderSpecModal({ order, profile, onClose }) {
     if (error) { setSaving(false); return alert(`Couldn't save the spec:\n${error.message}\n(run supabase/migration_71.sql if the table is missing)`); }
     for (const k of Object.keys(planDirty)) {
       if (!planDirty[k]) continue;
-      const item = itemOf(k);
-      const desc = item?.description || KIND_LABEL[k];
+      const og = k.startsWith("o:") ? (spec.others || []).find((x) => `o:${x.id}` === k) : null;
+      if (k.startsWith("o:") && !og) continue;
+      const item = og ? otherItemOf(og, items) : itemOf(k);
+      const desc = item?.description || (og ? otherLabel(og) : KIND_LABEL[k]);
       const prefix = garmentOfItem(item, garments)?.size_prefix || "";
       const keyed = toKeyed(plans[k], prefix);
       const { data: ex } = await supabase.from("order_cutting_plans").select("id, original_sizes").eq("order_id", order.id).eq("item_description", desc).maybeSingle();
@@ -153,11 +160,13 @@ export default function OrderSpecModal({ order, profile, onClose }) {
   const others = spec.others || [];
   const setOther = (id, patch) => setSpec((x) => ({ ...x, others: (x.others || []).map((o) => (o.id === id ? { ...o, ...patch } : o)) }));
   const addOther = () => {
-    const o = { id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, type: addType, name: "", enabled: true, fabric_type: addType === "short" || addType === "skirt" || addType === "coat" ? "Polyester-viscose (suiting)" : "Cotton poplin", gsm: "", color: "", trim_color: "", m_per_piece: "", qty: "", note: "" };
-    o.qty = otherDefaultQty(o, items) || "";
+    const o = { id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, type: addType, name: "", enabled: true, stripes: false, stripe_color: "", stripe_count: 1, stripe_place: "", fabric_type: addType === "short" || addType === "skirt" || addType === "coat" ? "Polyester-viscose (suiting)" : "Cotton poplin", gsm: "", color: "", trim_color: "", m_per_piece: "", qty: "", note: "" };
+    const item = otherItemOf(o, items);
+    o.qty = Number(item?.quantity) || "";
+    setPlans((pl) => ({ ...pl, [`o:${o.id}`]: item ? spreadQuantity(item.quantity, itemSizes(item)) : {} }));
     setSpec((x) => ({ ...x, others: [...(x.others || []), o] }));
   };
-  const delOther = (id) => { if (window.confirm("Remove this garment from the spec?")) setSpec((x) => ({ ...x, others: (x.others || []).filter((o) => o.id !== id) })); };
+  const delOther = (id) => { if (window.confirm("Remove this garment from the spec?")) { setSpec((x) => ({ ...x, others: (x.others || []).filter((o) => o.id !== id) })); setPlans((pl) => { const n = { ...pl }; delete n[`o:${id}`]; return n; }); } };
   const otherSection = (o) => {
     const set = (patch) => setOther(o.id, patch);
     const t = OTHER_TYPES.find((x) => x.id === o.type) || {};
@@ -172,7 +181,9 @@ export default function OrderSpecModal({ order, profile, onClose }) {
           <div className="grid md:grid-cols-[1fr_auto] gap-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3">
               {o.type === "custom" && <Field label="Garment name (the picture follows what you type)"><input className={inputCls} value={o.name || ""} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Blazer, Pinafore, Apron" disabled={!canEdit} aria-label="Custom garment name" /></Field>}
-              <Field label="Quantity (pieces)"><input className={inputCls} inputMode="numeric" value={o.qty ?? ""} onChange={(e) => set({ qty: e.target.value })} disabled={!canEdit} aria-label={`${otherLabel(o)} quantity`} /></Field>
+              {totalOf(plans[`o:${o.id}`]) > 0
+                ? <Field label="Quantity (pieces)"><div className={inputCls + " bg-stone-50"} aria-label={`${otherLabel(o)} quantity`}>{totalOf(plans[`o:${o.id}`])} <span className="text-[11px] text-stone-400">from the size plan</span></div></Field>
+                : <Field label="Quantity (pieces)"><input className={inputCls} inputMode="numeric" value={o.qty ?? ""} onChange={(e) => set({ qty: e.target.value })} disabled={!canEdit} aria-label={`${otherLabel(o)} quantity`} /></Field>}
               <Field label="Fabric type">
                 <input className={inputCls} list="fabric-types" value={o.fabric_type || ""} onChange={(e) => set({ fabric_type: e.target.value })} disabled={!canEdit} aria-label={`${otherLabel(o)} fabric type`} />
               </Field>
@@ -180,6 +191,15 @@ export default function OrderSpecModal({ order, profile, onClose }) {
               <ColorField label="Fabric colour" spec={o} k="color" set={set} />
               <ColorField label="Contrast colour (collar / band / piping)" spec={o} k="trim_color" set={set} />
               <Field label={`Fabric per piece (m) — default ${t.m || 1.5}`}><input className={inputCls} inputMode="decimal" value={o.m_per_piece || ""} onChange={(e) => set({ m_per_piece: e.target.value })} placeholder={String(t.m || 1.5)} disabled={!canEdit} aria-label={`${otherLabel(o)} fabric per piece`} /></Field>
+              <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Striping</span><Toggle checked={o.stripes} onChange={(v) => set({ stripes: v })}>{otherLabel(o)} has stripes</Toggle></div>
+              {o.stripes && <>
+                <ColorField label="Stripe colour" spec={o} k="stripe_color" set={set} />
+                <Field label="Number of stripes"><select className={inputCls} value={o.stripe_count || 1} onChange={(e) => set({ stripe_count: Number(e.target.value) })} disabled={!canEdit} aria-label="Stripe count"><option>1</option><option>2</option><option>3</option></select></Field>
+                <Field label="Where"><select className={inputCls} value={stripePlace(o)} onChange={(e) => set({ stripe_place: e.target.value })} disabled={!canEdit} aria-label="Stripe place">{STRIPE_PLACES[isBottom(o) ? "bottom" : "top"].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+              </>}
+              <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Sizes</span>
+                <SizePlanEditor sizes={plans[`o:${o.id}`] || {}} disabled={!canEdit} onChange={(v) => { setPlans({ ...plans, [`o:${o.id}`]: v }); setPlanDirty({ ...planDirty, [`o:${o.id}`]: true }); }} />
+                {(() => { const it = otherItemOf(o, items); return it && totalOf(plans[`o:${o.id}`]) !== Number(it.quantity) ? <p className="text-[11px] text-amber-700 mt-1">Order quantity is {it.quantity}; the size plan adds up to {totalOf(plans[`o:${o.id}`])}.</p> : null; })()}</div>
               <div className="col-span-2 md:col-span-3"><Field label="Notes"><input className={inputCls} value={o.note || ""} onChange={(e) => set({ note: e.target.value })} disabled={!canEdit} /></Field></div>
             </div>
             <div className="text-center space-y-2">

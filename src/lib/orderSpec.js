@@ -38,12 +38,18 @@ export function shapeFor(o = {}) {
   if (/overall|coverall|suit|uniform|gown/.test(n)) return "coat";
   return "generic";
 }
-export const otherDefaultQty = (o, items = []) => {
+// the order item this garment belongs to (by type, or by the typed custom name), if any
+export const otherItemOf = (o = {}, items = []) => {
   const t = OTHER_TYPES.find((x) => x.id === o.type);
-  const re = o.type === "custom" ? (o.name ? new RegExp(String(o.name).trim().replace(/[^a-z0-9 ]/gi, "").split(/\s+/).filter(Boolean).join(".*"), "i") : null) : t?.re;
-  const hit = re && items.find((it) => re.test(String(it.description || "").toLowerCase()));
-  return hit ? Number(hit.quantity) || 0 : 0;
+  const words = o.type === "custom" ? String(o.name || "").trim().toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter(Boolean) : [];
+  const re = o.type === "custom" ? (words.length ? new RegExp(words.join(".*"), "i") : null) : t?.re;
+  return (re && items.find((it) => re.test(String(it.description || "").toLowerCase()))) || null;
 };
+export const otherDefaultQty = (o, items = []) => Number(otherItemOf(o, items)?.quantity) || 0;
+export const BOTTOM_SHAPES = ["short", "skirt", "pant"];
+export const isBottom = (o) => BOTTOM_SHAPES.includes(shapeFor(o));
+export const STRIPE_PLACES = { bottom: [["side", "Side stripe (each side)"], ["hem", "Hem band"]], top: [["chest", "Across the chest"], ["sleeves", "On the sleeves"], ["both", "Chest and sleeves"]] };
+export const stripePlace = (o = {}) => { const list = STRIPE_PLACES[isBottom(o) ? "bottom" : "top"]; return list.some(([v]) => v === o.stripe_place) ? o.stripe_place : list[0][0]; };
 
 // ---------------------------------------------------------------- colours
 export const COLOR_HEX = {
@@ -246,7 +252,8 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
     }
   }
   (spec.others || []).filter((o) => o && o.enabled !== false).forEach((o) => {
-    const q = Number(o.qty) || 0; if (!(q > 0)) return;
+    const planTotal = sizeTotals(plans[`o:${o.id}`] || {});
+    const q = planTotal > 0 ? planTotal : Number(o.qty) || 0; if (!(q > 0)) return;
     const t = OTHER_TYPES.find((x) => x.id === o.type) || {};
     const label = otherLabel(o);
     const mPer = Number(o.m_per_piece) || t.m || 1.5;
@@ -257,6 +264,11 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       required: round(kg, 1), unit: "kg", altRequired: round(q * mPer * (1 + WASTAGE), 0), altUnit: "m", fabric: { type: o.fabric_type, gsm: o.gsm, color: o.color }, pieces: q, calib: null });
     if (t.buttons) add({ id: `${pre}-buttons`, kind: "other", group: "Buttons", label: `Buttons (${label})`, required: up(q * t.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: o.color });
     if (t.zips) add({ id: `${pre}-zips`, kind: "other", group: "Zips", label: `Zips (${label})`, required: up(q * t.zips * (1 + ACC_SPARE)), unit: "pcs", keywords: [["zip"]], color: o.color });
+    if (o.stripes) {
+      const place = stripePlace(o), n = Number(o.stripe_count) || 1;
+      const perPiece = isBottom(o) ? (place === "hem" ? (shapeFor(o) === "skirt" ? 1.6 : 0.9) : (shapeFor(o) === "pant" ? 1.0 : 0.45) * 2) : (place === "chest" ? 0.6 : place === "sleeves" ? 0.8 : 1.4);
+      add({ id: `${pre}-stripes`, kind: "other", group: "Stripes", label: `Stripe tape (${label}) — ${o.stripe_color || "colour?"}, ${n} line${n > 1 ? "s" : ""}, ${STRIPE_PLACES[isBottom(o) ? "bottom" : "top"].find(([v]) => v === place)?.[1].toLowerCase()}`, required: up(q * perPiece * n * (1 + ACC_SPARE)), unit: "m", keywords: [["stripe"], ["tape"]], color: o.stripe_color });
+    }
     add({ id: `${pre}-thread`, kind: "other", group: "Thread", label: `Sewing thread (${label}) — ${o.color || "body colour"}`, required: up(q * 0.03 * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: o.color });
     add({ id: `${pre}-labels`, kind: "other", group: "Labels & packing", label: `Labels (${label})`, required: up(q), unit: "pcs", keywords: [["label"]] });
     add({ id: `${pre}-bags`, kind: "other", group: "Labels & packing", label: `Poly bags (${label})`, required: up(q * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });

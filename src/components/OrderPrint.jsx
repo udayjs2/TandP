@@ -5,7 +5,7 @@ import { Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { GarmentArt, Swatch, swatchesFor, SignedImg } from "./GarmentArt";
 import { toPlain, totalOf } from "./SizePlan";
-import { kindOf, KIND_LABEL, otherLabel } from "../lib/orderSpec";
+import { kindOf, KIND_LABEL, otherLabel, STRIPE_PLACES, isBottom, stripePlace } from "../lib/orderSpec";
 import { sortSizes } from "../lib/measurements";
 import { garmentNameForPrefix } from "../lib/garments";
 
@@ -39,7 +39,7 @@ export function GarmentBlock({ kind, spec, photos = [], small = false }) {
 // other garments (shorts, skirt, shirt, coat, chudidhar, safari, custom)
 export function OtherBlock({ other, photos = [] }) {
   if (!other || other.enabled === false) return null;
-  const rows = [["Quantity", other.qty ? `${other.qty} pcs` : "—"], ["Fabric", `${other.fabric_type || "—"}${other.gsm ? `, ${other.gsm} GSM` : ""}`], ["Fabric colour", other.color], ["Contrast colour", other.trim_color], ["Fabric per piece", other.m_per_piece ? `${other.m_per_piece} m` : ""]].filter(([, v]) => v);
+  const rows = [["Quantity", other.qty ? `${other.qty} pcs` : "—"], ["Fabric", `${other.fabric_type || "—"}${other.gsm ? `, ${other.gsm} GSM` : ""}`], ["Fabric colour", other.color], ["Contrast colour", other.trim_color], ["Fabric per piece", other.m_per_piece ? `${other.m_per_piece} m` : ""], ["Stripes", other.stripes ? `${other.stripe_count || 1} × ${other.stripe_color || "colour?"} — ${STRIPE_PLACES[isBottom(other) ? "bottom" : "top"].find(([v]) => v === stripePlace(other))?.[1]}` : ""]].filter(([, v]) => v);
   return (
     <div className="avoid-break border border-stone-400 rounded p-2 flex gap-3 items-start" data-garment-block="other">
       <div className="text-center shrink-0"><GarmentArt kind="other" spec={other} width={120} /><div className="text-[10px] text-stone-500">Illustration</div></div>
@@ -47,7 +47,7 @@ export function OtherBlock({ other, photos = [] }) {
       <div className="flex-1 min-w-0">
         <div className="font-bold text-sm mb-1">{otherLabel(other)}</div>
         <table className="w-full text-xs border-collapse"><tbody>{rows.map(([k, v]) => <tr key={k}><td className="border border-stone-300 px-1.5 py-0.5 bg-stone-50 w-28">{k}</td><td className="border border-stone-300 px-1.5 py-0.5 font-medium">{v}</td></tr>)}</tbody></table>
-        <div className="flex flex-wrap gap-1 mt-1.5"><Swatch label="Fabric" name={other.color} hex={other.color_hex} />{other.trim_color && <Swatch label="Contrast" name={other.trim_color} hex={other.trim_color_hex} />}</div>
+        <div className="flex flex-wrap gap-1 mt-1.5"><Swatch label="Fabric" name={other.color} hex={other.color_hex} />{other.trim_color && <Swatch label="Contrast" name={other.trim_color} hex={other.trim_color_hex} />}{other.stripes && <Swatch label="Stripes" name={other.stripe_color} hex={other.stripe_color_hex} />}</div>
         {other.note && <p className="text-xs mt-1.5"><b>Note:</b> {other.note}</p>}
       </div>
     </div>
