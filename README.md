@@ -1083,3 +1083,6 @@ Run `supabase/migration_78.sql`.
 
 ## v108 — Job card / cutting sheet prints every item's sizes
 No migration needed. The size-wise tables on the job card and cutting sheet now cover T-shirt, pant, **every added garment (shorts, skirt, shirt, coat, chudidhar, safari, custom)** and any other order item that has a size plan — each with Planned (and Cut so far / Balance on the cutting sheet).
+
+## v109 — "Print job card" saves the spec first
+No migration needed. The job card is printed from what is saved in the database, so sizes typed into the spec but not yet saved were missing from the print. *Print job card* now saves the spec (and size plans) first. (Includes v108: size tables for every garment.)

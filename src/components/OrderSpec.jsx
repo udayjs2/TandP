@@ -133,6 +133,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
     }
     setPlanDirty({});
     setSaving(false); setMsg("Saved. The cutting master can see the size plan in Cutting → Cutting plan.");
+    return true;
   };
 
   const submitPrs = async () => {
@@ -314,7 +315,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="font-semibold">Requirement &amp; stock check</h3>
             <div className="flex gap-2 flex-wrap">
-              <Btn variant="ghost" onClick={() => setPrintMode("job")}><Printer size={14} /> Print job card</Btn>
+              <Btn variant="ghost" onClick={async () => { if (canEdit && !(await save())) return; setPrintMode("job"); }}><Printer size={14} /> Print job card</Btn>
               {canEdit && <Btn onClick={save} disabled={saving}><Save size={14} /> {saving ? "Saving…" : "Save spec"}</Btn>}
             </div>
           </div>
