@@ -5,7 +5,7 @@ import { Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { GarmentArt, Swatch, swatchesFor, SignedImg } from "./GarmentArt";
 import { toPlain, totalOf } from "./SizePlan";
-import { kindOf, KIND_LABEL, otherLabel, STRIPE_PLACES, isBottom, stripePlace } from "../lib/orderSpec";
+import { kindOf, KIND_LABEL, otherLabel, otherItemOf, STRIPE_PLACES, isBottom, stripePlace } from "../lib/orderSpec";
 import { sortSizes } from "../lib/measurements";
 import { garmentNameForPrefix } from "../lib/garments";
 
@@ -138,24 +138,39 @@ export function OrderPrintModal({ orderId, mode = "job", measure = null, onClose
               {kindsOnOrder.map((k) => <GarmentBlock key={k} kind={k} spec={spec[k]} photos={photos[k] || []} />)}
               {(spec.others || []).filter((x) => x && x.enabled !== false).map((x) => <OtherBlock key={x.id} other={x} photos={photos[`other-${x.id}`] || []} />)}
               {kindsOnOrder.length === 0 && !(spec.others || []).some((x) => x && x.enabled !== false) && <p className="text-xs text-amber-700">No order spec entered yet (Orders → Spec).</p>}
-              {["tshirt", "pant"].map((k) => {
-                const plan = planFor(k);
-                if (!plan && !Object.keys(cutFor(k)).length) return null;
-                const planned = toPlain(plan?.sizes), cut = cutFor(k);
-                const rows = [{ label: "Planned", values: planned }];
-                if (mode === "cutting" || Object.keys(cut).length) {
-                  rows.push({ label: "Cut so far", values: cut });
-                  const bal = {}; [...new Set([...Object.keys(planned), ...Object.keys(cut)])].forEach((s) => (bal[s] = (planned[s] || 0) - (cut[s] || 0)));
-                  rows.push({ label: "Balance", values: bal, bold: true });
-                }
-                return (
-                  <div key={k} className="space-y-1">
-                    <SizeTable title={`${KIND_LABEL[k]} — size-wise`} rows={rows} />
-                    {(plan?.extra || []).length > 0 && <p className="text-xs"><b>Additional items:</b> {plan.extra.map((x) => `${x.description} × ${x.quantity}${x.note ? ` (${x.note})` : ""}`).join(", ")}</p>}
-                    {plan?.modified_by && <p className="text-[11px] text-stone-500">Plan adjusted by {plan.modified_by}{plan.modified_at ? ` on ${String(plan.modified_at).slice(0, 10)}` : ""}.</p>}
-                  </div>
-                );
-              })}
+              {(() => {
+                // every garment on the order: T-shirt, pant, each added garment (shorts, skirt, shirt, coat …) and any other item that has a size plan
+                const groups = [];
+                const used = new Set();
+                ["tshirt", "pant"].forEach((k) => { const pln = planFor(k); groups.push({ key: k, title: KIND_LABEL[k], plan: pln, cut: cutFor(k) }); if (pln) used.add(pln.item_description); en.filter((e) => kindOf(e.item_description) === k).forEach((e) => used.add(e.item_description)); });
+                (spec.others || []).filter((x) => x && x.enabled !== false).forEach((x) => {
+                  const it = otherItemOf(x, o.items || []); const desc = it?.description || otherLabel(x);
+                  const pln = pl.find((r) => r.item_description === desc);
+                  const cut = {}; en.filter((e) => e.item_description === desc).forEach((e) => Object.entries(toPlain(e.sizes)).forEach(([sz, v]) => (cut[sz] = (cut[sz] || 0) + v)));
+                  groups.push({ key: `o-${x.id}`, title: otherLabel(x), plan: pln, cut }); used.add(desc);
+                });
+                pl.filter((r) => !used.has(r.item_description)).forEach((r) => {
+                  const cut = {}; en.filter((e) => e.item_description === r.item_description).forEach((e) => Object.entries(toPlain(e.sizes)).forEach(([sz, v]) => (cut[sz] = (cut[sz] || 0) + v)));
+                  groups.push({ key: `p-${r.id || r.item_description}`, title: r.item_description, plan: r, cut });
+                });
+                return groups.map(({ key, title, plan, cut }) => {
+                  if (!plan && !Object.keys(cut).length) return null;
+                  const planned = toPlain(plan?.sizes);
+                  const rows = [{ label: "Planned", values: planned }];
+                  if (mode === "cutting" || Object.keys(cut).length) {
+                    rows.push({ label: "Cut so far", values: cut });
+                    const bal = {}; [...new Set([...Object.keys(planned), ...Object.keys(cut)])].forEach((sz) => (bal[sz] = (planned[sz] || 0) - (cut[sz] || 0)));
+                    rows.push({ label: "Balance", values: bal, bold: true });
+                  }
+                  return (
+                    <div key={key} className="space-y-1" data-size-group={key}>
+                      <SizeTable title={`${title} — size-wise`} rows={rows} />
+                      {(plan?.extra || []).length > 0 && <p className="text-xs"><b>Additional items:</b> {plan.extra.map((x) => `${x.description} × ${x.quantity}${x.note ? ` (${x.note})` : ""}`).join(", ")}</p>}
+                      {plan?.modified_by && <p className="text-[11px] text-stone-500">Plan adjusted by {plan.modified_by}{plan.modified_at ? ` on ${String(plan.modified_at).slice(0, 10)}` : ""}.</p>}
+                    </div>
+                  );
+                });
+              })()}
               {mode === "cutting" && en.length > 0 && (
                 <div className="avoid-break">
                   <div className="text-xs font-bold mb-0.5">Cutting entries</div>

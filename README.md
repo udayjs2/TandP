@@ -1080,3 +1080,6 @@ Run `supabase/migration_78.sql`.
 - When the customer taps **I agree** on the agreement, the order value (sum of quantity × agreed rate for every item, **before GST**) is written to the Sales Order (`order_sales.order_value`, shown as "Order value" in the order's sales link, Leads and Commission) and to `orders.sales_order_value`. Orders with no sales record yet get one (salesperson can be linked later).
 - If the agreement rates are edited after the customer agreed, the value is refreshed automatically.
 - Orders already agreed are updated once when the migration runs. Items without a rate in the agreement count as ₹0.
+
+## v108 — Job card / cutting sheet prints every item's sizes
+No migration needed. The size-wise tables on the job card and cutting sheet now cover T-shirt, pant, **every added garment (shorts, skirt, shirt, coat, chudidhar, safari, custom)** and any other order item that has a size plan — each with Planned (and Cut so far / Balance on the cutting sheet).
