@@ -101,8 +101,15 @@ export const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, 
 
 // ---------------------------------------------------------------- pattern dimensions (cm) and fabric per piece
 const num = (v) => Number(String(v).replace(/[^0-9.]/g, "")) || 0;
-export const sizeNum = (sz) => {
-  const m = String(sz).match(/\d+(?:\.\d+)?/);
+// letter sizes -> chest (T-shirt) / waist (pant) in inches; numeric sizes are read as they are
+const LETTER_CHEST = { XXS: 30, XS: 32, S: 36, M: 38, L: 40, XL: 42, XXL: 44, "2XL": 44, XXXL: 46, "3XL": 46, "4XL": 48, "5XL": 50 };
+const LETTER_WAIST = { XXS: 24, XS: 26, S: 28, M: 30, L: 32, XL: 34, XXL: 36, "2XL": 36, XXXL: 38, "3XL": 38, "4XL": 40, "5XL": 42 };
+export const sizeNum = (sz, kind = "tshirt") => {
+  const t = String(sz ?? "").toUpperCase().replace(/\s+/g, "");
+  if (/^FREE/.test(t)) return kind === "pant" ? 30 : 38;
+  const letter = t.match(/(?:^|[^A-Z0-9])((?:[2-5]|X{1,3})?X?[SML]|[2-5]XL|XXL|XXXL)$/) || t.match(/^((?:[2-5]|X{1,3})?X?[SML]|[2-5]XL|XXL|XXXL)$/);
+  if (letter) { const v = (kind === "pant" ? LETTER_WAIST : LETTER_CHEST)[letter[1]]; if (v) return v; }
+  const m = t.match(/\d+(?:\.\d+)?/);
   return m ? Number(m[0]) : 0;
 };
 export function teeDims(n) {
@@ -132,7 +139,7 @@ export const WASTAGE = 0.03; // extra for defects / end-bits
 
 // kg and metres for one piece
 export function fabricPerPiece(kind, size, { type, gsm, calib = 1, width = 150 }) {
-  const n = sizeNum(size);
+  const n = sizeNum(size, kind);
   if (!n) return { kg: 0, m: 0 };
   const area = pieceArea(kind, n) / MARKER_EFF; // cm²
   const g = Number(gsm) || DEFAULT_GSM[type] || 180;
@@ -233,7 +240,7 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       const calib = calibMap[norm(pant.fabric_type)]?.factor || 1;
       let kg = 0, m = 0, outseamM = 0, waistM = 0;
       Object.entries(counts).forEach(([sz, q]) => {
-        const f = fabricPerPiece("pant", sz, { type: pant.fabric_type, gsm: pant.gsm, calib }); const n = sizeNum(sz); const d = pantDims(n);
+        const f = fabricPerPiece("pant", sz, { type: pant.fabric_type, gsm: pant.gsm, calib }); const n = sizeNum(sz, "pant"); const d = pantDims(n);
         kg += (Number(q) || 0) * f.kg; m += (Number(q) || 0) * f.m; outseamM += (Number(q) || 0) * (d.outseam + BOM.pant.stripeAllowanceCm) / 100; waistM += (Number(q) || 0) * d.waist / 100;
       });
       add({ kind: "pant", group: "Fabric", label: `Pant fabric — ${pant.fabric_type || "type?"} ${pant.gsm || ""}${pant.gsm ? " GSM" : ""} ${pant.color || ""}`.replace(/\s+/g, " ").trim(),
@@ -326,7 +333,7 @@ export function matchInventory(lines, fabrics, items, choice = {}) {
     } else have = picked.reduce((t, c) => t + (Number(c.row.quantity) || 0), 0);
     const required = haveUnit === l.altUnit && l.altUnit ? l.altRequired : l.required;
     const short = Math.max(0, round(required - have, 1));
-    const status = required <= have ? "ok" : have > 0 ? "low" : "none";
+    const status = isFab && l.pieces > 0 && !(required > 0) ? "nosize" : required <= have ? "ok" : have > 0 ? "low" : "none";
     return { ...l, candidates: cands, pickedIds: picked.map((c) => c.row.id), have: round(have, 1), haveUnit, requiredCmp: required, short, status };
   });
 }
@@ -360,7 +367,7 @@ export const g1Checks = (kind) => [...(kind === "tshirt" ? G1_TSHIRT : kind === 
 
 // size chart rows (defaults come from the pattern formulas — the quality person types the company's chart over them)
 export function defaultChart(kind, size) {
-  const n = sizeNum(size);
+  const n = sizeNum(size, kind);
   const r = (x) => Math.round(x * 2) / 2;
   if (kind === "tshirt" && n) { const d = teeDims(n); return [["Chest (full)", r(d.chest)], ["Body length", r(d.length)], ["Sleeve length", r(d.sleeve)], ["Shoulder", r(0.26 * d.chest + 6)]]; }
   if (kind === "pant" && n) { const d = pantDims(n); return [["Waist (relaxed)", r(d.waist)], ["Hip", r(d.hip)], ["Outseam length", r(d.outseam)], ["Inseam", r(d.inseam)]]; }

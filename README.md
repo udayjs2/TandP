@@ -1096,3 +1096,7 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 - Earned leave: 1 day per 20 days worked (Present = 1, Half Day = 0.5), starting only once 180 days are worked in the calendar year, max 15 earned a year. It can now be applied for. The old quarterly attendance bonus is retired.
 - Year end (Leave Requests → "Close year", HR/admin, from 1 Dec): EL balance up to 30 carries into January; above 30 is paid (monthly salary ÷ 30 a day) as "EL encashment" in the January payroll and payslip.
 - Holidays (Attendance → Holidays): add, edit, delete, download template/export, upload Excel/CSV (date, name, public/optional). 2027 calendar seeded; Christmas 25 Dec 2027 is optional.
+
+## v112 — fabric requirement showed 0 kg / "Available"
+- Letter sizes (S, M, L, XL, 3XL, Free) were not understood, so a T-shirt order planned in letter sizes needed 0 kg and showed "Available". Letter sizes now map to chest (tee) / waist (pant) inches; "Free" = M.
+- If sizes still can't be read, the line shows "Check sizes" (amber) instead of "Available". No migration.

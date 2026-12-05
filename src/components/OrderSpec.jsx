@@ -293,7 +293,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
     );
   };
 
-  const statusBadge = (st) => ({ ok: ["Available", "bg-emerald-100 text-emerald-800"], low: ["Low stock", "bg-amber-100 text-amber-800"], none: ["Not in stock", "bg-rose-100 text-rose-800"] }[st]);
+  const statusBadge = (st) => ({ ok: ["Available", "bg-emerald-100 text-emerald-800"], low: ["Low stock", "bg-amber-100 text-amber-800"], none: ["Not in stock", "bg-rose-100 text-rose-800"], nosize: ["Check sizes", "bg-amber-100 text-amber-800"] }[st]);
   const pending = prs.filter((p) => p.status === "Pending");
 
   return (
