@@ -3,7 +3,7 @@ import { Plus, Check, X, Clock, CalendarDays } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { publicHolidayOn, allHolidays } from "../lib/holidays";
-import { todayStr, quarterLabel, quarterMonths } from "../lib/helpers";
+import { todayStr } from "../lib/helpers";
 
 const LEAVE_TYPES = [["Casual", "Casual leave"], ["Earned", "Earned leave"], ["Sick", "Sick leave"], ["Unpaid", "Leave without pay"]];
 const fmtDays = (n) => String(Math.round(Number(n || 0) * 100) / 100);
@@ -105,26 +105,21 @@ export default function LeaveRequests({ profile }) {
         <div data-testid="leave-balance">
           <h3 className="font-semibold text-sm mb-2">My leave balance ({new Date().getFullYear()})</h3>
           <div className="grid grid-cols-3 gap-2">
-            {(balance.length ? balance : LEAVE_TYPES.filter(([v]) => v !== "Unpaid").map(([v]) => ({ leave_type: v, entitled: 0, used: 0, pending: 0, balance: 0 }))).map((b) => b.leave_type === "Earned" ? (
-              <Card key="Earned" className="p-3" data-type="Earned">
-                <div className="text-[11px] text-stone-500">Earned leave ({quarterLabel(todayStr()).replace(/ \d{4}$/, "")})</div>
-                <div className="text-2xl font-semibold font-mono">{fmtDays(b.entitled)}<span className="text-xs font-normal text-stone-400"> days</span></div>
-                <div className="text-[11px] text-stone-400">Not applied for — paid as an attendance bonus if you have no leave or absence in the quarter</div>
-              </Card>
-            ) : (
+            {(balance.length ? balance : LEAVE_TYPES.filter(([v]) => v !== "Unpaid").map(([v]) => ({ leave_type: v, entitled: 0, used: 0, pending: 0, balance: 0 }))).map((b) => (
               <Card key={b.leave_type} className="p-3" data-type={b.leave_type}>
                 <div className="text-[11px] text-stone-500">{typeLabel(b.leave_type)}</div>
                 <div className="text-2xl font-semibold font-mono">{fmtDays(b.balance)}<span className="text-xs font-normal text-stone-400"> left</span></div>
                 <div className="text-[11px] text-stone-400">
-                  {b.period === "accrual" ? `${fmtDays(b.entitled)} earned so far (${fmtDays(Number(b.yearly || 7) / 12)} a month)` : `${fmtDays(b.entitled)} a year`} · {fmtDays(b.used)} used{Number(b.pending) > 0 ? ` · ${fmtDays(b.pending)} pending` : ""}{b.leave_type === "Sick" ? " · max 2 a month" : ""}
+                  {b.period === "accrual" ? `${fmtDays(b.entitled)} earned so far (${fmtDays(Number(b.yearly || 7) / 12)} a month)` : b.period === "earned" ? `${fmtDays(b.entitled)} earned${Number(b.carried_in) > 0 ? ` (incl. ${fmtDays(b.carried_in)} carried forward)` : ""} · ${fmtDays(b.days_worked)} days worked${Number(b.days_worked) < 180 && !(Number(b.carried_in) > 0) ? " — starts after 180" : ""}` : `${fmtDays(b.entitled)} a year`} · {fmtDays(b.used)} used{Number(b.pending) > 0 ? ` · ${fmtDays(b.pending)} pending` : ""}{b.leave_type === "Sick" ? " · max 2 a month" : ""}
                 </div>
               </Card>
             ))}
           </div>
-          <p className="text-[11px] text-stone-400 mt-1">Sundays are not counted as leave days. Casual leave is earned month by month (7 days over 12 months, counted from your joining month). Earned leave cannot be applied for: if you have no absent or leave day in a whole quarter, 4 days' salary is added to your pay in the first month of the next quarter as an attendance bonus.</p>
+          <p className="text-[11px] text-stone-400 mt-1">Sundays and public holidays are not counted as leave days. Casual leave: 7 a year, earned month by month from January. Sick leave: 8 a year (max 2 a month). Earned leave: 1 day for every 20 days worked once you have worked 180 days in the year (max 15 a year). Casual and sick leave do not carry forward; earned leave carries up to 30 days and anything above 30 is paid in January.</p>
         </div>
       )}
 
+      {["admin", "hr", "gm"].includes(profile?.role) && <YearClose />}
       <HolidayList />
 
       <SearchBox value={q} onChange={setQ} placeholder="Search leave requests by employee, type, date, status…" className="max-w-xl" />
@@ -245,7 +240,7 @@ function RequestModal({ profile, balance, requests, onClose, onSaved }) {
         <Field label="Leave type">
           <select required className={inputCls} value={leaveType} onChange={(e) => setLeaveType(e.target.value)} aria-label="Leave type">
             <option value="">— select the leave type —</option>
-            {LEAVE_TYPES.filter(([v]) => v !== "Earned").map(([v, l]) => {
+            {LEAVE_TYPES.map(([v, l]) => {
               const b = (balance || []).find((x) => x.leave_type === v);
               return <option key={v} value={v}>{v === "Unpaid" ? `${l} — salary is deducted` : `${l}${b ? ` — ${fmtDays(b.balance)} left` : ""}${v === "Sick" ? " (max 2 a month)" : ""}`}</option>;
             })}
@@ -271,5 +266,26 @@ function RequestModal({ profile, balance, requests, onClose, onSaved }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+// HR: close the year's earned leave — up to 30 days carry into January, the rest is paid with the January salary
+function YearClose() {
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [msg, setMsg] = useState("");
+  const run = async () => {
+    if (!confirm(`Close ${year}? Earned leave up to 30 days carries into ${year + 1}; the rest is paid in the ${year + 1} January payroll.`)) return;
+    const { data, error } = await supabase.rpc("leave_year_close", { p_year: year });
+    setMsg(error ? error.message : `Closed ${year}: ${data.employees} employees, ₹${Math.round(Number(data.payout_total || 0)).toLocaleString("en-IN")} of earned-leave payout for January.`);
+  };
+  return (
+    <Card className="p-3" data-testid="year-close">
+      <div className="flex items-center gap-2 flex-wrap text-sm">
+        <span className="font-medium">Year-end earned leave</span>
+        <input type="number" className={inputCls + " w-24"} value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year to close" />
+        <Btn onClick={run}>Close year</Btn>
+        <span className="text-xs text-stone-500" data-testid="year-close-msg">{msg}</span>
+      </div>
+    </Card>
   );
 }

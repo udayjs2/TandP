@@ -1089,3 +1089,10 @@ No migration needed. The job card is printed from what is saved in the database,
 
 ## v110 — Shorts (and other added garments) sizes now reach the job card
 No migration needed. Sizes that the spec shows as a starting spread of the order item's size range (e.g. 13 and 14, 60 each) were not saved unless edited, so the job card had no plan to print. *Save spec* / *Print job card* now also saves every added garment's displayed size plan.
+
+
+## v111 — leave policy & 2027 holidays (run supabase/migration_79.sql)
+- Casual leave 7/yr (7/12 ≈ 0.58 a month from January), Sick 8/yr (max 2 a month). Neither carries forward.
+- Earned leave: 1 day per 20 days worked (Present = 1, Half Day = 0.5), starting only once 180 days are worked in the calendar year, max 15 earned a year. It can now be applied for. The old quarterly attendance bonus is retired.
+- Year end (Leave Requests → "Close year", HR/admin, from 1 Dec): EL balance up to 30 carries into January; above 30 is paid (monthly salary ÷ 30 a day) as "EL encashment" in the January payroll and payslip.
+- Holidays (Attendance → Holidays): add, edit, delete, download template/export, upload Excel/CSV (date, name, public/optional). 2027 calendar seeded; Christmas 25 Dec 2027 is optional.

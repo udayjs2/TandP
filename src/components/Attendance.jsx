@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Upload, CalendarDays, AlertTriangle, Clock, KeyRound, Copy, Check, Trash2, MapPin } from "lucide-react";
+import { Upload, Download, Pencil, CalendarDays, AlertTriangle, Clock, KeyRound, Copy, Check, Trash2, MapPin } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, inputCls, Btn, Modal, SearchBox, matchQ } from "./ui";
 import { holidayOn, allHolidays, loadHolidays } from "../lib/holidays";
@@ -14,9 +14,31 @@ const ATT_COLORS = {
   "Unpaid Leave": "bg-rose-50 text-rose-700 border-rose-300",
 };
 
+const HOL_HEAD = ["Date (YYYY-MM-DD)", "Holiday name", "Type (public/optional)"];
+const normDate = (v) => {
+  if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
+  const t = String(v ?? "").trim(); let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+};
+// rows of a sheet (array of arrays) -> holidays; the header row is skipped when it has no date
+export const holidaysFromRows = (rows) => {
+  const out = [], bad = [];
+  (rows || []).forEach((r, i) => {
+    const date = normDate(r[0]); const name = String(r[1] ?? "").trim();
+    if (!date && !name) return;
+    if (!date) { if (i > 0) bad.push(i + 1); return; }
+    if (!name) { bad.push(i + 1); return; }
+    out.push({ date, name, kind: /opt/i.test(String(r[2] ?? "")) ? "optional" : "public" });
+  });
+  return { out, bad };
+};
+
 function HolidaysModal({ canEdit, onClose }) {
   const [rows, setRows] = useState(allHolidays());
   const [f, setF] = useState({ date: "", name: "", kind: "public" });
+  const [imp, setImp] = useState(null);
   const reload = async () => { await loadHolidays(supabase); setRows(allHolidays()); };
   const add = async (e) => {
     e.preventDefault();
@@ -27,24 +49,69 @@ function HolidaysModal({ canEdit, onClose }) {
     reload();
   };
   const del = async (d) => { if (!confirm("Remove this holiday?")) return; await supabase.from("holidays").delete().eq("date", d); reload(); };
+  const book = async (data, fname) => {
+    const mod = await import("exceljs/dist/exceljs.min.js"); const ExcelJS = mod.default || mod;
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Holidays");
+    ws.addRow(HOL_HEAD); data.forEach((r) => ws.addRow(r)); ws.getRow(1).font = { bold: true };
+    ws.getColumn(1).width = 20; ws.getColumn(2).width = 40; ws.getColumn(3).width = 22;
+    const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  const pick = async (file) => {
+    if (!file) return;
+    try {
+      let data = [];
+      if (/\.csv$/i.test(file.name)) data = (await file.text()).split(/\r?\n/).map((l) => l.split(","));
+      else {
+        const mod = await import("exceljs/dist/exceljs.min.js"); const ExcelJS = mod.default || mod;
+        const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+        wb.worksheets[0].eachRow({ includeEmpty: false }, (row) => data.push([1, 2, 3].map((c) => { const v = row.getCell(c).value; return v && typeof v === "object" && !(v instanceof Date) ? (v.text ?? v.result ?? "") : v; })));
+      }
+      const r = holidaysFromRows(data);
+      setImp(r.out.length ? r : { out: [], bad: r.bad, msg: "No holidays found. Use the template: date, name, type." });
+    } catch (e) { setImp({ out: [], bad: [], msg: "Could not read this file: " + e.message }); }
+  };
+  const saveImp = async () => {
+    const { error } = await supabase.from("holidays").upsert(imp.out, { onConflict: "date" });
+    if (error) return alert("Couldn't import: " + error.message);
+    setImp(null); reload();
+  };
+  const btn = "inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-stone-50";
   return (
     <Modal title="Holidays" onClose={onClose}>
       <p className="text-xs text-stone-500 mb-2">Public holidays are paid days off: no attendance is needed, nothing is deducted, and they are not counted as leave. Optional holidays only show on the calendar.</p>
       <div className="max-h-72 overflow-auto divide-y divide-stone-100 mb-3" data-testid="holiday-list">
         {rows.map((h) => (
           <div key={h.date} className="flex items-center justify-between py-1.5 text-sm">
-            <span><span className="font-mono text-xs text-stone-500">{h.date}</span> · {new Date(`${h.date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" })} · {h.name}{h.kind === "optional" ? <span className="text-violet-600"> (optional)</span> : ""}</span>
-            {canEdit && <button onClick={() => del(h.date)} className="text-stone-400 hover:text-rose-600" aria-label="Remove holiday"><Trash2 size={14} /></button>}
+            <span><span className="font-mono text-xs text-stone-500">{h.date}</span> · {new Date(`${h.date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" })} · {h.name}{h.kind === "optional" ? <span className="text-violet-600"> (optional)</span> : null}</span>
+            {canEdit && <span className="flex gap-2"><button onClick={() => setF({ date: h.date, name: h.name, kind: h.kind })} className="text-stone-400 hover:text-emerald-700" aria-label="Edit holiday"><Pencil size={14} /></button><button onClick={() => del(h.date)} className="text-stone-400 hover:text-rose-600" aria-label="Remove holiday"><Trash2 size={14} /></button></span>}
           </div>
         ))}
       </div>
       {canEdit && (
-        <form onSubmit={add} className="flex gap-2 flex-wrap">
-          <input type="date" className={inputCls + " w-auto"} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} aria-label="Holiday date" />
-          <input className={inputCls + " flex-1 min-w-[8rem]"} placeholder="Holiday name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Holiday name" />
-          <select className={inputCls + " w-auto"} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} aria-label="Holiday type"><option value="public">Public</option><option value="optional">Optional</option></select>
-          <Btn type="submit">Add</Btn>
-        </form>
+        <>
+          <form onSubmit={add} className="flex gap-2 flex-wrap">
+            <input type="date" className={inputCls + " w-auto"} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} aria-label="Holiday date" />
+            <input className={inputCls + " flex-1 min-w-[8rem]"} placeholder="Holiday name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Holiday name" />
+            <select className={inputCls + " w-auto"} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} aria-label="Holiday type"><option value="public">Public</option><option value="optional">Optional</option></select>
+            <Btn type="submit">Save</Btn>
+          </form>
+          <div className="flex gap-2 flex-wrap mt-3">
+            <button className={btn} onClick={() => book([], "holidays_template.xlsx")}><Download size={13} /> Template</button>
+            <button className={btn} onClick={() => book(rows.map((h) => [h.date, h.name, h.kind]), "holidays.xlsx")}><Download size={13} /> Export</button>
+            <label className={btn + " cursor-pointer"}><Upload size={13} /> Upload Excel / CSV
+              <input type="file" accept=".xlsx,.csv" className="hidden" data-testid="holiday-file" onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} /></label>
+          </div>
+          {imp && (
+            <div className="mt-3 rounded-lg border border-stone-200 p-3 text-sm" data-testid="holiday-import">
+              {imp.msg ? <div className="text-rose-600">{imp.msg}</div> : <>
+                <div className="font-medium mb-1">{imp.out.length} holiday{imp.out.length === 1 ? "" : "s"} found{imp.bad.length ? ` · ${imp.bad.length} row(s) skipped (${imp.bad.join(", ")})` : ""}. Existing dates are updated.</div>
+                <div className="max-h-32 overflow-auto text-xs text-stone-600">{imp.out.map((h) => <div key={h.date}>{h.date} · {h.name}{h.kind === "optional" ? " (optional)" : ""}</div>)}</div>
+                <div className="mt-2 flex gap-2"><Btn onClick={saveImp}>Import</Btn><Btn variant="ghost" onClick={() => setImp(null)}>Cancel</Btn></div>
+              </>}
+            </div>
+          )}
+        </>
       )}
     </Modal>
   );

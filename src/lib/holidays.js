@@ -3,17 +3,17 @@
 // kind: "public" = paid day off (nothing is deducted, no attendance needed); "optional" = shown on the calendar only.
 export const DEFAULT_HOLIDAYS = [
   { date: "2026-12-25", name: "Christmas", kind: "public" },
-  { date: "2027-01-14", name: "Bhogi", kind: "optional" },
   { date: "2027-01-15", name: "Makara Sankranti", kind: "public" },
   { date: "2027-01-26", name: "Republic Day", kind: "public" },
-  { date: "2027-04-07", name: "Ugadi", kind: "optional" },
-  { date: "2027-08-13", name: "Varalakshmi Vratham", kind: "optional" },
-  { date: "2027-08-15", name: "Independence Day & Eid-e-Milad (tentative)", kind: "public" },
+  { date: "2027-03-06", name: "Maha Shivaratri", kind: "public" },
+  { date: "2027-04-07", name: "Ugadi / Jathara", kind: "public" },
+  { date: "2027-04-15", name: "Sri Rama Navami", kind: "public" },
+  { date: "2027-08-15", name: "Independence Day / Milad-un-Nabi", kind: "public" },
   { date: "2027-09-04", name: "Vinayaka Chavithi", kind: "public" },
   { date: "2027-10-02", name: "Mahatma Gandhi Jayanti", kind: "public" },
-  { date: "2027-10-09", name: "Vijaya Dashami (Dussehra)", kind: "public" },
+  { date: "2027-10-09", name: "Vijaya Dasami / Dussehra", kind: "public" },
   { date: "2027-10-29", name: "Deepavali", kind: "public" },
-  { date: "2027-12-25", name: "Christmas", kind: "public" },
+  { date: "2027-12-25", name: "Christmas", kind: "optional" },
 ];
 
 let current = Object.fromEntries(DEFAULT_HOLIDAYS.map((h) => [h.date, h]));

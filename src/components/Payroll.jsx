@@ -3,7 +3,7 @@ import { Receipt, CalendarDays } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, inputCls, Btn, Modal, SearchBox, matchQ } from "./ui";
 import AttendanceCalendar from "./AttendanceCalendar";
-import { attendanceBonusFor, bonusQuarterFor, todayStr, daysInMonth, fmtMoney, monthKey, paidDaysFromAttendance, salaryAfterDeductions, perDaySalary, workingDaysInMonth } from "../lib/helpers";
+import { todayStr, daysInMonth, fmtMoney, monthKey, paidDaysFromAttendance, salaryAfterDeductions, perDaySalary, workingDaysInMonth } from "../lib/helpers";
 import PrintPayslip from "./PrintPayslip";
 
 export default function Payroll({ profile }) {
@@ -57,17 +57,12 @@ function AdminPayroll() {
       byEmp[e.id] = paidDaysFromAttendance(grouped[e.id] || [], mk, { joined: e.join_date || "" });
     });
     setRawAtt(grouped);
-    // attendance bonus: first month of a quarter pays last quarter's 4 earned-leave days to anyone with a perfect quarter
-    const qMonths = bonusQuarterFor(mk);
+    // earned-leave encashment: in January, EL above the 30-day carry-forward cap from last year is paid (salary ÷ 30 a day)
     const bonuses = {};
-    if (qMonths) {
-      const qStart = `${qMonths[0]}-01`;
-      const qEnd = `${qMonths[2]}-${String(daysInMonth(qMonths[2])).padStart(2, "0")}`;
-      const { data: qAtt } = await supabase.from("attendance").select("employee_id, date, status").gte("date", qStart).lte("date", qEnd);
+    if (mk.endsWith("-01")) {
+      const { data: cr } = await supabase.from("leave_carry").select("employee_id, paid_days, amount").eq("year", Number(mk.slice(0, 4)) - 1);
       if (seq !== loadSeq.current) return;
-      const byQ = {};
-      (qAtt || []).forEach((r) => (byQ[r.employee_id] = byQ[r.employee_id] || []).push(r));
-      (emp || []).forEach((e) => { const b = attendanceBonusFor(e.base_salary, byQ[e.id] || [], qMonths, e.join_date || "", todayStr()); if (b) bonuses[e.id] = b; });
+      (cr || []).forEach((c) => { if (Number(c.amount) > 0) bonuses[c.employee_id] = { amount: Number(c.amount), label: `EL encashment ${Number(mk.slice(0, 4)) - 1}, ${Number(c.paid_days)} days` }; });
     }
     setAttBonus(bonuses);
     setAttByEmp(byEmp);
@@ -313,11 +308,11 @@ function MyPayroll({ profile }) {
     const counts = paidDaysFromAttendance(attRows || [], mk, { joined: emp?.join_date || "" });
     setAtt(counts);
     setMyRows(attRows || []);
-    const qMonths = bonusQuarterFor(mk);
-    if (qMonths && emp) {
-      const { data: qAtt } = await supabase.from("attendance").select("date, status").eq("employee_id", profile.employee_id).gte("date", `${qMonths[0]}-01`).lte("date", `${qMonths[2]}-${String(daysInMonth(qMonths[2])).padStart(2, "0")}`);
-      setMyBonus(attendanceBonusFor(emp.base_salary, qAtt || [], qMonths, emp.join_date || "", todayStr()));
-    } else setMyBonus(null);
+    setMyBonus(null);
+    if (mk.endsWith("-01") && emp) {
+      const { data: c } = await supabase.from("leave_carry").select("paid_days, amount").eq("employee_id", profile.employee_id).eq("year", Number(mk.slice(0, 4)) - 1).maybeSingle();
+      if (c && Number(c.amount) > 0) setMyBonus({ amount: Number(c.amount), label: `EL encashment ${Number(mk.slice(0, 4)) - 1}, ${Number(c.paid_days)} days` });
+    }
     setEntry(pay || { bonus: 0, deductions: 0, status: "Pending" });
     setSettings(set || {});
     setLoading(false);
