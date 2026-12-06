@@ -10,7 +10,7 @@ import { buildExpenseReview, prevMonth } from "../../lib/expenseReview";
 export default function ExpenseReview() {
   const [month, setMonth] = useState(todayStr().slice(0, 7));
   const state = useData(async () => {
-    const from = `${prevMonth(month, 5)}-01`, to = `${month}-31`;
+    const from = `${prevMonth(month, 5)}-01`, to = `${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()).padStart(2, "0")}`; // real last day of the month
     const rows = await fetchAll(() => supabase.from("expenditures").select("id, amount, category, expense_date, item, vendor, notes").gte("expense_date", from).lte("expense_date", to).order("id"));
     return { rows };
   }, month);

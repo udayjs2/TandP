@@ -29,7 +29,7 @@ export default function CustomerManagement({ profile }) {
       supabase.from("customer_reminders").select("*").order("remind_date", { ascending: true }),
       supabase.from("customer_contacts").select("*").order("created_at", { ascending: true }),
       supabase.from("orders").select("id, order_number, customer_name, order_date, status, items"),
-      supabase.from("invoices").select("id, invoice_number, customer_name, linked_order_id, issue_date, amount, advance_received, status"),
+      supabase.from("invoices").select("id, invoice_number, invoice_type, customer_name, linked_order_id, issue_date, amount, advance_received, status"),
       supabase.from("order_payments").select("id, order_id, amount, payment_date, mode"),
     ]);
     setCustomers(custs || []);
@@ -73,7 +73,7 @@ export default function CustomerManagement({ profile }) {
       const orderIds = new Set(myOrders.map((o) => o.id));
       const myInv = invoices.filter((i) => (i.linked_order_id && orderIds.has(i.linked_order_id)) || norm(i.customer_name) === n);
       const myPays = payments.filter((p) => orderIds.has(p.order_id));
-      const invoiced = myInv.reduce((s, i) => s + Number(i.amount || 0), 0);
+      const invoiced = myInv.filter((i) => (i.invoice_type || "invoice") !== "proforma").reduce((s, i) => s + Number(i.amount || 0), 0);
       const received = myPays.reduce((s, p) => s + Number(p.amount || 0), 0);
       return { ...c, myOrders, myInv, myPays, invoiced, received, balance: invoiced - received };
     }).sort((a, b) => a.name.localeCompare(b.name));

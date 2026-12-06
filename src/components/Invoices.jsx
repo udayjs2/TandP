@@ -31,6 +31,7 @@ export default function Invoices({ isAdmin }) {
       .sort((a, b) => (a.issue_date || "").localeCompare(b.issue_date || "") || (a.created_at || "").localeCompare(b.created_at || ""))
       .forEach((i) => {
         const total = amountOf(i);
+        if ((i.invoice_type || "invoice") === "proforma") { out[i.id] = Number(i.advance_received || 0); return; } // a proforma never absorbs order payments
         if (i.linked_order_id) {
           const share = Math.min(pool[i.linked_order_id] || 0, total);
           pool[i.linked_order_id] = (pool[i.linked_order_id] || 0) - share;
@@ -406,7 +407,7 @@ function InvoiceModal({ settings = {}, inv, invoices = [], orders, onClose, onSa
 
   // payments already counted against the order's other invoices are not counted again
   const otherInvoicesTotal = (orderId) =>
-    invoices.filter((x) => x.linked_order_id === orderId && x.id !== f.id).reduce((t, x) => t + (x.items?.length ? invoiceTotal(x) : Number(x.amount) || 0), 0);
+    invoices.filter((x) => x.linked_order_id === orderId && x.id !== f.id && (x.invoice_type || "invoice") !== "proforma").reduce((t, x) => t + (x.items?.length ? invoiceTotal(x) : Number(x.amount) || 0), 0);
 
   const togglePick = (id, on) => {
     const next = { ...pick, [id]: on };
@@ -709,8 +710,9 @@ function ByOrder({ orders, invoices, deliveries, amountOf, paidById, partOf, q, 
       const dispatched = dl.reduce((t, d) => t + Number(d.quantity || 0), 0);
       const unbilled = dl.filter((d) => !d.invoice_id);
       const unbilledQty = unbilled.reduce((t, d) => t + Number(d.quantity || 0), 0);
-      const total = inv.reduce((t, i) => t + amountOf(i), 0);
-      const paid = inv.reduce((t, i) => t + (paidById[i.id] || 0), 0);
+      const real = inv.filter((i) => (i.invoice_type || "invoice") !== "proforma"); // proforma invoices are not billed amounts
+      const total = real.reduce((t, i) => t + amountOf(i), 0);
+      const paid = real.reduce((t, i) => t + (paidById[i.id] || 0), 0);
       return { o, dl, inv, ordered, dispatched, unbilled, unbilledQty, total, paid };
     })
     .filter((r) => (r.dl.length || r.inv.length) && matchQ(q, r.o.order_number, r.o.customer_name, r.inv.map((i) => i.invoice_number)))

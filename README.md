@@ -1118,3 +1118,10 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 - Business overview: click **Expenses** or **Collections received** to see the detail: collections by customer and every payment (date, from whom, order, mode), expenses by category and every entry (item, vendor, notes).
 - New report **Expense Review** (admin / finance): pick a month; compares every category with last month and the 3-month average, flags overspending in red, explains what moved (items / vendors), and lists cost-cutting suggestions (rule-based, plus savings if the category returned to its average).
 - Cutting → "merge into one entry?" now has **Yes, merge** and **No, keep separate** (remembered; the entries stay as individual counts). Needs migration_81 (cutting_entries.keep_separate); until it runs, the choice is remembered on that device only.
+
+## v117 — Expense Review failed for 30-day months ("2026-11-31 out of range"); month end is now the real last day. No migration.
+
+## v118 — proforma invoices excluded everywhere (run supabase/migration_82.sql)
+- Invoices page: a proforma no longer absorbs the order's payments (so real invoices show the right paid/balance), and By-order billed/paid totals skip proformas; "other invoices" in the invoice form skips them too.
+- Customers: Invoiced / Balance exclude proformas.
+- Database: sales_order_tracking() (invoiced, before-GST, invoice state) and commission_order_value() ignore proformas, so a proforma can't inflate Sales Orders or commission.
