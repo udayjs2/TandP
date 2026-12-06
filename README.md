@@ -1129,3 +1129,8 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 ## v119 — Live Floor Monitor + KPI scorecard redesign (run supabase/migration_83.sql)
 - **Floor Display** is now the "Live Floor Monitor": a card per production line (a team under its team lead) with RUNNING/STOPPED, pcs/hr, target, % bar and the team's present operators; a Recent Events panel (output logs, QC decisions, dispatches, below-target alerts); and Today / Yesterday / MTD / QC pass-rate tiles. Header shows "x/y operators online". Best performer shows after 5 PM.
 - **Reports → KPI Dashboard** is now the Apparel Manufacturing KPI scorecard: Month and KPI Group (multi-select) filters, Total KPIs / MTD Target Meet / MTD Target Missed tiles, and the table (Actual vs Target MTD, PY MTD, CY vs PY, YTD). Targets are editable by admin / GM / PM (click a target; stored in kpi_targets). The previous charts moved to **KPI Analysis**.
+
+## v120 — KPI dashboard recoloured to the app navy blue (header, filter boxes, table header). No migration.
+
+## v121 — KPI dashboard graphs (no migration)
+- Below the existing table: target-achievement gauge, production efficiency line, defect-rate bars, on-time delivery and attendance donuts, production output bars, open overdue orders, revenue vs expenses bars, a KPI summary table with status dots, and a 6-month defect-rate trend line with the target line.
