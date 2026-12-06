@@ -13,6 +13,7 @@ import FabricYield from "./reports/FabricYield";
 import FinanceReport from "./reports/FinanceReport";
 import DeliveryReport from "./reports/DeliveryReport";
 import KpiDashboard from "./reports/KpiDashboard";
+import KpiScorecard from "./reports/KpiScorecard";
 import ProfitTrends from "./reports/ProfitTrends";
 import ProductionForecast from "./reports/ProductionForecast";
 import CustomerProfitability from "./reports/CustomerProfitability";
@@ -37,7 +38,8 @@ export default function Reports({ profile }) {
     { id: "finance", label: "Finance & Profitability", icon: Landmark, roles: ["admin", "finance"], render: () => <FinanceReport /> },
     { id: "delivery", label: "Delivery & Fulfilment", icon: Truck, roles: [...FULL, "gm", "pm", "tl"], render: () => <DeliveryReport /> },
     { id: "periods", label: "Quarterly, Half-yearly & Yearly", icon: CalendarRange, roles: ["admin", "finance"], render: () => <QuarterlyReport /> },
-    { id: "kpi", label: "KPI Dashboard", icon: Gauge, roles: [...FULL, "gm", "pm"], render: () => <KpiDashboard profile={profile} /> },
+    { id: "kpi", label: "KPI Dashboard", icon: Gauge, roles: [...FULL, "gm", "pm"], render: () => <KpiScorecard profile={profile} /> },
+    { id: "kpi-analysis", label: "KPI Analysis", icon: Gauge, roles: [...FULL, "gm", "pm"], render: () => <KpiDashboard profile={profile} /> },
     { id: "profit-trends", label: "Profit Trends", icon: TrendingUp, roles: ["admin", "finance"], render: () => <ProfitTrends /> },
     { id: "forecast", label: "Production Forecast", icon: Hourglass, roles: [...FULL, "gm", "pm", "tl"], render: () => <ProductionForecast /> },
     { id: "cust-profit", label: "Customer Profitability", icon: UserCheck, roles: ["admin", "finance"], render: () => <CustomerProfitability /> },

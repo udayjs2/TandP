@@ -1125,3 +1125,7 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 - Invoices page: a proforma no longer absorbs the order's payments (so real invoices show the right paid/balance), and By-order billed/paid totals skip proformas; "other invoices" in the invoice form skips them too.
 - Customers: Invoiced / Balance exclude proformas.
 - Database: sales_order_tracking() (invoiced, before-GST, invoice state) and commission_order_value() ignore proformas, so a proforma can't inflate Sales Orders or commission.
+
+## v119 — Live Floor Monitor + KPI scorecard redesign (run supabase/migration_83.sql)
+- **Floor Display** is now the "Live Floor Monitor": a card per production line (a team under its team lead) with RUNNING/STOPPED, pcs/hr, target, % bar and the team's present operators; a Recent Events panel (output logs, QC decisions, dispatches, below-target alerts); and Today / Yesterday / MTD / QC pass-rate tiles. Header shows "x/y operators online". Best performer shows after 5 PM.
+- **Reports → KPI Dashboard** is now the Apparel Manufacturing KPI scorecard: Month and KPI Group (multi-select) filters, Total KPIs / MTD Target Meet / MTD Target Missed tiles, and the table (Actual vs Target MTD, PY MTD, CY vs PY, YTD). Targets are editable by admin / GM / PM (click a target; stored in kpi_targets). The previous charts moved to **KPI Analysis**.
