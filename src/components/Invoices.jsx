@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import GstInput from "./GstInput";
 import { Plus, Pencil, Trash2, Check, X, Receipt } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
@@ -288,7 +289,7 @@ function BusinessSettingsModal({ settings, onClose, onSave }) {
           <input className={inputCls} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
         </Field>
         <Field label="GSTIN / Tax ID">
-          <input className={inputCls} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value })} />
+          <GstInput value={f.gstin || ""} onChange={(v) => setF((p) => ({ ...p, gstin: v }))} onFound={(r) => setF((p) => ({ ...p, business_name: p.business_name || r.trade_name || r.name || "", address: p.address || r.address || "" }))} />
         </Field>
 
         <div className="border-t border-stone-200 my-3 pt-3">
@@ -512,7 +513,7 @@ function InvoiceModal({ settings = {}, inv, invoices = [], orders, onClose, onSa
               <option value="inter">IGST (other state)</option>
             </select>
           </Field>
-          <Field label="Customer GSTIN"><input className={inputCls} maxLength={15} value={f.customer_gstin} onChange={(e) => setF({ ...f, customer_gstin: e.target.value })} /></Field>
+          <Field label="Customer GSTIN (optional)"><GstInput value={f.customer_gstin || ""} onChange={(v) => setF((p) => ({ ...p, customer_gstin: v }))} onFound={(r) => setF((p) => ({ ...p, customer_name: p.customer_name && p.customer_name.trim() ? p.customer_name : (r.trade_name || r.name || "") }))} /></Field>
         </div>
         {f.gst_type && (
           <p className="text-xs text-stone-500 -mt-2 mb-3">

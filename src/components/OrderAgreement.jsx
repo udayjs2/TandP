@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import GstInput from "./GstInput";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { X, FileText } from "lucide-react";
 import { supabase } from "../supabaseClient";
@@ -103,7 +104,7 @@ export function AgreementModal({ order, settings, onClose }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Supplier GSTIN">
-            <input className={inputCls} value={f.supplier_gstin} onChange={(e) => setF({ ...f, supplier_gstin: e.target.value })} />
+            <GstInput value={f.supplier_gstin || ""} onChange={(v) => setF((p) => ({ ...p, supplier_gstin: v }))} />
           </Field>
           <Field label="Supplier contact">
             <input className={inputCls} value={f.supplier_contact} onChange={(e) => setF({ ...f, supplier_contact: e.target.value })} />
@@ -123,7 +124,7 @@ export function AgreementModal({ order, settings, onClose }) {
               <input className={inputCls} value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} />
             </Field>
             <Field label="Customer GSTIN (optional)">
-              <input className={inputCls} value={f.customer_gstin} onChange={(e) => setF({ ...f, customer_gstin: e.target.value })} />
+              <GstInput value={f.customer_gstin || ""} onChange={(v) => setF((p) => ({ ...p, customer_gstin: v }))} />
             </Field>
           </div>
         </div>

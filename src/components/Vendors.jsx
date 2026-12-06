@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import GstInput from "./GstInput";
 import { Plus, Pencil, Trash2, Phone, Mail, MapPin, Search } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn } from "./ui";
@@ -135,7 +136,7 @@ function VendorModal({ vendor, onClose, onSave }) {
         </div>
         <Field label="Address"><textarea rows={2} className={inputCls} value={f.address} onChange={set("address")} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="GSTIN (optional)"><input className={inputCls} value={f.gstin} onChange={set("gstin")} /></Field>
+          <Field label="GSTIN (optional)"><GstInput value={f.gstin || ""} onChange={(v) => setF((p) => ({ ...p, gstin: v }))} onFound={(r) => setF((p) => ({ ...p, name: p.name && p.name.trim() ? p.name : (r.trade_name || r.name || ""), address: p.address || r.address || "" }))} /></Field>
           <Field label="Notes (optional)"><input className={inputCls} value={f.notes} onChange={set("notes")} placeholder="Credit days, what they supply…" /></Field>
         </div>
         <div className="flex justify-end gap-2 mt-4">

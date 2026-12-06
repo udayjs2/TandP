@@ -1100,3 +1100,15 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 ## v112 — fabric requirement showed 0 kg / "Available"
 - Letter sizes (S, M, L, XL, 3XL, Free) were not understood, so a T-shirt order planned in letter sizes needed 0 kg and showed "Available". Letter sizes now map to chest (tee) / waist (pant) inches; "Free" = M.
 - If sizes still can't be read, the line shows "Check sizes" (amber) instead of "Available". No migration.
+
+## v113 — GSTIN lookup
+- Typing a valid 15-character GSTIN (format + checksum verified in the app) fetches the registered name / address and fills the blank Name/Address fields: Customers, Vendors, Invoice customer, Business details. Order agreement shows the registered name under the box.
+- Needs a one-time setup: `supabase functions deploy gst-lookup` and `supabase secrets set GST_API_KEY=<Appyflow key_secret>` (appyflow.in GST verification API). Without it the app still validates the number and says the lookup isn't set up.
+
+## v114 — quotations from a lead; GST lookup switched off (run supabase/migration_80.sql)
+- Sales → Leads → open a lead → **New quotation**: items (qty, rate), optional GST (none / CGST+SGST / IGST with per-item rates), validity date, terms, optional customer GSTIN. "Save draft" or "Save & mark sent" (logs a Quotation activity, so the lead moves to "Quotation Sent" and its quoted value updates). Print / Edit from the lead's Quotations list. Numbers QT-0001….
+- "Convert to order" pre-fills the items and the order value (before GST) from the latest quotation.
+- GSTIN boxes: format + checksum validation only, always optional. The paid name lookup is OFF; to enable later: deploy the gst-lookup function, set GST_API_KEY, and add `VITE_GST_LOOKUP=true` in Vercel, then redeploy.
+
+## v115 — received materials on the dashboard
+- "Materials received at factory" (dashboard and the received popup) now shows only the last 3 days (today and the two days before); older receipts drop off automatically. The purchase records themselves are untouched. No migration.

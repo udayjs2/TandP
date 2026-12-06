@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import GstInput from "./GstInput";
 import { Plus, Pencil, Trash2, Phone, Mail, MapPin, Search, BellRing, Check, Clock, Users, FileText, Landmark } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn } from "./ui";
@@ -308,7 +309,7 @@ function CustomerModal({ customer, onClose, onSave }) {
     <Modal title={customer.id ? "Edit customer" : customer.name ? "Customer details" : "Add customer"} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); if (!f.name.trim()) return; onSave({ ...f, name: f.name.trim(), gstin: f.gstin ? f.gstin.toUpperCase().trim() : null }); }}>
         <Field label="Customer / school name"><input required className={inputCls} value={f.name} onChange={set("name")} /></Field>
-        <Field label="GSTIN"><input className={inputCls} placeholder="e.g. 37ABCDE1234F1Z5" maxLength={15} value={f.gstin} onChange={set("gstin")} /></Field>
+        <Field label="GSTIN (optional)"><GstInput value={f.gstin} onChange={(v) => setF((p) => ({ ...p, gstin: v }))} onFound={(r) => setF((p) => ({ ...p, name: p.name.trim() ? p.name : (r.trade_name || r.name || ""), address: p.address || r.address || "" }))} /></Field>
         {gstBad && <p className="text-xs text-amber-700 -mt-2 mb-2">This doesn't look like a valid 15-character GSTIN — you can still save it.</p>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Contact person"><input className={inputCls} value={f.contact_person} onChange={set("contact_person")} /></Field>

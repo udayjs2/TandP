@@ -6,6 +6,7 @@ import {
   fmtMoney, todayStr, LEAD_TYPES, LEAD_STATUSES, LEAD_STATUS_COLORS, LEAD_SOURCES, ACTIVITY_KINDS, LEAD_NEXT_STAGE,
 } from "../lib/helpers";
 import { SendAgreementModal } from "./Orders";
+import { QuotationModal, PrintQuotation, quoteTotal } from "./Quotations";
 import { isSalesPerson } from "../lib/orgRoles";
 
 const KIND_ICONS = { Visit: Footprints, Call: PhoneCall, WhatsApp: MessageSquare, Email: Mail, Meeting: Users, Quotation: FileText, Note: StickyNote };
@@ -313,15 +314,23 @@ function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged })
   const [converting, setConverting] = useState(false);
   const [lostOpen, setLostOpen] = useState(false);
   const [agreementFor, setAgreementFor] = useState(null);
+  const [quotes, setQuotes] = useState([]);
+  const [quoteEdit, setQuoteEdit] = useState(null); // {} = new, row = edit
+  const [quotePrint, setQuotePrint] = useState(null);
+  const [bizSettings, setBizSettings] = useState({});
 
   const load = async () => {
     if (!lead) return;
-    const [{ data: acts }, { data: os }, { data: linked }] = await Promise.all([
+    const [{ data: acts }, { data: os }, { data: linked }, { data: qs }, { data: biz }] = await Promise.all([
       supabase.from("lead_activities").select("*").eq("lead_id", lead.id).order("activity_date", { ascending: false }).order("created_at", { ascending: false }),
       supabase.from("order_sales").select("order_id, order_value").eq("lead_id", lead.id),
       supabase.from("orders").select("*").eq("lead_id", lead.id),
+      supabase.from("lead_quotations").select("*").eq("lead_id", lead.id).order("created_at", { ascending: false }),
+      supabase.from("settings").select("*").eq("id", 1).maybeSingle(),
     ]);
     setActivities(acts || []);
+    setQuotes(qs || []);
+    setBizSettings(biz || {});
     // orders created from this lead (waiting for / past the customer's agreement) plus orders linked the older way
     const val = Object.fromEntries((os || []).map((o) => [o.order_id, o.order_value]));
     const extraIds = (os || []).map((o) => o.order_id).filter((id) => !(linked || []).some((o) => o.id === id));
@@ -380,6 +389,7 @@ function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged })
           </Btn>
         )}
         {["New", "Contacted"].includes(lead.status) && <span className="text-xs text-stone-400 self-center">Convert is available once the lead is Interested.</span>}
+        {!["Lost", "Order Created"].includes(lead.status) && <Btn variant="ghost" onClick={() => setQuoteEdit({})}><FileText size={14} /> New quotation</Btn>}
         <Btn variant="ghost" onClick={() => setAdding(true)}><Plus size={14} /> Log visit / follow-up</Btn>
         {!["Won", "Lost", "Order Created"].includes(lead.status) && (
           <select className={inputCls + " w-auto"} value={lead.status} onChange={(e) => setStatus(e.target.value)}>
@@ -414,6 +424,24 @@ function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged })
         </div>
       )}
 
+      {quotes.length > 0 && (
+        <div className="mb-4" data-testid="lead-quotes">
+          <div className="text-xs font-semibold uppercase text-stone-500 mb-1.5">Quotations ({quotes.length})</div>
+          <div className="space-y-1">
+            {quotes.map((q) => (
+              <div key={q.id} className="flex justify-between items-center gap-2 text-sm border border-stone-200 rounded-lg px-3 py-1.5 flex-wrap">
+                <span className="font-medium">{q.quote_number} <span className="text-xs text-stone-400 font-normal">{q.quote_date} · {q.status}{q.valid_until ? ` · valid till ${q.valid_until}` : ""}</span></span>
+                <span className="flex items-center gap-3">
+                  <span className="font-mono">{fmtMoney(quoteTotal(q))}</span>
+                  <button onClick={() => setQuotePrint(q)} className="text-xs text-indigo-700 hover:underline">Print</button>
+                  <button onClick={() => setQuoteEdit(q)} className="text-xs text-indigo-700 hover:underline">Edit</button>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="text-xs font-semibold uppercase text-stone-500 mb-1.5">Visits &amp; follow-ups</div>
       <div className="space-y-2">
         {activities.map((a) => {
@@ -442,8 +470,10 @@ function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged })
       </div>
 
       {agreementFor && <SendAgreementModal order={orders.find((x) => x.id === agreementFor.id) || agreementFor} onClose={() => setAgreementFor(null)} onChanged={refresh} />}
+      {quoteEdit && <QuotationModal lead={lead} quote={quoteEdit.id ? quoteEdit : null} profile={profile} onClose={() => setQuoteEdit(null)} onSaved={(q) => { refresh(); setQuotePrint(q); }} />}
+      {quotePrint && <PrintQuotation quote={quotePrint} settings={bizSettings} onClose={() => setQuotePrint(null)} />}
       {adding && <ActivityModal lead={lead} profile={profile} onClose={() => setAdding(false)} onSaved={refresh} />}
-      {converting && <ConvertModal lead={lead} onClose={() => setConverting(false)} onDone={() => { setConverting(false); refresh(); }} />}
+      {converting && <ConvertModal lead={lead} quote={quotes[0]} onClose={() => setConverting(false)} onDone={() => { setConverting(false); refresh(); }} />}
     </Modal>
   );
 }
@@ -521,9 +551,10 @@ function ActivityModal({ lead, profile, onClose, onSaved }) {
 }
 
 // Lead -> customer + sales order, linked back to the lead and its salesperson.
-function ConvertModal({ lead, onClose, onDone }) {
-  const [items, setItems] = useState([{ description: "", quantity: "" }]);
-  const [value, setValue] = useState(lead.quotation_value || lead.estimated_value || "");
+function ConvertModal({ lead, quote, onClose, onDone }) {
+  // the latest quotation pre-fills the items and the value
+  const [items, setItems] = useState(quote?.items?.length ? quote.items.map((i) => ({ description: i.description, quantity: i.quantity })) : [{ description: "", quantity: "" }]);
+  const [value, setValue] = useState(quote ? quote.items.reduce((t, i) => t + (Number(i.quantity) || 0) * (Number(i.price) || 0), 0) || "" : lead.quotation_value || lead.estimated_value || "");
   const [due, setDue] = useState("");
   const [orderNo, setOrderNo] = useState("");
   useEffect(() => { supabase.rpc("next_order_number").then(({ data }) => data && setOrderNo(data)); }, []);

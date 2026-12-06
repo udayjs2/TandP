@@ -16,7 +16,7 @@ export default function ReceivedMaterials({ profile }) {
   const allowed = ["admin", "gm", "pm"].includes(profile?.role);
 
   const load = async () => {
-    const since = addDays(todayStr(), -7);
+    const since = addDays(todayStr(), -2);
     const [{ data }, { data: ords }] = await Promise.all([
       supabase.from("purchase_requests").select("*").not("received_at", "is", null).gte("received_at", since).order("received_at", { ascending: false }),
       supabase.from("orders").select("id, order_number, customer_name"),
@@ -41,7 +41,7 @@ export default function ReceivedMaterials({ profile }) {
   return (
     <Card className="p-4" data-received-materials>
       <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-        <h3 className="font-semibold text-sm flex items-center gap-2"><PackageCheck size={16} className="text-emerald-700" /> Materials received at factory <span className="text-xs font-normal text-stone-400">· last 7 days</span></h3>
+        <h3 className="font-semibold text-sm flex items-center gap-2"><PackageCheck size={16} className="text-emerald-700" /> Materials received at factory <span className="text-xs font-normal text-stone-400">· last 3 days</span></h3>
         {rows.length > 0 && <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-800">{rows.length} received</span>}
       </div>
       {fresh && (
@@ -51,7 +51,7 @@ export default function ReceivedMaterials({ profile }) {
         </div>
       )}
       {rows.length === 0 ? (
-        <p className="text-sm text-stone-400">Nothing received this week. Received purchase requests show here for 7 days.</p>
+        <p className="text-sm text-stone-400">Nothing received in the last 3 days. Received items show here for 3 days.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[720px]">
@@ -98,7 +98,7 @@ export function ReceivedPopup({ profile, onView }) {
   const seen = () => { try { return JSON.parse(localStorage.getItem(storeKey) || "[]"); } catch { return []; } };
 
   const load = async () => {
-    const since = addDays(todayStr(), -7);
+    const since = addDays(todayStr(), -2);
     const { data } = await supabase.from("purchase_requests").select("*").not("received_at", "is", null).gte("received_at", since).order("received_at", { ascending: false });
     const done = new Set(seen());
     setList((data || []).filter((r) => !done.has(r.id)));
