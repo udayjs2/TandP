@@ -1,4 +1,4 @@
-import { LayoutDashboard, Users2, Factory, ClipboardCheck, Users, Boxes, Landmark, Truck, CalendarRange, Activity, Gauge, TrendingUp, Hourglass, UserCheck, Scale, Presentation } from "lucide-react";
+import { LayoutDashboard, Users2, Factory, ClipboardCheck, Users, Boxes, Landmark, Truck, CalendarRange, Activity, Gauge, TrendingUp, Hourglass, UserCheck, Scale, Presentation, Wallet } from "lucide-react";
 import ModuleShell from "./ModuleShell";
 import Insights from "./Insights";
 import QuarterlyReport from "./QuarterlyReport";
@@ -19,12 +19,14 @@ import CustomerProfitability from "./reports/CustomerProfitability";
 import CostVariance from "./reports/CostVariance";
 import DeliveryPerformance from "./reports/DeliveryPerformance";
 import ManagementPresentation from "./reports/ManagementPresentation";
+import ExpenseReview from "./reports/ExpenseReview";
 
 export default function Reports({ profile }) {
   const role = profile?.role;
   const FULL = ["admin", "hr"];
   const defs = [
     { id: "overview", label: "Business Overview", icon: LayoutDashboard, roles: ["admin", "finance"], render: () => <BusinessOverview /> },
+    { id: "expense-review", label: "Expense Review", icon: Wallet, roles: ["admin", "finance"], render: () => <ExpenseReview /> },
     { id: "sales", label: "Sales & CRM", icon: Users2, roles: ["admin", "gm", "pm", "sales", "sales_manager"], render: () => <SalesReport /> },
     { id: "production", label: "Production", icon: Factory, roles: [...FULL, "gm", "pm", "tl"], render: () => <ProductionReport /> },
     { id: "quality", label: "Quality", icon: ClipboardCheck, roles: [...FULL, "gm", "pm", "tl", "quality_manager"], render: () => <QualityReport profile={profile} /> },

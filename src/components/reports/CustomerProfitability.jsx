@@ -8,7 +8,7 @@ export default function CustomerProfitability() {
   const state = useData(async () => {
     const [orders, invoices, payments] = await Promise.all([
       fetchAll(() => supabase.from("orders").select("id, order_number, customer_name").order("id")),
-      fetchAll(() => supabase.from("invoices").select("linked_order_id, customer_name, amount, issue_date").order("id")),
+      fetchAll(() => supabase.from("invoices").select("linked_order_id, customer_name, amount, issue_date").neq("invoice_type", "proforma").order("id")),
       fetchAll(() => supabase.from("order_payments").select("order_id, amount").order("id")),
     ]);
     const invIn = invoices.filter((i) => i.issue_date && i.issue_date >= range.from && i.issue_date <= range.to && i.linked_order_id);

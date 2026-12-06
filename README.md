@@ -1112,3 +1112,9 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 
 ## v115 — received materials on the dashboard
 - "Materials received at factory" (dashboard and the received popup) now shows only the last 3 days (today and the two days before); older receipts drop off automatically. The purchase records themselves are untouched. No migration.
+
+## v116 — report fixes, expense review, cutting merge choice (run supabase/migration_81.sql)
+- Reports & analytics (Business overview, Finance, Profit trends, Customer profitability, Cost variance, Quarterly, Management presentation): proforma invoices are no longer counted in invoiced totals / receivables.
+- Business overview: click **Expenses** or **Collections received** to see the detail: collections by customer and every payment (date, from whom, order, mode), expenses by category and every entry (item, vendor, notes).
+- New report **Expense Review** (admin / finance): pick a month; compares every category with last month and the 3-month average, flags overspending in red, explains what moved (items / vendors), and lists cost-cutting suggestions (rule-based, plus savings if the category returned to its average).
+- Cutting → "merge into one entry?" now has **Yes, merge** and **No, keep separate** (remembered; the entries stay as individual counts). Needs migration_81 (cutting_entries.keep_separate); until it runs, the choice is remembered on that device only.

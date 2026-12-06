@@ -8,7 +8,7 @@ export function Card({ children, className = "", ...rest }) {
   );
 }
 
-export function StatCard({ label, value, sub, tone = "slate", icon: Icon }) {
+export function StatCard({ label, value, sub, tone = "slate", icon: Icon, onClick, active }) {
   const tones = {
     slate: "text-stone-900",
     good: "text-emerald-700",
@@ -16,13 +16,14 @@ export function StatCard({ label, value, sub, tone = "slate", icon: Icon }) {
     bad: "text-rose-700",
   };
   return (
-    <Card className="p-4 flex flex-col gap-1">
+    <Card className={`p-4 flex flex-col gap-1 ${onClick ? `cursor-pointer hover:bg-stone-50 ${active ? "ring-2 ring-indigo-600" : ""}` : ""}`} {...(onClick ? { onClick, role: "button", tabIndex: 0, "data-clickable": "1", onKeyDown: (e) => e.key === "Enter" && onClick() } : {})}>
       <div className="flex items-center justify-between text-stone-500">
         <span className="text-xs font-medium uppercase tracking-wide">{label}</span>
         {Icon && <Icon size={16} strokeWidth={1.75} />}
       </div>
       <div className={`text-2xl font-semibold font-mono ${tones[tone]}`}>{value}</div>
       {sub && <div className="text-xs text-stone-500">{sub}</div>}
+      {onClick && <div className="text-[10px] text-indigo-700">Click for details</div>}
     </Card>
   );
 }

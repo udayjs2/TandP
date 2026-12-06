@@ -8,7 +8,7 @@ export default function CostVariance() {
   const state = useData(async () => {
     const [orders, invoices, fin] = await Promise.all([
       fetchAll(() => supabase.from("orders").select("id, order_number, customer_name, status").order("id")),
-      fetchAll(() => supabase.from("invoices").select("linked_order_id, issue_date").order("id")),
+      fetchAll(() => supabase.from("invoices").select("linked_order_id, issue_date").neq("invoice_type", "proforma").order("id")),
       safeAll(() => supabase.from("order_finance").select("*").order("order_id")),
     ]);
     // orders with a cost sheet and either invoiced or finished in the period

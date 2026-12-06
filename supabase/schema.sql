@@ -7369,3 +7369,5 @@ create policy lead_quotations_select on lead_quotations for select
 create policy lead_quotations_write on lead_quotations for all
   using (exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())))
   with check (exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())));
+-- migration_81.sql — v116: "No, keep separate" on the cutting merge prompt, and the monthly expense review. Run after migration_80.sql. Safe to run twice.
+alter table cutting_entries add column if not exists keep_separate boolean not null default false;

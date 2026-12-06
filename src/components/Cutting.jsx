@@ -139,6 +139,14 @@ export default function Cutting({ profile }) {
     load();
   };
 
+  // "No": these entries are different cuts, keep them as individual counts (remembered in the database, and on this device as a fallback)
+  const keepSeparate = async (list) => {
+    try { const k = JSON.parse(localStorage.getItem("cutKeepSeparate") || "[]"); localStorage.setItem("cutKeepSeparate", JSON.stringify([...new Set([...k, ...list.map((e) => e.id)])])); } catch { /* ignore */ }
+    const { error } = await supabase.from("cutting_entries").update({ keep_separate: true }).in("id", list.map((e) => e.id));
+    if (error && !/keep_separate/.test(error.message)) alert(`Couldn't save:\n${error.message}`);
+    load();
+  };
+
   const approve = async (entry) => {
     const { error } = await supabase
       .from("cutting_entries")
@@ -176,7 +184,8 @@ export default function Cutting({ profile }) {
   const dupGroups = (() => {
     if (!canMerge || (view !== "pending" && view !== "approved")) return [];
     const g = {};
-    shownEntries.forEach((e) => { const k = [e.order_id, e.item_description, e.cut_date, e.status].join("|"); (g[k] = g[k] || []).push(e); });
+    let kept = []; try { kept = JSON.parse(localStorage.getItem("cutKeepSeparate") || "[]"); } catch { /* ignore */ }
+    shownEntries.filter((e) => !e.keep_separate && !kept.includes(e.id)).forEach((e) => { const k = [e.order_id, e.item_description, e.cut_date, e.status].join("|"); (g[k] = g[k] || []).push(e); });
     return Object.values(g).filter((l) => l.length > 1);
   })();
   const EMPTY = { pending: "Nothing waiting for review.", approved: "No approved cutting entries yet.", rejected: "No rejected cutting entries." };
@@ -234,8 +243,10 @@ export default function Cutting({ profile }) {
 
       {dupGroups.map((list) => (
         <div key={list[0].id} className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-merge-banner>
-          <span><b>{list.length} entries</b> for {orderLabel(list[0].order_id)} · {list[0].item_description} · {list[0].cut_date}. If this is one cut made from different fabrics, merge them so the pieces are counted once.</span>
-          <Btn variant="ghost" onClick={() => mergeGroup(list)}>Merge into one entry</Btn>
+          <span><b>{list.length} entries</b> for {orderLabel(list[0].order_id)} · {list[0].item_description} · {list[0].cut_date}. If this is one cut made from different fabrics, merge them so the pieces are counted once; if they are different cuts, choose No and each stays as its own count.</span>
+          <span className="flex gap-2 items-center"><span className="text-stone-500">Merge into one entry?</span>
+            <Btn variant="ghost" onClick={() => mergeGroup(list)}>Yes, merge</Btn>
+            <Btn variant="ghost" onClick={() => keepSeparate(list)} data-testid="keep-separate">No, keep separate</Btn></span>
         </div>
       ))}
       <div className="grid gap-3">

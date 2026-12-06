@@ -35,7 +35,7 @@ export default function ReportView({ title, subtitle, filename, controls, kpis =
       {subtitle && <p className="text-xs text-stone-500">{subtitle}</p>}
       {kpis.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {kpis.map((k) => <StatCard key={k.label} label={k.label} value={k.value} sub={k.sub} tone={k.tone} icon={k.icon} />)}
+          {kpis.map((k) => <StatCard key={k.label} label={k.label} value={k.value} sub={k.sub} tone={k.tone} icon={k.icon} onClick={k.onClick} active={k.active} />)}
         </div>
       )}
       {bullets.length > 0 && (
@@ -58,7 +58,7 @@ export default function ReportView({ title, subtitle, filename, controls, kpis =
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {t.rows.map((r, ri) => (
-                  <tr key={ri} className="hover:bg-stone-50">
+                  <tr key={ri} className={t.rowClass ? t.rowClass(r) || "hover:bg-stone-50" : "hover:bg-stone-50"}>
                     {r.map((v, ci) => (
                       <td key={ci} className={`px-3 py-2 ${t.columns[ci].type && t.columns[ci].type !== "text" ? "text-right font-mono" : ""}`}>{fmtCell(t.columns[ci].type, v)}</td>
                     ))}

@@ -29,7 +29,7 @@ export default function QuarterlyReport({ initialMode = "quarter" }) {
     setData(null);
     try {
       const [invoices, expenditures, orders, finance, labor, employees] = await Promise.all([
-        fetchAll(() => supabase.from("invoices").select("id, linked_order_id, amount, issue_date").gte("issue_date", prevRange.from).lte("issue_date", range.to).order("id")),
+        fetchAll(() => supabase.from("invoices").select("id, linked_order_id, amount, issue_date").neq("invoice_type", "proforma").gte("issue_date", prevRange.from).lte("issue_date", range.to).order("id")),
         fetchAll(() => supabase.from("expenditures").select("id, category, amount, expense_date, linked_order_id, payroll_id").gte("expense_date", prevRange.from).lte("expense_date", range.to).order("id")),
         fetchAll(() => supabase.from("orders").select("id, order_number, customer_name").order("id")),
         fetchAll(() => supabase.from("order_finance").select("*").order("order_id")),
@@ -37,7 +37,7 @@ export default function QuarterlyReport({ initialMode = "quarter" }) {
         fetchAll(() => supabase.from("employees").select("id, base_salary").order("id")),
       ]);
       // every invoice of an order (not only the ones in this quarter) so order-level revenue is complete
-      const orderInvoices = await fetchAll(() => supabase.from("invoices").select("linked_order_id, amount, issue_date").not("linked_order_id", "is", null).order("id"));
+      const orderInvoices = await fetchAll(() => supabase.from("invoices").select("linked_order_id, amount, issue_date").neq("invoice_type", "proforma").not("linked_order_id", "is", null).order("id"));
       const rawMaterial = await fetchAll(() => supabase.from("expenditures").select("linked_order_id, amount").not("linked_order_id", "is", null).eq("category", "Raw Material").order("id"));
       setData({ invoices, expenditures, orders, finance, labor, employees, orderInvoices, rawMaterial });
       setError("");

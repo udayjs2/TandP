@@ -7,7 +7,7 @@ export default function FinanceReport() {
   const { range, controls } = useRange("this_quarter");
   const state = useData(async () => {
     const [invoices, payments, expenditures, investments, loans, loanPays, orders] = await Promise.all([
-      fetchAll(() => supabase.from("invoices").select("id, linked_order_id, customer_name, amount, issue_date").order("id")),
+      fetchAll(() => supabase.from("invoices").select("id, linked_order_id, customer_name, amount, issue_date").neq("invoice_type", "proforma").order("id")),
       fetchAll(() => supabase.from("order_payments").select("id, order_id, amount, payment_date").order("id")),
       fetchAll(() => supabase.from("expenditures").select("id, category, amount, expense_date").order("id")),
       safeAll(() => supabase.from("investments").select("amount, invested_date").order("invested_date")),

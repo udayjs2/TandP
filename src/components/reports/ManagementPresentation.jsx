@@ -14,10 +14,10 @@ export default function ManagementPresentation({ profile }) {
   const state = useData(async () => {
     const [orders, invoices, expenditures, payments, allInvoices, allPayments, progress, deliveries, cuts, checks, leads] = await Promise.all([
       fetchAll(() => supabase.from("orders").select("id, order_number, customer_name, status, due_date, items").order("id")),
-      safeAll(() => supabase.from("invoices").select("amount, issue_date").gte("issue_date", range.from).lte("issue_date", range.to).order("id")),
+      safeAll(() => supabase.from("invoices").select("amount, issue_date").neq("invoice_type", "proforma").gte("issue_date", range.from).lte("issue_date", range.to).order("id")),
       safeAll(() => supabase.from("expenditures").select("amount, category, expense_date").gte("expense_date", range.from).lte("expense_date", range.to).order("id")),
       safeAll(() => supabase.from("order_payments").select("amount, payment_date").gte("payment_date", range.from).lte("payment_date", range.to).order("id")),
-      safeAll(() => supabase.from("invoices").select("amount").order("id")),
+      safeAll(() => supabase.from("invoices").select("amount").neq("invoice_type", "proforma").order("id")),
       safeAll(() => supabase.from("order_payments").select("amount").order("id")),
       fetchAll(() => supabase.from("order_progress").select("quantity, date").gte("date", range.from).lte("date", range.to).order("id")),
       fetchAll(() => supabase.from("order_deliveries").select("order_id, date, quantity").order("date")),

@@ -13,7 +13,7 @@ export default function ProfitTrends() {
   const { range, controls } = useRange("last_12m");
   const state = useData(async () => {
     const [invoices, expenditures] = await Promise.all([
-      fetchAll(() => supabase.from("invoices").select("amount, issue_date").gte("issue_date", range.from).lte("issue_date", range.to).order("id")),
+      fetchAll(() => supabase.from("invoices").select("amount, issue_date").neq("invoice_type", "proforma").gte("issue_date", range.from).lte("issue_date", range.to).order("id")),
       fetchAll(() => supabase.from("expenditures").select("amount, expense_date").gte("expense_date", range.from).lte("expense_date", range.to).order("id")),
     ]);
     return { invoices, expenditures };
