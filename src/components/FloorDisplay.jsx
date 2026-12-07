@@ -14,12 +14,13 @@ const addDays = (d, n) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.get
 
 const hourShort = (k) => k.split("-")[0].replace(/^0/, "");
 // Cutting / Ironing / Packaging / Printing / Kaja & Button card
-function TeamCard({ title, sub, members, running, big, unit, extra, hourly, onAssign, emptyText = "No one marked present", testid, i }) {
+function TeamCard({ title, sub, lead, members, running, big, unit, extra, hourly, onAssign, emptyText = "No one marked present", testid, i }) {
   const max = hourly ? Math.max(1, ...hourly.map((x) => x.v)) : 1;
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 text-center" data-testid={testid}>
       <div className="text-lg font-bold text-[#14204a]">{title}</div>
       <div className="text-xs font-semibold text-slate-500 -mt-0.5">{sub}</div>
+      {lead && <div className="text-sm font-bold text-green-600" data-testid="lead-name">{lead}</div>}
       <div className="mt-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold text-white ${running ? "bg-green-600" : "bg-red-600"}`}><span className="w-1.5 h-1.5 rounded-full bg-white" />{running ? "RUNNING" : "STOPPED"}</span></div>
       <div className="mt-3 text-4xl font-extrabold text-[#14204a]">{big}<span className="text-sm font-normal text-slate-500"> {unit}</span></div>
       {extra && <div className="text-xs text-slate-500 mt-1">{extra}</div>}
@@ -36,7 +37,7 @@ function TeamCard({ title, sub, members, running, big, unit, extra, hourly, onAs
       )}
       <ul className="mt-3 space-y-1.5 text-left">
         {members.slice(0, 8).map((m, k) => (
-          <li key={m.id} className="flex items-center gap-2 text-xs text-slate-700">
+          <li key={m.id} className={`flex items-center gap-2 text-xs ${m.away ? "text-slate-400" : "text-slate-700"}`} title={m.away ? "Not marked present today" : undefined}>
             <span className="w-6 h-6 rounded-full text-white text-[9px] font-bold flex items-center justify-center shrink-0" style={{ background: COLORS[(i + k) % COLORS.length] }}>{initials(m.name)}</span>
             <span className="truncate">{m.name.split(" ")[0]}</span>
           </li>
@@ -119,7 +120,7 @@ export default function FloorDisplay({ onBack, profile }) {
     ].sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 8);
     lineList.forEach((l, i) => { if (l.target > 0 && l.pieces > 0 && l.perHr < l.target * 0.8 && h >= SHIFT_START + 2) events.unshift({ at: new Date().toISOString(), tone: "a", text: `L${i + 1} (${l.lead}) below target` }); });
     const isPresent = (e) => present.has(e.id);
-    const peopleOf = (pred) => employees.filter((e) => pred(e) && isPresent(e)).map((e) => ({ id: e.id, name: e.name }));
+    const peopleOf = (pred) => employees.filter(pred).map((e) => ({ id: e.id, name: e.name, away: !isPresent(e) })).sort((a, b) => Number(a.away) - Number(b.away) || a.name.localeCompare(b.name)); // everyone on the team; those not marked present are dimmed
     const stageRows = stg.data || [];
     const stageCard = (stage, members) => {
       const rows = stageRows.filter((r) => r.stage === stage);
@@ -130,8 +131,8 @@ export default function FloorDisplay({ onBack, profile }) {
     };
     const crewFor = (stage) => (crewRows.data || []).filter((r) => r.stage === stage).map((r) => byId[r.employee_id]).filter(Boolean).map((e) => ({ id: e.id, name: e.name }));
     const stages = [
-      stageCard("Ironing", peopleOf((e) => e.role === "Ironing" || (e.department === "Ironing & Packing" && e.role !== "Packaging" && !NON_LINE_ROLES.includes(e.role)))),
-      stageCard("Packaging", peopleOf((e) => e.role === "Packaging")),
+      stageCard("Ironing", peopleOf((e) => /iron/i.test(e.role || "") || (e.department === "Ironing & Packing" && !/pack/i.test(e.role || "") && !NON_LINE_ROLES.filter((r) => r !== "Ironing").includes(e.role)))),
+      stageCard("Packaging", peopleOf((e) => /pack/i.test(e.role || ""))),
       stageCard("Printing", crewFor("Printing")),
       stageCard("Kaja & Button", crewFor("Kaja & Button")),
     ];
@@ -143,7 +144,7 @@ export default function FloorDisplay({ onBack, profile }) {
     });
     const cutTotal = Object.values(cutBy).reduce((a, v) => a + v, 0);
     const cutLast = (cut.data || []).filter((c) => c.status !== "Rejected").map((c) => c.created_at).filter(Boolean).sort().pop();
-    const cutting = { members: peopleOf((e) => e.role === "Cutting Master" || e.role === "Cutter"), total: cutTotal, running: !!cutLast && Date.now() - new Date(cutLast).getTime() < 2 * 3600 * 1000 };
+    const cutting = { members: peopleOf((e) => e.role === "Cutting Master" || e.role === "Cutter"), lead: (employees.find((e) => e.role === "Cutting Master") || {}).name, total: cutTotal, running: !!cutLast && Date.now() - new Date(cutLast).getTime() < 2 * 3600 * 1000 };
     setBusinessName(settings.data?.business_name || "T&P Textiles");
     setD({ lines: lineList, online: present.size, total: employees.length, today: sumQ((p) => p.date === today), yesterday: sumQ((p) => p.date === yday), mtd: sumQ(() => true), qc, events: events.slice(0, 8), cutting, stages, top: top.data || [] });
   };
@@ -190,10 +191,10 @@ export default function FloorDisplay({ onBack, profile }) {
               return (
                 <div key={l.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 text-center" data-line>
                   <div className="text-lg font-bold text-[#14204a]">L{i + 1}</div>
-                  <div className="text-xs font-semibold text-slate-500 -mt-0.5 truncate">{l.lead}</div>
+                  <div className="text-sm font-bold text-green-600 -mt-0.5 truncate" data-testid="lead-name">{l.lead}</div>
                   <div className="mt-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold text-white ${l.running ? "bg-green-600" : "bg-red-600"}`}><span className="w-1.5 h-1.5 rounded-full bg-white" />{l.running ? "RUNNING" : "STOPPED"}</span></div>
                   <div className="mt-3 text-4xl font-extrabold text-[#14204a]">{num(l.running || l.pieces ? l.perHr : 0)}<span className="text-sm font-normal text-slate-500"> pcs/hr</span></div>
-                  <div className="text-xs text-slate-500 mt-1">Target: {l.target > 0 ? num(l.target) : "—"} · Today: {num(l.pieces)}{l.shared ? " (shared)" : ""}</div>
+                  <div className={`text-xs font-bold mt-1 ${l.target > 0 ? (l.perHr >= l.target ? "text-green-600" : "text-red-600") : "text-slate-500"}`} data-testid="target-line" data-met={l.target > 0 ? String(l.perHr >= l.target) : "na"}>Target: {l.target > 0 ? num(l.target) : "—"} · Today: {num(l.pieces)}{l.shared ? " (shared)" : ""}</div>
                   <div className="relative h-4 rounded-full bg-slate-200 mt-2 overflow-hidden"><div className="h-full rounded-full" style={{ width: `${pct ?? 0}%`, background: bar }} /><span className="absolute inset-0 text-[10px] font-semibold flex items-center justify-end pr-2 text-white mix-blend-normal" style={{ color: (pct ?? 0) > 60 ? "#fff" : "#475569" }}>{pct === null ? "—" : `${pct}%`}</span></div>
                   <ul className="mt-3 space-y-1.5 text-left">
                     {l.members.slice(0, 8).map((m, k) => (
@@ -207,12 +208,12 @@ export default function FloorDisplay({ onBack, profile }) {
                 </div>
               );
             })}
-            <TeamCard title="Cutting team" sub="Cutting Master + Cutters" members={d.cutting.members} running={d.cutting.running} big={num(d.cutting.total)} unit="pcs cut today" testid="card-cutting" i={d.lines.length} />
+            <TeamCard title="Cutting team" sub="Cutting Master + Cutters" lead={d.cutting.lead} members={d.cutting.members} running={d.cutting.running} big={num(d.cutting.total)} unit="pcs cut today" testid="card-cutting" i={d.lines.length} />
             {d.stages.map((st, k) => (
               <TeamCard key={st.stage} title={st.stage} sub={st.stage === "Printing" || st.stage === "Kaja & Button" ? "Allocated for today" : st.stage === "Ironing" ? "Ironing team" : "Packaging team"}
                 members={st.members} running={st.running} big={num(st.total)} unit="pcs today" extra={`${num(st.perHr)} pcs/hr`} hourly={st.stage === "Printing" || st.stage === "Kaja & Button" ? null : st.hourly}
                 onAssign={(st.stage === "Printing" || st.stage === "Kaja & Button") && STAGE_ALLOCATORS.includes(profile?.role) ? () => setCrewStage(st.stage) : null}
-                emptyText={st.stage === "Printing" || st.stage === "Kaja & Button" ? "No one allocated today" : "No one marked present"} testid={`card-${st.stage.toLowerCase().replace(/[^a-z]+/g, "-")}`} i={d.lines.length + 1 + k} />
+                emptyText={st.stage === "Printing" || st.stage === "Kaja & Button" ? "No one allocated today" : "No employee with this role yet"} testid={`card-${st.stage.toLowerCase().replace(/[^a-z]+/g, "-")}`} i={d.lines.length + 1 + k} />
             ))}
             {d.lines.length === 0 && <div className="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">No Team Lead lines yet. Add employees with the role Team Lead and set their team members’ Reports to.</div>}
           </div>

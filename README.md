@@ -1146,3 +1146,7 @@ Also in v122: Floor monitor "Cutting team · today" panel — total pieces cut t
 - Live Floor Monitor: lines are **L1, L2 … one per Team Lead**, with the lead's name under the label. One **Cutting team** card (Cutting Master + Cutters) with the total from the Cutting module (rejected entries excluded) — the separate cutting row is gone. **Ironing** and **Packaging** cards show the team, today's count, pcs/hr and an hourly bar chart. **Printing** and **Kaja & Button** cards show the person allocated for today and the count.
 - Order → Progress now has tabs: Stitching | Ironing | Packaging | Printing | Kaja & Button, same hourly grid. The new stages are stored in `stage_output`, so stitching totals are not changed.
 - HR / Admin / GM / PM allocate the person for Printing and Kaja & Button for a day (any role) from the Progress tab or the "Allocate person" button on the Floor Monitor card (`stage_crew`).
+
+## v124 — Floor monitor fixes (no migration)
+- Ironing / Packaging / Cutting cards list everyone on the team (role contains Iron / Pack, or department Ironing & Packing), not only those marked present today; people not marked present are dimmed.
+- Team Lead names (and the Cutting Master) are bold green. The "Target · Today" line is bold: green when the line's pcs/hr meets the target, red when it does not.
