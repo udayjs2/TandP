@@ -6,7 +6,8 @@ import { todayStr, HOUR_SLOTS, orderItemsRequired, ORDER_STATUSES, ORDER_STATUS_
 import { AgreementModal } from "./OrderAgreement";
 import OrderSpecModal from "./OrderSpec";
 import ActualCostModal from "./ActualCost";
-import { isSalesStaff } from "../lib/orgRoles";
+import { isSalesStaff, STAGES, STAGE_CREW_STAGES, STAGE_ALLOCATORS, NON_STITCHING_ROLES } from "../lib/orgRoles";
+import StageCrewModal from "./StageCrew";
 import { LotCard, RequestLotModal, lotRemaining } from "./DispatchLots";
 import { loadGarmentNames, SIZE_MODES, LETTER_ORDER, itemSizes, itemSizeText } from "../lib/garments";
 
@@ -671,6 +672,10 @@ function ProgressModal({ order, onClose, profile }) {
   const [allProgress, setAllProgress] = useState([]);
   const [crew, setCrew] = useState(null); // people allocated to this order on the chosen date (null = loading)
   const [allocOpen, setAllocOpen] = useState(false);
+  const [stage, setStage] = useState("Stitching"); // Stitching = order_progress; the others are stage_output
+  const [stageProgress, setStageProgress] = useState([]);
+  const [stageCrew, setStageCrew] = useState([]);
+  const [crewOpen, setCrewOpen] = useState(false);
   const items = order.items || [];
   const required = orderItemsRequired(items);
 
@@ -685,12 +690,23 @@ function ProgressModal({ order, onClose, profile }) {
     loadCrew().then((d) => { if (d.length === 0) setAllocOpen(true); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id, date]);
-  const blocked = crew !== null && crew.length === 0;
+  const blocked = stage === "Stitching" && crew !== null && crew.length === 0;
 
   const load = async () => {
-    const { data } = await supabase.from("order_progress").select("*").eq("order_id", order.id);
+    const [{ data }, { data: so }] = await Promise.all([
+      supabase.from("order_progress").select("*").eq("order_id", order.id),
+      supabase.from("stage_output").select("*").eq("order_id", order.id),
+    ]);
     setAllProgress(data || []);
+    setStageProgress(so || []);
   };
+  const loadStageCrew = async () => {
+    if (!STAGE_CREW_STAGES.includes(stage)) return setStageCrew([]);
+    const { data } = await supabase.from("stage_crew").select("employee_id, employees(name)").eq("work_date", date).eq("stage", stage);
+    setStageCrew((data || []).map((r) => r.employees?.name).filter(Boolean));
+  };
+  useEffect(() => { loadStageCrew(); /* eslint-disable-next-line */ }, [stage, date]);
+  const progressRows = stage === "Stitching" ? allProgress : stageProgress.filter((p) => p.stage === stage);
 
   useEffect(() => {
     load();
@@ -699,22 +715,27 @@ function ProgressModal({ order, onClose, profile }) {
 
   useEffect(() => {
     const r = {};
-    allProgress.filter((p) => p.date === date).forEach((p) => (r[`${p.hour_slot}|${p.item_description}`] = p.quantity));
+    progressRows.filter((p) => p.date === date).forEach((p) => (r[`${p.hour_slot}|${p.item_description}`] = p.quantity));
     setRows(r);
-  }, [allProgress, date]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allProgress, stageProgress, stage, date]);
 
   const saveCell = async (hourKey, itemDesc, value) => {
     if (blocked) { setAllocOpen(true); return; }
     const quantity = Number(value) || 0;
-    await supabase.from("order_progress").upsert(
-      { order_id: order.id, date, hour_slot: hourKey, item_description: itemDesc, quantity, updated_by: profile?.name || null },
-      { onConflict: "order_id,date,hour_slot,item_description" }
-    );
+    const { error } = stage === "Stitching"
+      ? await supabase.from("order_progress").upsert(
+        { order_id: order.id, date, hour_slot: hourKey, item_description: itemDesc, quantity, updated_by: profile?.name || null },
+        { onConflict: "order_id,date,hour_slot,item_description" })
+      : await supabase.from("stage_output").upsert(
+        { order_id: order.id, date, hour_slot: hourKey, item_description: itemDesc, stage, quantity, updated_by: profile?.name || null },
+        { onConflict: "order_id,date,hour_slot,item_description,stage" });
+    if (error) alert(`Could not save ${stage} count: ${error.message}${stage !== "Stitching" ? " (run migration_84.sql)" : ""}`);
     load();
   };
 
   const cumulativeByItem = {};
-  allProgress.forEach((p) => (cumulativeByItem[p.item_description] = (cumulativeByItem[p.item_description] || 0) + Number(p.quantity || 0)));
+  progressRows.forEach((p) => (cumulativeByItem[p.item_description] = (cumulativeByItem[p.item_description] || 0) + Number(p.quantity || 0)));
   const cumulativeTotal = Object.values(cumulativeByItem).reduce((s, v) => s + v, 0);
   const todayTotal = Object.entries(rows).reduce((s, [, v]) => s + (Number(v) || 0), 0);
 
@@ -724,17 +745,28 @@ function ProgressModal({ order, onClose, profile }) {
         <p className="text-sm text-stone-500">This order has no items yet. Edit the order to add items first.</p>
       ) : (
         <>
+          <div className="flex gap-1.5 flex-wrap mb-3" data-testid="stage-tabs">
+            {STAGES.map((st) => (
+              <button key={st} onClick={() => setStage(st)} className={`px-3 py-1 rounded-full text-xs font-medium border ${stage === st ? "bg-indigo-700 text-white border-indigo-700" : "bg-white text-stone-600 border-stone-300 hover:bg-stone-50"}`}>{st}</button>
+            ))}
+          </div>
           <div className="flex items-center justify-between mb-3">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls + " w-auto"} />
             {order.daily_target > 0 && <span className="text-xs text-stone-500 font-mono">{todayTotal} / {order.daily_target} today</span>}
           </div>
 
-          {blocked ? (
+          {STAGE_CREW_STAGES.includes(stage) && (
+            <div className="flex items-center justify-between gap-2 flex-wrap bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 mb-3 text-sm" data-testid="stage-crew">
+              <span>{stageCrew.length ? <>On {stage} on {date}: <b>{stageCrew.join(", ")}</b></> : <span className="text-stone-500">No one is allocated to {stage} on {date} yet.</span>}</span>
+              {STAGE_ALLOCATORS.includes(profile?.role) && <button onClick={() => setCrewOpen(true)} className="text-indigo-700 hover:underline text-xs">{stageCrew.length ? "Change" : "Allocate person"}</button>}
+            </div>
+          )}
+          {stage === "Stitching" && blocked ? (
             <div className="flex items-center justify-between gap-2 flex-wrap bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3 text-sm text-amber-900">
               <span>No people are allocated to {order.order_number} on {date}, so progress can't be updated yet.</span>
               <Btn onClick={() => setAllocOpen(true)}>Allocate resources</Btn>
             </div>
-          ) : crew !== null ? (
+          ) : stage === "Stitching" && crew !== null ? (
             <div className="flex items-center justify-between text-xs text-stone-500 mb-3">
               <span>{crew.length} {crew.length === 1 ? "person" : "people"} allocated on {date}</span>
               <button onClick={() => setAllocOpen(true)} className="text-indigo-700 hover:underline">Change</button>
@@ -799,6 +831,7 @@ function ProgressModal({ order, onClose, profile }) {
         <Btn variant="ghost" onClick={onClose}>Close</Btn>
       </div>
       {allocOpen && <AllocateResourcesModal order={order} date={date} onClose={() => setAllocOpen(false)} onSaved={() => { setAllocOpen(false); loadCrew(); }} />}
+      {crewOpen && <StageCrewModal stage={stage} date={date} profile={profile} onClose={() => setCrewOpen(false)} onSaved={loadStageCrew} />}
     </Modal>
   );
 }
@@ -1376,11 +1409,11 @@ function AllocateResourcesModal({ order, date, onClose, onSaved }) {
   useEffect(() => {
     (async () => {
       const [{ data: emp }, { data: att }, { data: cur }] = await Promise.all([
-        supabase.from("employees").select("id, name, department, status").neq("status", "Inactive").order("name"),
+        supabase.from("employees").select("id, name, role, department, status").neq("status", "Inactive").order("name"),
         supabase.from("attendance").select("employee_id, status").eq("date", date),
         supabase.from("order_labor").select("id, employee_id").eq("order_id", order.id).eq("work_date", date),
       ]);
-      setEmployees(emp || []);
+      setEmployees((emp || []).filter((e) => !NON_STITCHING_ROLES.includes(e.role))); // General Manager / Production Manager do not stitch
       setAttendance(Object.fromEntries((att || []).map((a) => [a.employee_id, a.status])));
       setExisting(cur || []);
       setSelected((cur || []).map((c) => c.employee_id));

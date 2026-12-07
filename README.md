@@ -1139,3 +1139,10 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 The "Today" total comes from hourly order production, which has no operator, while the line cards only counted Production → Output rows (per operator). Pieces not attributed to an operator are now shared across the lines by head-count (marked "shared"), and each line shows its Today pieces. Log in Production → Output for exact per-line numbers.
 Also in v122: Floor monitor "Cutting team · today" panel — total pieces cut today (Submitted + Approved entries) with a breakdown by the person who submitted each cutting entry.
 Also in v122: Floor monitor "Cutting team · today" panel — total pieces cut today (Submitted + Approved entries) with a breakdown by who submitted each cutting entry.
+
+## v123 — Floor monitor teams, new roles, Ironing / Packaging / Printing / Kaja & Button (run migration_84.sql)
+- New employee roles: **Mechanic**, **Purchase Manager**, **Packaging** (HR → Employees → Role).
+- General Manager and Production Manager are not allocated to stitching (order resource allocation, Production → Output) and never form a line.
+- Live Floor Monitor: lines are **L1, L2 … one per Team Lead**, with the lead's name under the label. One **Cutting team** card (Cutting Master + Cutters) with the total from the Cutting module (rejected entries excluded) — the separate cutting row is gone. **Ironing** and **Packaging** cards show the team, today's count, pcs/hr and an hourly bar chart. **Printing** and **Kaja & Button** cards show the person allocated for today and the count.
+- Order → Progress now has tabs: Stitching | Ironing | Packaging | Printing | Kaja & Button, same hourly grid. The new stages are stored in `stage_output`, so stitching totals are not changed.
+- HR / Admin / GM / PM allocate the person for Printing and Kaja & Button for a day (any role) from the Progress tab or the "Allocate person" button on the Floor Monitor card (`stage_crew`).

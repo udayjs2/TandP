@@ -178,7 +178,7 @@ export default function App() {
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : visibleTabs[0]?.id;
 
   if (activeTab === "floor-display") {
-    return <FloorDisplay onBack={() => setTab("dashboard")} />;
+    return <FloorDisplay onBack={() => setTab("dashboard")} profile={profile} />;
   }
 
   return (

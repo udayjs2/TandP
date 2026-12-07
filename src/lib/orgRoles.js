@@ -3,7 +3,7 @@ export const EMP_DEPARTMENTS = ["Production", "Ironing & Packing", "Cutting", "S
 export const EMP_ROLES = [
   "General Manager", "Production Manager", "Team Lead", "Operator", "Cutting Master", "Cutter", "Sales Manager", "Sales Executive",
   "HR Manager", "HR Executive", "Accountant", "Digital Marketing Manager", "Digital Marketing Executive",
-  "Quality Manager", "Quality Executive", "Ironing",
+  "Quality Manager", "Quality Executive", "Ironing", "Packaging", "Mechanic", "Purchase Manager",
 ];
 // department suggested when a role is chosen
 export const DEFAULT_DEPT = {
@@ -11,6 +11,7 @@ export const DEFAULT_DEPT = {
   "Cutting Master": "Cutting", Cutter: "Cutting", "Sales Manager": "Sales", "Sales Executive": "Sales",
   "HR Manager": "HR", "HR Executive": "HR", Accountant: "Finance",
   "Quality Manager": "Production", "Quality Executive": "Production", Ironing: "Ironing & Packing",
+  Packaging: "Ironing & Packing", Mechanic: "Staff", "Purchase Manager": "Management",
 };
 // older employee records used Production / Sales / Ironing / Manager / Admin
 export const SALES_PERSON_ROLES = ["Sales Executive", "Sales"];
@@ -33,3 +34,13 @@ export function peopleOf({ employees = [], profiles = [] }, empRoles, loginRoles
   });
   return out;
 }
+
+// Floor Monitor / progress: who is on which team
+export const STAGES = ["Stitching", "Ironing", "Packaging", "Printing", "Kaja & Button"];
+export const STAGE_CREW_STAGES = ["Printing", "Kaja & Button"]; // a named person is allocated for the day
+// the General Manager and Production Manager do not stitch
+export const NON_STITCHING_ROLES = ["General Manager", "Production Manager"];
+// roles that never lead a stitching line
+export const NON_LINE_ROLES = ["General Manager", "Production Manager", "Cutting Master", "Cutter", "Ironing", "Packaging", "Mechanic", "Purchase Manager",
+  "Sales Manager", "Sales Executive", "Sales", "HR Manager", "HR Executive", "Accountant", "Digital Marketing Manager", "Digital Marketing Executive", "Quality Manager", "Quality Executive"];
+export const STAGE_ALLOCATORS = ["admin", "hr", "gm", "pm"]; // login roles that may allocate Printing / Kaja & Button people
