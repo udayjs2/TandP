@@ -1134,3 +1134,8 @@ No migration needed. Sizes that the spec shows as a starting spread of the order
 
 ## v121 — KPI dashboard graphs (no migration)
 - Below the existing table: target-achievement gauge, production efficiency line, defect-rate bars, on-time delivery and attendance donuts, production output bars, open overdue orders, revenue vs expenses bars, a KPI summary table with status dots, and a 6-month defect-rate trend line with the target line.
+
+## v122 — Floor monitor: today's pieces now show on the lines (no migration)
+The "Today" total comes from hourly order production, which has no operator, while the line cards only counted Production → Output rows (per operator). Pieces not attributed to an operator are now shared across the lines by head-count (marked "shared"), and each line shows its Today pieces. Log in Production → Output for exact per-line numbers.
+Also in v122: Floor monitor "Cutting team · today" panel — total pieces cut today (Submitted + Approved entries) with a breakdown by the person who submitted each cutting entry.
+Also in v122: Floor monitor "Cutting team · today" panel — total pieces cut today (Submitted + Approved entries) with a breakdown by who submitted each cutting entry.

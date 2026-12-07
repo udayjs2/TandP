@@ -19,16 +19,17 @@ export default function FloorDisplay({ onBack }) {
 
   const load = async () => {
     const today = todayStr(), yday = addDays(today, -1), mk = monthKey();
-    const [emps, att, ops, orders, prog, insp, dels, settings, top] = await Promise.all([
+    const [emps, att, ops, orders, prog, insp, dels, settings, top, cut] = await Promise.all([
       supabase.from("employees").select("id, name, role, status, reporting_manager_id"),
       supabase.from("attendance").select("employee_id, status").eq("date", today),
       supabase.from("operation_output").select("employee_id, quantity, operation, order_id, created_at").eq("work_date", today).order("created_at", { ascending: false }),
       supabase.from("orders").select("id, status, daily_target, order_number"),
-      supabase.from("order_progress").select("quantity, date").gte("date", `${mk}-01`).lte("date", today),
+      supabase.from("order_progress").select("quantity, date, created_at").gte("date", `${mk}-01`).lte("date", today),
       supabase.from("quality_inspections").select("decision, order_id, created_at, inspected_by_name").gte("created_at", `${mk}-01`),
       supabase.from("order_deliveries").select("order_id, quantity, created_at").eq("date", today),
       supabase.from("settings").select("business_name").eq("id", 1).maybeSingle(),
       supabase.rpc("best_performer_today"),
+      supabase.from("cutting_entries").select("sizes, status, submitted_by, order_id, created_at").eq("cut_date", today),
     ]);
     const employees = (emps.data || []).filter((e) => (e.status || "Active") === "Active");
     const byId = Object.fromEntries(employees.map((e) => [e.id, e]));
@@ -50,6 +51,17 @@ export default function FloorDisplay({ onBack }) {
       const running = !!last && Date.now() - new Date(last).getTime() < 2 * 3600 * 1000;
       return { id: mid, lead: byId[mid].name, members, pieces, perHr: pieces / hours, running, last };
     }).sort((a, b) => b.members.length - a.members.length || a.lead.localeCompare(b.lead)).slice(0, 10);
+    // Pieces entered per order/hour (Orders → hourly production) are not tied to an operator. Whatever isn't attributed
+    // to a person via Production → Output is shared across the running lines by head-count, and marked "shared".
+    const prodRows = prog.data || [];
+    const todayRows = prodRows.filter((p) => p.date === today);
+    const todayTotal = todayRows.reduce((s, p) => s + Number(p.quantity || 0), 0);
+    const attributed = lineList.reduce((s, l) => s + l.pieces, 0);
+    const spare = Math.max(0, todayTotal - attributed);
+    const heads = lineList.reduce((s, l) => s + l.members.length, 0);
+    const lastOrderLog = todayRows.map((p) => p.created_at).filter(Boolean).sort().pop();
+    const orderRunning = !!lastOrderLog && Date.now() - new Date(lastOrderLog).getTime() < 2 * 3600 * 1000;
+    if (spare > 0 && heads > 0) lineList.forEach((l) => { l.shared = Math.round(spare * l.members.length / heads); l.pieces += l.shared; l.perHr = l.pieces / hours; l.running = l.running || orderRunning; });
     lineList.forEach((l) => { l.target = dailyTarget > 0 && lineList.length ? dailyTarget / lineList.length / SHIFT_HOURS : 0; });
     const prod = prog.data || [];
     const sumQ = (f) => prod.filter(f).reduce((s, p) => s + Number(p.quantity || 0), 0);
@@ -62,8 +74,15 @@ export default function FloorDisplay({ onBack }) {
       ...(dels.data || []).map((x) => ({ at: x.created_at, tone: "g", text: `Dispatched ${Number(x.quantity)} pcs · ${ordNo[x.order_id] || "order"}` })),
     ].sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 8);
     lineList.forEach((l, i) => { if (l.target > 0 && l.pieces > 0 && l.perHr < l.target * 0.8 && h >= SHIFT_START + 2) events.unshift({ at: new Date().toISOString(), tone: "a", text: `Line ${i + 1} (${l.lead}) below target` }); });
+    const cutBy = {};
+    (cut.data || []).filter((c) => c.status !== "Rejected").forEach((c) => {
+      const pcs = Object.values(c.sizes || {}).reduce((a, v) => a + Number(v || 0), 0);
+      const k = (c.submitted_by || "Cutting team").trim() || "Cutting team";
+      cutBy[k] = (cutBy[k] || 0) + pcs;
+    });
+    const cutting = Object.entries(cutBy).map(([name, pcs]) => ({ name, pcs })).sort((a, b) => b.pcs - a.pcs);
     setBusinessName(settings.data?.business_name || "T&P Textiles");
-    setD({ lines: lineList, online: present.size, total: employees.length, today: sumQ((p) => p.date === today), yesterday: sumQ((p) => p.date === yday), mtd: sumQ(() => true), qc, events: events.slice(0, 8), top: top.data || [] });
+    setD({ lines: lineList, online: present.size, total: employees.length, today: sumQ((p) => p.date === today), yesterday: sumQ((p) => p.date === yday), mtd: sumQ(() => true), qc, events: events.slice(0, 8), cutting, top: top.data || [] });
   };
 
   useEffect(() => {
@@ -111,7 +130,7 @@ export default function FloorDisplay({ onBack }) {
                   <div className="text-[11px] text-slate-400 -mt-0.5">{l.lead}</div>
                   <div className="mt-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold text-white ${l.running ? "bg-green-600" : "bg-red-600"}`}><span className="w-1.5 h-1.5 rounded-full bg-white" />{l.running ? "RUNNING" : "STOPPED"}</span></div>
                   <div className="mt-3 text-4xl font-extrabold text-[#14204a]">{num(l.running || l.pieces ? l.perHr : 0)}<span className="text-sm font-normal text-slate-500"> pcs/hr</span></div>
-                  <div className="text-xs text-slate-500 mt-1">Target: {l.target > 0 ? num(l.target) : "—"}</div>
+                  <div className="text-xs text-slate-500 mt-1">Target: {l.target > 0 ? num(l.target) : "—"} · Today: {num(l.pieces)}{l.shared ? " (shared)" : ""}</div>
                   <div className="relative h-4 rounded-full bg-slate-200 mt-2 overflow-hidden"><div className="h-full rounded-full" style={{ width: `${pct ?? 0}%`, background: bar }} /><span className="absolute inset-0 text-[10px] font-semibold flex items-center justify-end pr-2 text-white mix-blend-normal" style={{ color: (pct ?? 0) > 60 ? "#fff" : "#475569" }}>{pct === null ? "—" : `${pct}%`}</span></div>
                   <ul className="mt-3 space-y-1.5 text-left">
                     {l.members.slice(0, 8).map((m, k) => (
@@ -139,6 +158,23 @@ export default function FloorDisplay({ onBack }) {
           </div>
         </div>
 
+        <div className="mt-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-4" data-testid="cutting-team">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div className="font-bold text-[#14204a]">Cutting team · today</div>
+            <div className="text-sm text-slate-500">Total cut <b className="text-2xl font-extrabold text-green-600 ml-1">{num(d.cutting.reduce((a, c) => a + c.pcs, 0))}</b> pcs</div>
+          </div>
+          {d.cutting.length === 0 ? <div className="text-xs text-slate-400">No cutting entered today.</div> : (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {d.cutting.map((c) => (
+                <div key={c.name} className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-full bg-[#2e3f8a] text-white text-[10px] font-bold flex items-center justify-center shrink-0">{initials(c.name)}</span>
+                  <div className="min-w-0"><div className="text-xs text-slate-600 truncate">{c.name}</div><div className="text-lg font-extrabold text-[#14204a] leading-tight">{num(c.pcs)}<span className="text-[10px] font-normal text-slate-500"> pcs</span></div></div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {h >= 17 && winners.length > 0 && (
           <div className="mt-4 bg-white rounded-2xl border border-amber-200 p-4 text-center">
             <div className="text-xs font-bold text-amber-600 tracking-wide">★ BEST PERFORMER OF THE DAY</div>
@@ -155,7 +191,7 @@ export default function FloorDisplay({ onBack }) {
             </div>
           ))}
         </div>
-        <p className="text-[11px] text-slate-400 mt-3">Each line is a team under its team lead. Line output is the pieces logged in Production → Output today by that team (pcs/hr = pieces ÷ hours since 9 AM); target = today's order targets shared across the lines. A line shows STOPPED when nothing has been logged for 2 hours. Updates live.</p>
+        <p className="text-[11px] text-slate-400 mt-3">Each line is a team under its team lead. Line output is the pieces logged in Production → Output today by that team (pcs/hr = pieces ÷ hours since 9 AM); target = today's order targets shared across the lines. Pieces entered against an order without an operator name are shared across the lines by head-count and marked "shared"; log them in Production → Output for exact per-line numbers. Cutting shows today's cutting entries (not rejected) by the person who submitted them. A line shows STOPPED when nothing has been logged for 2 hours. Updates live.</p>
       </div>
     </div>
   );
