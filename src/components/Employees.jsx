@@ -56,10 +56,12 @@ export default function Employees() {
 
   const save = async (emp) => {
     if (emp.id) {
-      await supabase.from("employees").update(emp).eq("id", emp.id);
+      const { error } = await supabase.from("employees").update(emp).eq("id", emp.id);
+      if (error) return alert(error.message + (/employment_type/.test(error.message) ? " (run migration_88.sql)" : ""));
     } else {
       const { id, ...rest } = emp;
-      await supabase.from("employees").insert(rest);
+      const { error } = await supabase.from("employees").insert(rest);
+      if (error) return alert(error.message + (/employment_type/.test(error.message) ? " (run migration_88.sql)" : ""));
     }
     setModal(null);
     load();
@@ -108,6 +110,7 @@ export default function Employees() {
               <th className="text-left px-4 py-2.5">Emp #</th>
               <th className="text-left px-4 py-2.5">Name</th>
               <th className="text-left px-4 py-2.5">Role</th>
+              <th className="text-left px-4 py-2.5">Type</th>
               <th className="text-left px-4 py-2.5">Department</th>
               <th className="text-left px-4 py-2.5">Phone</th>
               <th className="text-left px-4 py-2.5">Joined</th>
@@ -122,6 +125,7 @@ export default function Employees() {
                 <td className="px-4 py-2.5 text-stone-500 font-mono">{e.employee_number || "—"}</td>
                 <td className="px-4 py-2.5 font-medium">{e.name}</td>
                 <td className="px-4 py-2.5">{e.role}</td>
+                <td className="px-4 py-2.5 text-xs"><span className={`px-2 py-0.5 rounded-full font-medium ${e.employment_type === "Contractor" ? "bg-amber-100 text-amber-800" : e.employment_type === "Part time" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800"}`}>{e.employment_type || "Full time"}</span></td>
                 <td className="px-4 py-2.5 text-stone-500">{e.department || "—"}</td>
                 <td className="px-4 py-2.5 text-stone-500">{e.phone || "—"}</td>
                 <td className="px-4 py-2.5 text-stone-500">{e.join_date || "—"}</td>
@@ -171,6 +175,7 @@ function EmployeeModal({ emp, onClose, onSave, count, allEmployees }) {
     employee_number: emp.employee_number || nextEmployeeNumber(allEmployees),
     name: emp.name || "",
     role: emp.role || "Operator",
+    employment_type: emp.employment_type || "Full time",
     department: emp.department || (emp.id ? "" : DEFAULT_DEPT.Operator),
     phone: emp.phone || "",
     join_date: emp.join_date || todayStr(),
@@ -204,6 +209,11 @@ function EmployeeModal({ emp, onClose, onSave, count, allEmployees }) {
             {[...(EMP_ROLES.includes(f.role) ? [] : [f.role]), ...EMP_ROLES].map((r) => (
               <option key={r}>{r}</option>
             ))}
+          </select>
+        </Field>
+        <Field label="Employment type">
+          <select className={inputCls} value={f.employment_type} onChange={(e) => setF({ ...f, employment_type: e.target.value })} data-testid="emp-type">
+            {["Full time", "Part time", "Contractor"].map((t) => <option key={t}>{t}</option>)}
           </select>
         </Field>
         <Field label="Department">

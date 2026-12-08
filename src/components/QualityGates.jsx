@@ -185,6 +185,7 @@ export function GateList({ gate, profile }) {
               </div>
               <div className="flex gap-2 flex-wrap">
                 {canInspect && stat(o) === "Pending" && <Btn onClick={() => setForm(o)}><ClipboardCheck size={13} /> {gate === "G1" ? "Inspect first piece" : "Start Gate 2 checklist"}</Btn>}
+                <span data-testid={`print-blank-${o.id}`}><Btn variant="ghost" onClick={() => setReport({ order: o, history: blankSheets(o, gate, plans.filter((p) => p.order_id === o.id), flowOf(flows, o.id)) })}><Printer size={13} /> {gate === "G1" ? "Print first-piece sheet" : "Print checklist sheet"}</Btn></span>
                 {last && <Btn variant="ghost" onClick={() => setReport({ order: o, check: last })}><Printer size={13} /> Print last check</Btn>}
                 {mine(o).length > 1 && <Btn variant="ghost" onClick={() => setReport({ order: o, history: mine(o) })}><History size={13} /> History ({mine(o).length})</Btn>}
               </div>
@@ -257,6 +258,29 @@ const measureSummary = (rows) => {
   return measured.every((r) => (r.actual || []).filter((x) => x !== "").every((x) => Math.abs(Number(x) - Number(r.chart)) <= Number(r.tol) + 1e-9)) ? "Pass" : "Fail";
 };
 const packMeasure = (item, size, rows) => rows.filter((r) => (r.actual || []).some((x) => x !== "")).map((r) => ({ item, size, point: r.point, chart: Number(r.chart), tol: Number(r.tol), actual: (r.actual || []).filter((x) => x !== "").map(Number), ok: (r.actual || []).filter((x) => x !== "").every((x) => Math.abs(Number(x) - Number(r.chart)) <= Number(r.tol) + 1e-9) }));
+// A BLANK inspection sheet for the paper trail: the team prints it (English / Telugu), the inspector fills and signs it by hand,
+// and the result is then entered / approved in the system.
+const blankSheets = (order, gate, plans, flow) => {
+  const base = { id: `blank-${gate}`, blank: true, gate, decision: "", comments: "" };
+  if (gate === "G1") {
+    const items = (order.items || []).filter((i) => kindOf(i.description) !== "other");
+    return (items.length ? items : (order.items || []).slice(0, 1)).map((it, n) => {
+      const kind = kindOf(it.description);
+      const plan = plans.find((p) => p.item_description === it.description);
+      const sizes = sortSizes(Object.keys(toPlain(plan?.sizes)));
+      const sz = sizes[Math.floor(sizes.length / 2)] || "";
+      return { ...base, id: `blank-G1-${n}`, item_description: it.description, size: sz,
+        checks: g1Checks(kind).map((c) => ({ key: c.key, label: c.label, result: "" })),
+        measurements: chartRows(kind, sz).map((r) => ({ point: r.point, chart: r.chart, tol: r.tol, actual: [] })) };
+    });
+  }
+  const lot = totalOf(flow?.tl_completed) || (order.items || []).reduce((t, i) => t + (Number(i.quantity) || 0), 0);
+  const plan = aqlPlan(lot);
+  const kinds = [...new Set((order.items || []).map((i) => kindOf(i.description)).filter((k) => k !== "other"))];
+  return [{ ...base, aql: { ...plan, lot }, checks: G2_CHECKS.map((c) => ({ key: c.key, section: c.section, label: c.label, result: "" })),
+    measurements: kinds.flatMap((k) => { const plan0 = plans.find((p) => kindOf(p.item_description) === k); const sizes = sortSizes(Object.keys(toPlain(plan0?.sizes))); const sz = sizes[Math.floor(sizes.length / 2)] || "";
+      return chartRows(k, sz).map((r) => ({ item: KIND_LABEL[k], size: sz, point: r.point, chart: r.chart, tol: r.tol, actual: [] })); }) }];
+};
 
 // ---------------------------------------------------------------------------------------------------- Gate 1
 function Gate1Modal({ order, spec, plans, onClose, onSaved }) {
@@ -436,7 +460,7 @@ function GateReport({ order, check, history, spec, photos, onClose, lang: lang0 
   return (
     <PrintSheet>
       <div className="no-print sticky top-0 flex justify-between items-center gap-2 bg-stone-100 border-b border-stone-200 p-2">
-        <span className="text-sm text-stone-600 px-2">Quality check report — {order.order_number}</span>
+        <span className="text-sm text-stone-600 px-2">{list[0]?.blank ? "Blank inspection sheet" : "Quality check report"} — {order.order_number}</span>
         <div className="flex gap-2 items-center">
           <div className="inline-flex rounded-lg border border-stone-300 overflow-hidden text-xs" data-testid="gate-lang">
             {[["en", "English"], ["te", "తెలుగు"]].map(([k, l]) => <button key={k} onClick={() => pickLang(k)} className={`px-3 py-1.5 ${lang === k ? "bg-indigo-900 text-white" : "bg-white text-stone-700"}`}>{l}</button>)}
@@ -451,8 +475,8 @@ function GateReport({ order, check, history, spec, photos, onClose, lang: lang0 
               <div key={c.id} className={idx > 0 ? "mt-6 pt-4 border-t-2 border-stone-300 avoid-break" : ""} data-gate-report>
                 <h2 className="text-center text-base font-bold tracking-wide mb-2">{t(c.gate === "G1" ? "QUALITY GATE 1 — FIRST PIECE INSPECTION" : "QUALITY GATE 2 — FINAL CHECKLIST")}</h2>
                 <table className="w-full text-xs border-collapse mb-2"><tbody>
-                  <tr><td className="border border-stone-400 px-2 py-1 bg-stone-50 w-24">{t("Order")}</td><td className="border border-stone-400 px-2 py-1 font-semibold">{order.order_number} — {order.customer_name}</td><td className="border border-stone-400 px-2 py-1 bg-stone-50 w-24">{t("Decision")}</td><td className={`border border-stone-400 px-2 py-1 font-bold ${c.decision === "Approved" ? "text-emerald-700" : "text-rose-700"}`}>{t(c.decision.toUpperCase())}</td></tr>
-                  <tr><td className="border border-stone-400 px-2 py-1 bg-stone-50">{t(c.gate === "G1" ? "Garment / size" : "Lot")}</td><td className="border border-stone-400 px-2 py-1">{c.gate === "G1" ? `${c.item_description || "—"} · ${t("size")} ${c.size || "—"}` : `${c.aql?.lot || "—"} ${t("pcs")} · ${t("sample")} ${c.aql?.sample || "—"} (${t("AQL code")} ${c.aql?.code || "—"})`}</td><td className="border border-stone-400 px-2 py-1 bg-stone-50">{t("Inspected by")}</td><td className="border border-stone-400 px-2 py-1">{c.inspected_by_name || "—"} · {fmtT(c.created_at)}</td></tr>
+                  <tr><td className="border border-stone-400 px-2 py-1 bg-stone-50 w-24">{t("Order")}</td><td className="border border-stone-400 px-2 py-1 font-semibold">{order.order_number} — {order.customer_name}</td><td className="border border-stone-400 px-2 py-1 bg-stone-50 w-24">{t("Decision")}</td><td className={`border border-stone-400 px-2 py-1 font-bold ${c.decision === "Approved" ? "text-emerald-700" : "text-rose-700"}`}>{c.blank ? "☐ " + t("APPROVED") + "   ☐ " + t("REJECTED") : t(c.decision.toUpperCase())}</td></tr>
+                  <tr><td className="border border-stone-400 px-2 py-1 bg-stone-50">{t(c.gate === "G1" ? "Garment / size" : "Lot")}</td><td className="border border-stone-400 px-2 py-1">{c.gate === "G1" ? `${c.item_description || "—"} · ${t("size")} ${c.size || "—"}` : `${c.aql?.lot || "—"} ${t("pcs")} · ${t("sample")} ${c.aql?.sample || "—"} (${t("AQL code")} ${c.aql?.code || "—"})`}</td><td className="border border-stone-400 px-2 py-1 bg-stone-50">{t("Inspected by")}</td><td className="border border-stone-400 px-2 py-1">{c.blank ? "" : <>{c.inspected_by_name || "—"} · {fmtT(c.created_at)}</>}</td></tr>
                 </tbody></table>
                 {c.gate === "G1" && spec[kind] && spec[kind].enabled !== false && kind !== "other" && (
                   <div className="avoid-break border border-stone-400 rounded p-2 flex gap-3 items-center mb-2"><GarmentArt kind={kind} spec={spec[kind]} width={kind === "tshirt" ? 110 : 80} />
@@ -461,19 +485,24 @@ function GateReport({ order, check, history, spec, photos, onClose, lang: lang0 
                 )}
                 {(c.measurements || []).length > 0 && (
                   <table className="w-full text-xs border-collapse mb-2 avoid-break"><thead><tr className="bg-stone-100"><th className="border border-stone-400 px-1.5 py-1 text-left">{t("Measurement (cm)")}</th><th className="border border-stone-400 px-1.5">{t("Size chart")}</th><th className="border border-stone-400 px-1.5">{t("± Tol")}</th><th className="border border-stone-400 px-1.5">{t("Actual")}</th><th className="border border-stone-400 px-1.5">{t("Result")}</th></tr></thead>
-                    <tbody>{c.measurements.map((r, i) => <tr key={i}><td className="border border-stone-400 px-1.5 py-0.5">{r.item && c.gate === "G2" ? `${r.item} ${r.size ? `(${r.size}) ` : ""}` : ""}{r.point}</td><td className="border border-stone-400 text-center font-mono">{r.chart}</td><td className="border border-stone-400 text-center font-mono">{r.tol}</td><td className="border border-stone-400 text-center font-mono">{(r.actual || []).join(" / ")}</td><td className={`border border-stone-400 text-center font-semibold ${r.ok ? "text-emerald-700" : "text-rose-700"}`}>{t(r.ok ? "OK" : "Out")}</td></tr>)}</tbody></table>
+                    <tbody>{c.measurements.map((r, i) => <tr key={i}><td className="border border-stone-400 px-1.5 py-0.5">{r.item && c.gate === "G2" ? `${r.item} ${r.size ? `(${r.size}) ` : ""}` : ""}{r.point}</td><td className="border border-stone-400 text-center font-mono">{r.chart}</td><td className="border border-stone-400 text-center font-mono">{r.tol}</td><td className={`border border-stone-400 text-center font-mono ${c.blank ? "h-7 w-40" : ""}`}>{(r.actual || []).join(" / ")}</td><td className={`border border-stone-400 text-center font-semibold ${c.blank ? "w-24" : ""} ${r.ok ? "text-emerald-700" : "text-rose-700"}`}>{c.blank ? "" : t(r.ok ? "OK" : "Out")}</td></tr>)}</tbody></table>
                 )}
                 {sections.map(([title, rows, shownTitle]) => rows.length > 0 && (
                   <table key={title} className="w-full text-xs border-collapse mb-2"><thead><tr className="bg-stone-100"><th className="border border-stone-400 px-1.5 py-1 text-left" colSpan={4}>{shownTitle}</th></tr></thead>
-                    <tbody>{rows.map((r) => <tr key={r.key}><td className="border border-stone-400 px-1.5 py-0.5">{te ? (CHECK_TE[r.key] || r.label) : r.label}</td><td className={`border border-stone-400 px-1.5 text-center font-semibold w-14 ${r.result === "Fail" ? "text-rose-700" : r.result === "Pass" ? "text-emerald-700" : "text-stone-500"}`}>{t(r.result === "NA" ? "N/A" : r.result)}</td><td className="border border-stone-400 px-1.5 w-16 text-center">{r.severity ? t(r.severity) : ""}</td><td className="border border-stone-400 px-1.5 w-44">{r.note}</td></tr>)}</tbody></table>
+                    <tbody>{rows.map((r) => <tr key={r.key}><td className="border border-stone-400 px-1.5 py-0.5">{te ? (CHECK_TE[r.key] || r.label) : r.label}</td><td className={`border border-stone-400 px-1.5 text-center font-semibold ${c.blank ? "w-32 whitespace-nowrap h-7" : "w-14"} ${r.result === "Fail" ? "text-rose-700" : r.result === "Pass" ? "text-emerald-700" : "text-stone-500"}`}>{c.blank ? `☐ ${t("Pass")}  ☐ ${t("Fail")}` : t(r.result === "NA" ? "N/A" : r.result)}</td><td className="border border-stone-400 px-1.5 w-16 text-center">{r.severity ? t(r.severity) : ""}</td><td className="border border-stone-400 px-1.5 w-44">{r.note}</td></tr>)}</tbody></table>
                 ))}
-                {c.gate === "G2" && c.aql?.sample && <p className="text-xs mb-1"><b>{t("Defects found")}:</b> {t("Critical")} {c.aql.critical ?? 0} ({t("allowed")} {c.aql.acCritical}), {t("Major")} {c.aql.major ?? 0} ({t("allowed")} {c.aql.acMajor}), {t("Minor")} {c.aql.minor ?? 0} ({t("allowed")} {c.aql.acMinor}).</p>}
+                {c.blank && <div className="avoid-break mt-2">
+                  {c.gate === "G2" && <p className="text-xs mb-2"><b>{t("Defects found")}:</b> {t("Critical")} ____ ({t("allowed")} {c.aql?.acCritical}), {t("Major")} ____ ({t("allowed")} {c.aql?.acMajor}), {t("Minor")} ____ ({t("allowed")} {c.aql?.acMinor}).</p>}
+                  <div className="text-xs"><b>{t("Comments")}:</b><div className="border-b border-stone-400 h-6" /><div className="border-b border-stone-400 h-6" /></div>
+                </div>}
+                {c.gate === "G2" && !c.blank && c.aql?.sample && <p className="text-xs mb-1"><b>{t("Defects found")}:</b> {t("Critical")} {c.aql.critical ?? 0} ({t("allowed")} {c.aql.acCritical}), {t("Major")} {c.aql.major ?? 0} ({t("allowed")} {c.aql.acMajor}), {t("Minor")} {c.aql.minor ?? 0} ({t("allowed")} {c.aql.acMinor}).</p>}
                 {c.comments && <p className="text-xs"><b>{t("Comments")}:</b> {c.comments}</p>}
                 {(c.photos || []).length > 0 && <div className="flex gap-2 flex-wrap mt-1">{c.photos.slice(0, 4).map((p) => <SignedImg key={p} path={p} className="w-24 h-24 object-cover border border-stone-300" />)}</div>}
               </div>
             );
           })}
-          <div className="avoid-break mt-3 grid grid-cols-3 gap-6 text-xs text-center">{["Quality inspector", "Production manager", "Team lead"].map((s) => <div key={s} className="border-t border-stone-700 pt-1">{t(s)}</div>)}</div>
+          <div className={`avoid-break grid grid-cols-3 gap-6 text-xs text-center ${list[0]?.blank ? "mt-10" : "mt-3"}`}>{["Quality inspector", "Production manager", "Team lead"].map((s) => <div key={s} className="border-t border-stone-700 pt-1">{t(s)}{list[0]?.blank && <div className="text-stone-500 mt-0.5">{t("Date")}: ____ / ____ / ______</div>}</div>)}</div>
+          {list[0]?.blank && <p className="text-[11px] text-stone-500 text-center mt-3">{t("After signing, enter the result and approve in the system.")}</p>}
         </PrintFrame>
       </div>
     </PrintSheet>

@@ -1168,3 +1168,9 @@ Run `supabase/migration_87.sql` after migration_86.sql.
 - **Monthly target bonus is optional.** When a salesperson reaches the target, Commission → "Monthly targets & bonus" shows the 5% bonus as *not added to salary unless the Admin approves*. The Admin presses **Approve bonus** (or **Withdraw bonus approval**). Only approved bonuses reach next month's payroll / payslip. Default = nothing added.
 - **Per-order commission** stays as before: Admin enters the % on the lead/order; commission is calculated per salesperson per order once the customer agrees.
 - **Mark paid** (Admin): works from Pending or Approved; asks **which investor paid** (or "None — company funds"). It posts once to Finance → Expenditures (category Commission) with that investor, and the paid row shows "by <investor>".
+
+## v128 — employment type
+Run `supabase/migration_88.sql`. Add/Edit employee now has **Employment type** (Full time / Part time / Contractor, default Full time); the Employees list shows it as a Type badge. Existing employees become Full time.
+
+## v129 — blank inspection sheets (English / Telugu)
+No migration. Quality → Gate 1 and Gate 2 lists: each order now has **Print first-piece sheet** / **Print checklist sheet** next to the Inspect button. It opens a blank printable sheet (one per garment for Gate 1) with the size-chart measurements (blank Actual column), every checklist line with ☐ Pass / ☐ Fail boxes, defect counts (Gate 2), comment lines and Inspector / Production manager / Team lead signature + date lines. Switch English ⇄ తెలుగు at the top; print, check and sign on paper, then enter the result and approve in the system as before.

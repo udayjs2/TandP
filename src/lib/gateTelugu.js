@@ -78,5 +78,6 @@ export const UI_TE = {
   Minor: "చిన్నది", Major: "ప్రధానం", Critical: "తీవ్రం",
   Comments: "వ్యాఖ్యలు", "Defects found": "కనుగొన్న లోపాలు", allowed: "అనుమతి", size: "సైజు", pcs: "పీసులు", sample: "నమూనా", "AQL code": "AQL కోడ్",
   "Quality inspector": "క్వాలిటీ ఇన్‌స్పెక్టర్", "Production manager": "ప్రొడక్షన్ మేనేజర్", "Team lead": "టీమ్ లీడ్",
-  "Quality check report": "క్వాలిటీ తనిఖీ నివేదిక", "Mobile": "మొబైల్",
+  "Quality check report": "క్వాలిటీ తనిఖీ నివేదిక",
+  Date: "తేదీ", "After signing, enter the result and approve in the system.": "సంతకం చేసిన తర్వాత, ఫలితాన్ని సిస్టమ్‌లో నమోదు చేసి ఆమోదించండి.", "Blank inspection sheet": "ఖాళీ తనిఖీ షీట్", "Mobile": "మొబైల్",
 };
