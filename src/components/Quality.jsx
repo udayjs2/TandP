@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, AlertTriangle, ShieldCheck, ClipboardCheck, Camera, Truck, X } from "lucide-react";
+import { CheckCircle2, AlertTriangle, ShieldCheck, ClipboardCheck, Printer, Camera, Truck, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { LotCard } from "./DispatchLots";
-import { ProductionFlow, GateList } from "./QualityGates";
+import { ProductionFlow, GateList, GateReport } from "./QualityGates";
 
 // The checklist the Quality Manager answers for every order.
 export const QC_CHECKS = [
@@ -54,6 +54,7 @@ function FinalInspection({ profile }) {
   const [filter, setFilter] = useState("Needs inspection");
   const [q, setQ] = useState("");
   const [inspect, setInspect] = useState(null);
+  const [sheet, setSheet] = useState(null);
   const [historyFor, setHistoryFor] = useState(null);
   const [rejectDispatch, setRejectDispatch] = useState(null);
   const [lots, setLots] = useState([]);
@@ -224,6 +225,7 @@ function FinalInspection({ profile }) {
                     <ClipboardCheck size={13} /> {o.quality_status === "Not inspected" ? "Start inspection" : "Re-inspect"}
                   </Btn>
                 )}
+                <span data-testid={`print-g3-${o.id}`}><Btn variant="ghost" onClick={() => setSheet(o)}><Printer size={13} /> Print inspection sheet</Btn></span>
                 {mine.length > 0 && (
                   <Btn variant="ghost" onClick={() => setHistoryFor(o)}>
                     <ShieldCheck size={13} /> Inspection history ({mine.length})
@@ -236,6 +238,8 @@ function FinalInspection({ profile }) {
         {filter !== LOTS && shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No orders in this list.</Card>}
       </div>
 
+      {sheet && <GateReport order={sheet} spec={{}} photos={{}} onClose={() => setSheet(null)} history={[{ id: "blank-G3", blank: true, gate: "G3", decision: "", comments: "", aql: { lot: (sheet.items || []).reduce((t, i) => t + (Number(i.quantity) || 0), 0) },
+        checks: QC_CHECKS.map((c) => ({ key: "g3_" + c.key, label: c.label, result: "" })), measurements: [] }]} />}
       {inspect && <InspectionModal order={inspect} role={role} counts={counts[inspect.id] || { cut: 0, stitched: 0 }} onClose={() => setInspect(null)} onSaved={load} />}
       {rejectDispatch && <RejectDispatchModal order={rejectDispatch} onClose={() => setRejectDispatch(null)} onSaved={load} />}
       {historyFor && <HistoryModal order={historyFor} rows={inspections.filter((i) => i.order_id === historyFor.id)} onClose={() => setHistoryFor(null)} />}

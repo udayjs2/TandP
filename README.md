@@ -1174,3 +1174,10 @@ Run `supabase/migration_88.sql`. Add/Edit employee now has **Employment type** (
 
 ## v129 — blank inspection sheets (English / Telugu)
 No migration. Quality → Gate 1 and Gate 2 lists: each order now has **Print first-piece sheet** / **Print checklist sheet** next to the Inspect button. It opens a blank printable sheet (one per garment for Gate 1) with the size-chart measurements (blank Actual column), every checklist line with ☐ Pass / ☐ Fail boxes, defect counts (Gate 2), comment lines and Inspector / Production manager / Team lead signature + date lines. Switch English ⇄ తెలుగు at the top; print, check and sign on paper, then enter the result and approve in the system as before.
+- **Fix (first-piece checklist):** items whose name is not "pant"/"T-shirt" (shorts, skirt, pyjama, shirt, kurta, frock…) were getting only the 6 common questions. Bottoms now get the full pant checklist (12), tops the full T-shirt checklist (12), and any other item gets ALL questions (18) — mark the ones that don't apply as N/A. Same in the on-screen Inspect first piece form and the printed sheet; the sheet now prints one page per order item.
+- **Gate 3 print:** Quality → Gate 3 · Final inspection now has **Print inspection sheet** per order (English / Telugu, all 12 final-inspection questions with ☐ Pass / ☐ Fail, signature + date lines). Gate 1 (12 / 18 questions) and Gate 2 (35 questions) checklists are unchanged — same questions on screen and on their blank sheets.
+
+## v130 — commission visibility + re-assigning a salesperson
+Run `supabase/migration_89.sql` after migration_88.sql (85–88 must already be run).
+- Commission → new **Orders & commission** table: every order assigned to a salesperson with the Admin's %, the expected commission and its status (No % set yet / Waiting for customer agreement / Pending / Approved / Paid). Previously a commission only appeared after the customer agreed, so orders with a % looked "missing".
+- Changing the salesperson on an order now moves its commission to the new person. An Approved commission goes back to Pending (needs re-approval); a Paid one stays with the person who was paid.

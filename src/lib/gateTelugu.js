@@ -57,6 +57,21 @@ export const CHECK_TE = {
   carton: "కార్టన్ నాణ్యత, గుర్తులు (ఆర్డర్ నం., సైజు, పరిమాణం, నికర / స్థూల బరువు) సరైనవి",
   packing_list: "ప్యాకింగ్ జాబితా వాస్తవ లెక్కకు సరిపోతుంది",
 };
+// Gate 3 (final order inspection) checklist — keys are prefixed g3_ on the printed sheet
+Object.assign(CHECK_TE, {
+  g3_count_match: "కుట్టిన సంఖ్య కట్ చేసిన సంఖ్యకు సరిపోతుంది",
+  g3_design: "డిజైన్ ఆమోదించిన నమూనాకు సరిపోతుంది",
+  g3_colour: "రంగు నమూనాకు సరిపోతుంది",
+  g3_print: "ప్రింట్ / ఎంబ్రాయిడరీ నమూనాకు సరిపోతుంది",
+  g3_measurements: "కొలతలు సైజ్ చార్ట్‌కు సరిపోతున్నాయి",
+  g3_stitching: "కుట్టు నాణ్యత",
+  g3_threads: "దారాల కత్తిరింపు & శుభ్రత",
+  g3_fabric: "ఫ్యాబ్రిక్ లోపాలు",
+  g3_labels: "లేబుళ్లు & ట్యాగ్‌లు సరిగ్గా ఉన్నాయి",
+  g3_accessories: "బటన్లు / జిప్‌లు / ఎలాస్టిక్ / కాలర్",
+  g3_pressing: "ఇస్త్రీ & ఫినిషింగ్",
+  g3_packing: "ప్యాకింగ్ & కార్టన్ లేబులింగ్",
+});
 export const SECTION_TE = {
   A: "A. ఆర్డర్, నమూనా & పత్రాలు",
   B: "B. ఫ్యాబ్రిక్ & రంగు",
@@ -70,6 +85,7 @@ export const SECTION_TE = {
 // fixed phrases in the printout, keyed by their English text
 export const UI_TE = {
   "QUALITY GATE 1 — FIRST PIECE INSPECTION": "క్వాలిటీ గేట్ 1 — మొదటి పీస్ తనిఖీ",
+  "QUALITY GATE 3 — FINAL INSPECTION": "క్వాలిటీ గేట్ 3 — తుది తనిఖీ",
   "QUALITY GATE 2 — FINAL CHECKLIST": "క్వాలిటీ గేట్ 2 — తుది చెక్‌లిస్ట్",
   Order: "ఆర్డర్", Decision: "నిర్ణయం", "Garment / size": "దుస్తు / సైజు", Lot: "లాట్", "Inspected by": "తనిఖీ చేసినవారు",
   APPROVED: "ఆమోదించబడింది", REJECTED: "తిరస్కరించబడింది",

@@ -33,6 +33,7 @@ export default function Commission({ profile }) {
   const [investors, setInvestors] = useState([]);
   const [payIds, setPayIds] = useState(null); // commission rows being marked paid
   const [payInv, setPayInv] = useState("");
+  const [ordRows, setOrdRows] = useState([]);
   const [paidBy, setPaidBy] = useState({}); // commission_id -> investor name
 
   const load = async () => {
@@ -50,6 +51,7 @@ export default function Commission({ profile }) {
     setRows(cm || []);
     setPeople(emps || []);
     { const { data: inv } = await supabase.from("investors").select("id, name").order("name"); setInvestors(inv || []); }
+    { const { data: ov } = await supabase.rpc("commission_order_overview"); setOrdRows(Array.isArray(ov) ? ov : []); }
     const { data: ex } = await supabase.from("expenditures").select("commission_id, investor_id").not("commission_id", "is", null);
     const m = {}; (ex || []).forEach((x) => { m[x.commission_id] = x.investor_id || ""; }); setPaidBy(m);
   };
@@ -157,6 +159,35 @@ export default function Commission({ profile }) {
       )}
 
       <TargetCards profile={profile} isAdmin={isAdmin} people={people} sales={sales} bonusPct={bonusPct} />
+
+      <div data-testid="order-commission">
+        <h3 className="text-sm font-semibold mb-1">Orders &amp; commission</h3>
+        <p className="text-xs text-stone-500 mb-2">Every order assigned to a salesperson, with the Admin's commission %. The commission is earned once the customer agrees to the order agreement; if you change the salesperson, the commission moves to the new person.</p>
+        <Card className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-stone-50 text-xs text-stone-500 uppercase"><tr><th className="text-left px-3 py-2">Order</th><th className="text-left px-3 py-2">Salesperson</th><th className="text-right px-3 py-2">Order value</th><th className="text-right px-3 py-2">%</th><th className="text-right px-3 py-2">Commission</th><th className="text-left px-3 py-2">Status</th></tr></thead>
+            <tbody className="divide-y divide-stone-100">
+              {ordRows.filter((r) => matchQ(q, r.order_number, r.customer_name, r.salesperson_name)).map((r) => {
+                const st = r.commission_status && r.commission_salesperson_id === r.salesperson_id ? r.commission_status
+                  : r.commission_pct == null ? "No % set yet"
+                  : r.agreement_status !== "Agreed" ? "Waiting for customer agreement"
+                  : "Calculating…";
+                return (
+                  <tr key={r.order_id} data-order-comm={r.order_number}>
+                    <td className="px-3 py-2">{r.order_number} <span className="text-xs text-stone-400">{r.customer_name}</span></td>
+                    <td className="px-3 py-2">{r.salesperson_name || "—"}</td>
+                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.order_value)}</td>
+                    <td className="px-3 py-2 text-right font-mono">{r.commission_pct == null ? "—" : `${r.commission_pct}%`}</td>
+                    <td className="px-3 py-2 text-right font-mono">{r.expected == null ? "—" : fmtMoney(r.expected)}</td>
+                    <td className="px-3 py-2"><span className={`text-xs px-2 py-0.5 rounded-full font-medium ${COMMISSION_COLORS[st] || "bg-stone-100 text-stone-600"}`}>{st}</span></td>
+                  </tr>
+                );
+              })}
+              {ordRows.length === 0 && <tr><td colSpan={6} className="px-3 py-5 text-center text-stone-400">No orders are assigned to a salesperson yet (Sales → Assign order).</td></tr>}
+            </tbody>
+          </table>
+        </Card>
+      </div>
 
       <div>
         <div className="mb-2"><SearchBox value={q} onChange={setQ} placeholder="Search salesperson, order, period, status…" className="max-w-xl" /></div>

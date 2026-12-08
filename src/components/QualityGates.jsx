@@ -7,7 +7,7 @@ import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg } from "./Garme
 import { toPlain, totalOf } from "./SizePlan";
 import { sortSizes } from "../lib/measurements";
 import { CHECK_TE, SECTION_TE, UI_TE } from "../lib/gateTelugu";
-import { kindOf, KIND_LABEL, g1Checks, defaultChart, DEFAULT_TOL, G2_SECTIONS, G2_CHECKS, SEVERITY, aqlPlan } from "../lib/orderSpec";
+import { kindOf, checklistKind, KIND_LABEL, g1Checks, defaultChart, DEFAULT_TOL, G2_SECTIONS, G2_CHECKS, SEVERITY, aqlPlan } from "../lib/orderSpec";
 
 const QC_ROLES = ["admin", "quality_manager", "qc", "pm"];
 const TL_ROLES = ["admin", "hr", "gm", "pm", "tl"];
@@ -263,14 +263,14 @@ const packMeasure = (item, size, rows) => rows.filter((r) => (r.actual || []).so
 const blankSheets = (order, gate, plans, flow) => {
   const base = { id: `blank-${gate}`, blank: true, gate, decision: "", comments: "" };
   if (gate === "G1") {
-    const items = (order.items || []).filter((i) => kindOf(i.description) !== "other");
-    return (items.length ? items : (order.items || []).slice(0, 1)).map((it, n) => {
+    const items = order.items || [];
+    return items.map((it, n) => {
       const kind = kindOf(it.description);
       const plan = plans.find((p) => p.item_description === it.description);
       const sizes = sortSizes(Object.keys(toPlain(plan?.sizes)));
       const sz = sizes[Math.floor(sizes.length / 2)] || "";
       return { ...base, id: `blank-G1-${n}`, item_description: it.description, size: sz,
-        checks: g1Checks(kind).map((c) => ({ key: c.key, label: c.label, result: "" })),
+        checks: g1Checks(checklistKind(it.description)).map((c) => ({ key: c.key, label: c.label, result: "" })),
         measurements: chartRows(kind, sz).map((r) => ({ point: r.point, chart: r.chart, tol: r.tol, actual: [] })) };
     });
   }
@@ -291,7 +291,8 @@ function Gate1Modal({ order, spec, plans, onClose, onSaved }) {
   const sizeOpts = sortSizes(Object.keys(toPlain(plan?.sizes)));
   const [size, setSize] = useState("");
   const sz = size || sizeOpts[Math.floor(sizeOpts.length / 2)] || "";
-  const defs = g1Checks(kind);
+  const ckind = checklistKind(itemDesc);
+  const defs = g1Checks(ckind);
   const [answers, setAnswers] = useState({});
   const [rows, setRows] = useState([]);
   const [lenBefore, setLenBefore] = useState(""); const [lenAfter, setLenAfter] = useState("");
@@ -299,10 +300,10 @@ function Gate1Modal({ order, spec, plans, onClose, onSaved }) {
   const [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setRows(chartRows(kind, sz)); }, [kind, sz]);
-  useEffect(() => { setAnswers({}); }, [kind]);
+  useEffect(() => { setAnswers({}); }, [ckind]);
   const ms = measureSummary(rows);
   const lenDiff = lenBefore !== "" && lenAfter !== "" ? Number(lenBefore) - Number(lenAfter) : null;
-  const auto = { size_chart: ms, length_after: kind === "pant" && lenDiff != null ? (Math.abs(lenDiff) <= 0.5 ? "Pass" : "Fail") : null };
+  const auto = { size_chart: ms, length_after: ckind !== "tshirt" && lenDiff != null ? (Math.abs(lenDiff) <= 0.5 ? "Pass" : "Fail") : null };
   const res = (k) => auto[k] || answers[k]?.result || "";
   const failed = defs.filter((c) => res(c.key) === "Fail");
   const unanswered = defs.filter((c) => !res(c.key));
@@ -337,7 +338,7 @@ function Gate1Modal({ order, spec, plans, onClose, onSaved }) {
 
       <div className="text-xs font-semibold uppercase text-stone-500 mb-1">Size chart vs actual measurement</div>
       <MeasureTable rows={rows} setRows={setRows} cols={1} />
-      {kind === "pant" && (
+      {ckind !== "tshirt" && (
         <div className="grid grid-cols-3 gap-3 mt-2 items-end">
           <Field label="Pant length BEFORE attaching stripes (cm)"><input className={inputCls} inputMode="decimal" value={lenBefore} onChange={(e) => setLenBefore(e.target.value)} aria-label="Length before stripes" /></Field>
           <Field label="Pant length AFTER attaching stripes (cm)"><input className={inputCls} inputMode="decimal" value={lenAfter} onChange={(e) => setLenAfter(e.target.value)} aria-label="Length after stripes" /></Field>
@@ -449,7 +450,7 @@ function Gate2Modal({ order, flow, spec, plans, onClose, onSaved }) {
 }
 
 // ---------------------------------------------------------------------------------------------------- printable report
-function GateReport({ order, check, history, spec, photos, onClose, lang: lang0 }) {
+export function GateReport({ order, check, history, spec, photos, onClose, lang: lang0 }) {
   const [st, setSt] = useState({});
   const [lang, setLang] = useState(lang0 || (() => { try { return localStorage.getItem("gateLang") || "en"; } catch { return "en"; } })());
   const te = lang === "te";
@@ -473,7 +474,7 @@ function GateReport({ order, check, history, spec, photos, onClose, lang: lang0 
             const sections = c.gate === "G2" ? G2_SECTIONS.map((s) => [s.title, (c.checks || []).filter((x) => x.section === s.title), te ? SECTION_TE[s.id] : s.title]) : [["Checklist", c.checks || [], t("Checklist")]];
             return (
               <div key={c.id} className={idx > 0 ? "mt-6 pt-4 border-t-2 border-stone-300 avoid-break" : ""} data-gate-report>
-                <h2 className="text-center text-base font-bold tracking-wide mb-2">{t(c.gate === "G1" ? "QUALITY GATE 1 — FIRST PIECE INSPECTION" : "QUALITY GATE 2 — FINAL CHECKLIST")}</h2>
+                <h2 className="text-center text-base font-bold tracking-wide mb-2">{t(c.gate === "G1" ? "QUALITY GATE 1 — FIRST PIECE INSPECTION" : c.gate === "G3" ? "QUALITY GATE 3 — FINAL INSPECTION" : "QUALITY GATE 2 — FINAL CHECKLIST")}</h2>
                 <table className="w-full text-xs border-collapse mb-2"><tbody>
                   <tr><td className="border border-stone-400 px-2 py-1 bg-stone-50 w-24">{t("Order")}</td><td className="border border-stone-400 px-2 py-1 font-semibold">{order.order_number} — {order.customer_name}</td><td className="border border-stone-400 px-2 py-1 bg-stone-50 w-24">{t("Decision")}</td><td className={`border border-stone-400 px-2 py-1 font-bold ${c.decision === "Approved" ? "text-emerald-700" : "text-rose-700"}`}>{c.blank ? "☐ " + t("APPROVED") + "   ☐ " + t("REJECTED") : t(c.decision.toUpperCase())}</td></tr>
                   <tr><td className="border border-stone-400 px-2 py-1 bg-stone-50">{t(c.gate === "G1" ? "Garment / size" : "Lot")}</td><td className="border border-stone-400 px-2 py-1">{c.gate === "G1" ? `${c.item_description || "—"} · ${t("size")} ${c.size || "—"}` : `${c.aql?.lot || "—"} ${t("pcs")} · ${t("sample")} ${c.aql?.sample || "—"} (${t("AQL code")} ${c.aql?.code || "—"})`}</td><td className="border border-stone-400 px-2 py-1 bg-stone-50">{t("Inspected by")}</td><td className="border border-stone-400 px-2 py-1">{c.blank ? "" : <>{c.inspected_by_name || "—"} · {fmtT(c.created_at)}</>}</td></tr>

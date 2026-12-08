@@ -363,7 +363,17 @@ const G1_PANT = [
   { key: "waist", label: "Waist, elastic / zip and button", hint: "Zip runs smoothly, button firm, elastic stretches back." },
   { key: "pockets", label: "Pockets and bartacks", hint: "Symmetrical pockets, bartacks at stress points." },
 ];
-export const g1Checks = (kind) => [...(kind === "tshirt" ? G1_TSHIRT : kind === "pant" ? G1_PANT : []), ...G1_COMMON];
+// which first-piece checklist an item gets: bottoms (shorts, skirt, pyjama…) use the pant questions, tops (shirt, kurta, frock…) the T-shirt ones;
+// anything else gets ALL the questions (T-shirt + pant + common) so none is missed — mark the ones that do not apply as N/A.
+export const checklistKind = (desc) => {
+  const k = kindOf(desc);
+  if (k !== "other") return k;
+  const d = String(desc || "").toLowerCase();
+  if (/short|skirt|bermuda|pyjama|pajama|lower|slack|jeans|capri|legging|skort|pinafore/.test(d)) return "pant";
+  if (/shirt|top\b|kurta|blouse|frock|dress|jacket|coat|chudi|safari|vest/.test(d)) return "tshirt";
+  return "other";
+};
+export const g1Checks = (kind) => [...(kind === "tshirt" ? G1_TSHIRT : kind === "pant" ? G1_PANT : [...G1_TSHIRT, ...G1_PANT]), ...G1_COMMON];
 
 // size chart rows (defaults come from the pattern formulas — the quality person types the company's chart over them)
 export function defaultChart(kind, size) {
