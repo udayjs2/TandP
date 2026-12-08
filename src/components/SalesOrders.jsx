@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, UserPlus } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, inputCls } from "./ui";
+import { Card, Modal, Field, Btn, inputCls } from "./ui";
+import { isSalesStaff } from "../lib/orgRoles";
 import { fmtMoney, ORDER_STATUS_COLORS, COMMISSION_COLORS } from "../lib/helpers";
 
 const INVOICE_COLORS = {
@@ -18,6 +19,7 @@ export default function SalesOrders({ profile }) {
   const [q, setQ] = useState("");
   const [sp, setSp] = useState("All");
   const [error, setError] = useState("");
+  const [assign, setAssign] = useState(false);
 
   const load = async () => {
     const { data, error: err } = await supabase.rpc("sales_order_tracking");
@@ -51,6 +53,7 @@ export default function SalesOrders({ profile }) {
           <p className="text-xs text-stone-500">Total order value: {fmtMoney(total)}. Every order here is linked to its lead and salesperson.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          {manager && <span data-testid="assign-order"><Btn onClick={() => setAssign(true)}><UserPlus size={14} /> Assign order to salesperson</Btn></span>}
           <input className={inputCls + " w-56"} placeholder="Search order, customer, lead…" value={q} onChange={(e) => setQ(e.target.value)} />
           {manager && (
             <select className={inputCls + " w-auto"} value={sp} onChange={(e) => setSp(e.target.value)}>
@@ -61,6 +64,7 @@ export default function SalesOrders({ profile }) {
         </div>
       </div>
       {error && <p className="text-sm text-rose-600">{error}</p>}
+      {assign && <AssignOrderModal isAdmin={profile?.role === "admin"} onClose={() => setAssign(false)} onSaved={() => { setAssign(false); load(); }} />}
       <div className="grid gap-2.5">
         {shown.map((r) => {
           const prodDone = ["Completed", "Shipped", "Rejected by Customer"].includes(r.status);
@@ -112,5 +116,67 @@ export default function SalesOrders({ profile }) {
         {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No sales orders yet. Convert a won lead into an order from the Leads tab, or link an existing order to a salesperson from Orders.</Card>}
       </div>
     </div>
+  );
+}
+
+// Sales Manager (and Admin / HR / GM / PM): link an order to a salesperson, with the order value and the commission %
+function AssignOrderModal({ isAdmin, onClose, onSaved }) {
+  const [orders, setOrders] = useState([]);
+  const [people, setPeople] = useState([]);
+  const [f, setF] = useState({ order_id: "", salesperson: "", value: "", pct: "" });
+  const [info, setInfo] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    supabase.from("orders").select("id, order_number, customer_name, status, agreement_status").order("order_date", { ascending: false }).then(({ data }) => setOrders(data || []));
+    supabase.from("employees").select("id, name, role, department, status").order("name").then(({ data }) => setPeople((data || []).filter((e) => e.status !== "Inactive" && isSalesStaff(e))));
+  }, []);
+  const pick = async (id) => {
+    setF((x) => ({ ...x, order_id: id }));
+    setInfo("");
+    if (!id) return;
+    const { data } = await supabase.from("order_sales").select("salesperson_id, order_value, commission_pct, lead_id").eq("order_id", id).maybeSingle();
+    if (data) {
+      setF((x) => ({ ...x, order_id: id, salesperson: data.salesperson_id || "", value: data.order_value || "", pct: data.commission_pct ?? "" }));
+      setInfo(data.lead_id ? "Linked to a lead — the commission % is shared with the lead." : "Already linked to a salesperson — saving will change it.");
+    } else setF((x) => ({ ...x, order_id: id, salesperson: "", value: "", pct: "" }));
+  };
+  const order = orders.find((o) => o.id === f.order_id);
+  const save = async () => {
+    if (!f.order_id) return alert("Choose the order.");
+    if (!f.salesperson) return alert("Choose the salesperson.");
+    if (!(Number(f.value) > 0)) return alert("Enter the order value.");
+    setSaving(true);
+    const { data, error } = await supabase.rpc("set_order_sales", { p_order: f.order_id, p_salesperson: f.salesperson, p_value: Number(f.value), p_lead: null, p_pct: !isAdmin || f.pct === "" ? null : Number(f.pct) });
+    setSaving(false);
+    if (error || !data?.ok) return alert(error?.message || data?.error || "Could not assign (run migration_85.sql).");
+    onSaved();
+  };
+  const list = orders.filter((o) => !q || `${o.order_number} ${o.customer_name}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <Modal title="Assign an order to a salesperson" onClose={onClose}>
+      <Field label="Order">
+        <input className={inputCls + " mb-1"} placeholder="Search order or customer…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className={inputCls} value={f.order_id} onChange={(e) => pick(e.target.value)} data-testid="assign-order-select">
+          <option value="">— choose —</option>
+          {list.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name} ({o.status})</option>)}
+        </select>
+      </Field>
+      <div className={`grid ${isAdmin ? "grid-cols-3" : "grid-cols-2"} gap-3`}>
+        <Field label="Salesperson">
+          <select className={inputCls} value={f.salesperson} onChange={(e) => setF({ ...f, salesperson: e.target.value })} data-testid="assign-salesperson">
+            <option value="">— choose —</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role ? ` — ${p.role}` : ""}</option>)}
+          </select>
+        </Field>
+        <Field label="Order value (₹)"><input type="number" min="0" className={inputCls} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /></Field>
+        {isAdmin && <Field label="Commission %"><input type="number" min="0" max="100" step="0.01" className={inputCls} value={f.pct} onChange={(e) => setF({ ...f, pct: e.target.value })} placeholder="e.g. 2" data-testid="assign-pct" /></Field>}
+      </div>
+      {info && <p className="text-xs text-stone-500 mb-2">{info}</p>}
+      <p className="text-xs text-stone-500 mb-3">
+        The commission is worked out as order value × % as soon as the customer agrees to the order agreement{order ? <> (this order's agreement: <b>{order.agreement_status || "Not sent"}</b>)</> : null}. The Admin sets the commission % (on the lead or here); until then no commission is calculated. The Sales Manager can assign himself.
+      </p>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={saving}>{saving ? "Saving…" : "Assign"}</Btn></div>
+    </Modal>
   );
 }

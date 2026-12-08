@@ -227,7 +227,7 @@ export default function Leads({ profile }) {
       {agreementId && orders.find((o) => o.id === agreementId) && (
         <SendAgreementModal order={orders.find((o) => o.id === agreementId)} onClose={() => setAgreementId(null)} onChanged={load} />
       )}
-      {modal && <LeadModal lead={modal} salespeople={salespeople} manager={manager} myEmpId={myEmpId} onClose={() => setModal(null)} onSave={saveLead} />}
+      {modal && <LeadModal lead={modal} salespeople={salespeople} manager={manager} isAdmin={profile?.role === "admin"} myEmpId={myEmpId} onClose={() => setModal(null)} onSave={saveLead} />}
       {detailId && (
         <LeadDetail
           lead={leads.find((l) => l.id === detailId)}
@@ -242,7 +242,7 @@ export default function Leads({ profile }) {
   );
 }
 
-function LeadModal({ lead, salespeople, manager, myEmpId, onClose, onSave }) {
+function LeadModal({ lead, salespeople, manager, isAdmin, myEmpId, onClose, onSave }) {
   const [f, setF] = useState({
     id: lead.id,
     company_name: lead.company_name || "",
@@ -256,6 +256,7 @@ function LeadModal({ lead, salespeople, manager, myEmpId, onClose, onSave }) {
     lead_source: lead.lead_source || "Marketing visit",
     first_visit_date: lead.first_visit_date || todayStr(),
     estimated_value: lead.estimated_value || "",
+    commission_pct: lead.commission_pct ?? "",
     status: lead.status || "New",
     notes: lead.notes || "",
   });
@@ -264,7 +265,9 @@ function LeadModal({ lead, salespeople, manager, myEmpId, onClose, onSave }) {
     e.preventDefault();
     if (!f.company_name.trim()) return;
     if (!f.salesperson_id) return alert("Choose the salesperson who owns this lead.");
-    onSave({ ...f, status: lead.id ? f.status : "New" });
+    const out = { ...f, status: lead.id ? f.status : "New", commission_pct: f.commission_pct === "" ? null : Number(f.commission_pct) };
+    if (!isAdmin) delete out.commission_pct; // only the Admin sets the commission %
+    onSave(out);
   };
   return (
     <Modal title={lead.id ? `Edit lead ${lead.lead_number}` : "New lead"} onClose={onClose}>
@@ -288,6 +291,12 @@ function LeadModal({ lead, salespeople, manager, myEmpId, onClose, onSave }) {
           </Field>
           <Field label="First visit date"><input type="date" className={inputCls} value={f.first_visit_date} onChange={set("first_visit_date")} /></Field>
           <Field label="Estimated order value (₹)"><input type="number" min="0" className={inputCls} value={f.estimated_value} onChange={set("estimated_value")} /></Field>
+          {isAdmin ? (
+            <Field label="Commission % for the salesperson (Admin)">
+              <input type="number" min="0" max="100" step="0.01" className={inputCls} value={f.commission_pct} onChange={set("commission_pct")} placeholder="e.g. 2" data-testid="lead-commission-pct" />
+              <span className="text-[11px] text-stone-500">Commission = order value × this %, calculated once the customer agrees to the order agreement. No % means no commission.</span>
+            </Field>
+          ) : (lead.commission_pct != null && <Field label="Your commission %"><div className="text-sm font-semibold py-1.5">{lead.commission_pct}%</div></Field>)}
           {lead.id && !["Won", "Order Created"].includes(lead.status) && (
             <Field label="Status">
               <select className={inputCls} value={f.status} onChange={set("status")}>

@@ -14,7 +14,7 @@ export const DEFAULT_DEPT = {
   Packaging: "Ironing & Packing", Mechanic: "Staff", "Purchase Manager": "Management",
 };
 // older employee records used Production / Sales / Ironing / Manager / Admin
-export const SALES_PERSON_ROLES = ["Sales Executive", "Sales"];
+export const SALES_PERSON_ROLES = ["Sales Executive", "Sales Manager", "Sales"]; // the Sales Manager sells and earns commission too
 export const isSalesPerson = (role) => SALES_PERSON_ROLES.includes(role);
 export const isSalesSide = (role) => ["Sales Executive", "Sales Manager", "Sales"].includes(role);
 // anyone who can be named as the salesperson on an order: role Sales Manager / Sales Executive, or department Sales

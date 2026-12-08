@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Settings2, Check, BadgeIndianRupee } from "lucide-react";
+import { Check, BadgeIndianRupee } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
+import { Card, inputCls, Btn, SearchBox, matchQ, Modal } from "./ui";
 import ReportView from "./ReportView";
-import { fmtMoney, todayStr, COMMISSION_COLORS, PERIOD_LABELS, periodKeyLabel } from "../lib/helpers";
+import { fmtMoney, todayStr, COMMISSION_COLORS, periodKeyLabel } from "../lib/helpers";
 import { isSalesPerson } from "../lib/orgRoles";
 
 // same bucketing as commission_period_key() in the database
@@ -27,10 +27,13 @@ export default function Commission({ profile }) {
   const [periodKey, setPeriodKey] = useState("");
   const [spF, setSpF] = useState("All");
   const [statusF, setStatusF] = useState("All");
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [investors, setInvestors] = useState([]);
+  const [payIds, setPayIds] = useState(null); // commission rows being marked paid
+  const [payInv, setPayInv] = useState("");
+  const [paidBy, setPaidBy] = useState({}); // commission_id -> investor name
 
   const load = async () => {
     const [{ data: st, error: e1 }, { data: pr }, { data: cm }, { data: emps }, { data: trk }] = await Promise.all([
@@ -46,6 +49,9 @@ export default function Commission({ profile }) {
     setProgress(Array.isArray(pr) ? pr : []);
     setRows(cm || []);
     setPeople(emps || []);
+    { const { data: inv } = await supabase.from("investors").select("id, name").order("name"); setInvestors(inv || []); }
+    const { data: ex } = await supabase.from("expenditures").select("commission_id, investor_id").not("commission_id", "is", null);
+    const m = {}; (ex || []).forEach((x) => { m[x.commission_id] = x.investor_id || ""; }); setPaidBy(m);
   };
   useEffect(() => {
     (isAdmin ? supabase.rpc("refresh_all_commissions") : Promise.resolve()).then(load);
@@ -68,41 +74,26 @@ export default function Commission({ profile }) {
   const activeKey = allPeriods || !periodKey ? curKey : periodKey;
 
   if (!settings) return <p className="text-sm text-stone-500">Loading…</p>;
+  const bonusPct = Number(settings.target_bonus_pct ?? 5);
 
-  const threshold = Number(settings.threshold);
-  const rate = Number(settings.rate_pct);
 
   // salespeople to show in the progress cards: everyone with orders, plus Sales employees (managers) / me
   const salesEmps = people.filter((p) => isSalesPerson(p.role) && p.status !== "Inactive");
   const idsInProgress = new Set(progress.map((p) => p.salesperson_id));
-  const cardIds = [...new Set([...progress.filter((p) => p.period_key === activeKey).map((p) => p.salesperson_id), ...(isAdmin || ["gm", "pm", "sales_manager"].includes(profile?.role) ? salesEmps.map((s) => s.id) : profile?.employee_id ? [profile.employee_id] : [])])];
-  const cards = cardIds
-    .map((id) => {
-      const p = progress.find((x) => x.salesperson_id === id && x.period_key === activeKey);
-      const counted = Number(p?.counted_value || 0);
-      return {
-        id, name: nameOf(id), orders: Number(p?.orders || 0), confirmed: Number(p?.confirmed_value || 0), executed: Number(p?.executed_value || 0),
-        sales: sales.filter((o) => o.salesperson_id === id && periodKeyFor(o.order_date || todayStr(), settings.period) === activeKey),
-        counted, qualified: counted > threshold, remaining: Math.max(0, threshold - counted),
-        earned: counted > threshold ? counted * rate / 100 : 0,
-      };
-    })
-    .filter((c) => spF === "All" || c.id === spF)
-    .sort((a, b) => b.counted - a.counted);
-
   const shownRows = rows.filter((r) => (r.period_key === activeKey || allPeriods) && (spF === "All" || r.salesperson_id === spF) && (statusF === "All" || r.status === statusF) && matchQ(q, r, nameOf(r.salesperson_id), periodKeyLabel(r.period_key)));
   const groups = [...new Set(shownRows.map((r) => `${r.salesperson_id}|${r.period_key}`))].map((k) => {
     const list = shownRows.filter((r) => `${r.salesperson_id}|${r.period_key}` === k);
     return { key: k, salesperson_id: list[0].salesperson_id, period_key: list[0].period_key, list, total: list.reduce((s, r) => s + Number(r.amount), 0) };
   });
 
-  const act = async (ids, status) => {
+  const act = async (ids, status, investor) => {
     if (!ids.length) return;
-    if (status === "Paid" && !confirm(`Mark ${ids.length} commission${ids.length === 1 ? "" : "s"} as paid? This posts them to Finance → Expenditures and cannot be undone.`)) return;
+    if (status === "Paid" && payIds === null) { setPayInv(""); return setPayIds(ids); } // choose who paid first
     setBusy(true);
-    const { data, error: err } = await supabase.rpc("commission_set_status", { p_ids: ids, p_status: status, p_note: null });
+    const { data, error: err } = await supabase.rpc("commission_set_status", { p_ids: ids, p_status: status, p_note: null, p_investor: investor || null });
     setBusy(false);
     if (err || !data?.ok) return alert(err?.message || data?.error || "Couldn't update");
+    setPayIds(null); setPayInv("");
     load();
   };
 
@@ -125,9 +116,11 @@ export default function Commission({ profile }) {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-lg font-semibold">Commission</h2>
-          <p className="text-sm text-stone-600 mt-0.5 max-w-2xl">
-            A salesperson earns <b>{rate}%</b> on their orders once the <b>combined</b> value of their {settings.basis === "completed" ? "completed (executed)" : "confirmed"} orders in a {PERIOD_LABELS[settings.period]} <b>exceeds {fmtMoney(threshold)}</b>.
-            Orders are added together — e.g. three orders of ₹2,00,000 make ₹6,00,000 and earn {fmtMoney(600000 * rate / 100)}. Each order is paid only once.
+          <p className="text-sm text-stone-600 mt-0.5 max-w-2xl" data-testid="commission-lead-rule">
+            Each order earns the salesperson <b>order value × the commission %</b> that the Admin has set on the lead / order, as soon as the <b>customer agrees to the order agreement</b>. Each order is paid only once.
+          </p>
+          <p className="text-sm text-stone-600 mt-1 max-w-2xl">
+            Every salesperson also has a <b>monthly target</b>. If the target is achieved, a <b>{bonusPct}% bonus on the target value</b> can be added to the <b>next month's salary</b> — <b>only if the Admin approves it</b>; by default nothing is added.
           </p>
         </div>
         <div className="flex gap-2 items-center flex-wrap">
@@ -140,48 +133,30 @@ export default function Commission({ profile }) {
               {[...new Set([...salesEmps.map((s) => s.id), ...idsInProgress])].map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
             </select>
           )}
-          {isAdmin && <Btn variant="ghost" onClick={() => setSettingsOpen(true)}><Settings2 size={14} /> Rules</Btn>}
+          
         </div>
       </div>
       {error && <p className="text-sm text-rose-600">{error}</p>}
 
-      <div>
-        <h3 className="text-sm font-semibold mb-2">Threshold progress — {periodKeyLabel(activeKey)}</h3>
-        <div className="grid md:grid-cols-2 gap-3">
-          {cards.map((c) => {
-            const pct = Math.min(100, (c.counted / threshold) * 100);
-            return (
-              <Card key={c.id} className={`p-4 ${c.qualified ? "border-emerald-300" : ""}`}>
-                <div className="flex justify-between items-start">
-                  <div className="font-semibold">{c.name}</div>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${c.qualified ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-600"}`}>{c.qualified ? "Qualified" : "Not yet"}</span>
-                </div>
-                <div className="flex justify-between text-xs text-stone-500 mt-2 mb-1">
-                  <span>{fmtMoney(c.counted)} counted</span><span>of {fmtMoney(threshold)}</span>
-                </div>
-                <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden"><div className={`h-full ${c.qualified ? "bg-emerald-600" : "bg-indigo-700"}`} style={{ width: `${pct}%` }} /></div>
-                <div className="text-xs mt-2 text-stone-600">
-                  {c.qualified ? <>Commission earned: <b className="font-mono">{fmtMoney(c.earned)}</b></> : <>{c.remaining > 0 ? `${fmtMoney(c.remaining)} more needed — the combined total must go above ${fmtMoney(threshold)}` : `Exactly at the threshold — the next order takes it above ${fmtMoney(threshold)}`}</>}
-                </div>
-                <div className="text-[11px] text-stone-400 mt-1">{c.orders} order{c.orders === 1 ? "" : "s"} · confirmed {fmtMoney(c.confirmed)} · executed {fmtMoney(c.executed)}</div>
-                <details className="mt-2">
-                  <summary className="text-xs font-medium text-indigo-700 cursor-pointer">Sales made ({c.sales.length}) · {fmtMoney(c.sales.reduce((t, o) => t + Number(o.order_value || 0), 0))}</summary>
-                  <div className="divide-y divide-stone-100 mt-1">
-                    {c.sales.map((o) => (
-                      <div key={o.order_id} className="flex justify-between gap-2 py-1 text-xs">
-                        <span>{o.order_number} <span className="text-stone-400">{o.customer_name} · {o.order_date || "—"} · {o.status}</span></span>
-                        <span className="font-mono">{fmtMoney(o.order_value)}</span>
-                      </div>
-                    ))}
-                    {c.sales.length === 0 && <p className="text-xs text-stone-400 py-1">No sales in this period.</p>}
-                  </div>
-                </details>
-              </Card>
-            );
-          })}
-          {cards.length === 0 && <Card className="p-6 text-center text-stone-400 text-sm md:col-span-2">No salesperson orders in this period yet.</Card>}
-        </div>
-      </div>
+      {payIds && (
+        <Modal title="Mark commission as paid" onClose={() => setPayIds(null)}>
+          <div className="space-y-3" data-testid="pay-modal">
+            <p className="text-sm text-stone-600">{payIds.length} commission{payIds.length === 1 ? "" : "s"} · <b className="font-mono">{fmtMoney(rows.filter((r) => payIds.includes(r.id)).reduce((t, r) => t + Number(r.amount), 0))}</b>. This is posted to Finance → Expenditures and cannot be undone.</p>
+            <label className="block text-sm">Paid by (investor)
+              <select className={inputCls} value={payInv} onChange={(e) => setPayInv(e.target.value)} data-testid="pay-investor">
+                <option value="">None — company funds</option>
+                {investors.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+              </select>
+            </label>
+            <div className="flex justify-end gap-2">
+              <Btn variant="ghost" onClick={() => setPayIds(null)}>Cancel</Btn>
+              <span data-testid="pay-confirm"><Btn disabled={busy} onClick={() => act(payIds, "Paid", payInv)}>Confirm paid</Btn></span>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      <TargetCards profile={profile} isAdmin={isAdmin} people={people} sales={sales} bonusPct={bonusPct} />
 
       <div>
         <div className="mb-2"><SearchBox value={q} onChange={setQ} placeholder="Search salesperson, order, period, status…" className="max-w-xl" /></div>
@@ -197,6 +172,7 @@ export default function Commission({ profile }) {
         <div className="space-y-3">
           {groups.map((g) => {
             const pend = g.list.filter((r) => r.status === "Pending").map((r) => r.id);
+            const payable = g.list.filter((r) => r.status !== "Paid").map((r) => r.id);
             const appr = g.list.filter((r) => r.status === "Approved").map((r) => r.id);
             return (
               <Card key={g.key} className="p-3.5">
@@ -205,7 +181,7 @@ export default function Commission({ profile }) {
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-semibold">{fmtMoney(g.total)}</span>
                     {isAdmin && pend.length > 0 && <Btn variant="ghost" disabled={busy} onClick={() => act(pend, "Approved")}><Check size={13} /> Approve {pend.length}</Btn>}
-                    {isAdmin && appr.length > 0 && <Btn disabled={busy} onClick={() => act(appr, "Paid")}><BadgeIndianRupee size={13} /> Pay {appr.length}</Btn>}
+                    {isAdmin && payable.length > 0 && <Btn disabled={busy} onClick={() => act(payable, "Paid")}><BadgeIndianRupee size={13} /> Mark paid ({payable.length})</Btn>}
                   </div>
                 </div>
                 <div className="divide-y divide-stone-100">
@@ -215,6 +191,7 @@ export default function Commission({ profile }) {
                       <span className="flex items-center gap-2">
                         <span className="font-mono">{fmtMoney(r.amount)}</span>
                         <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${COMMISSION_COLORS[r.status]}`}>{r.status}{r.paid_at ? ` ${r.paid_at.slice(0, 10)}` : ""}</span>
+                        {r.status === "Paid" && paidBy[r.id] && <span className="text-[11px] text-stone-500">by {investors.find((i) => i.id === paidBy[r.id])?.name || "investor"}</span>}
                         {isAdmin && r.status === "Approved" && <button onClick={() => act([r.id], "Pending")} className="text-[11px] text-stone-400 hover:text-amber-700 underline">undo</button>}
                       </span>
                     </div>
@@ -223,7 +200,7 @@ export default function Commission({ profile }) {
               </Card>
             );
           })}
-          {groups.length === 0 && <Card className="p-6 text-center text-stone-400 text-sm">No commission has been earned in this view. It appears once a salesperson's combined orders exceed {fmtMoney(threshold)}.</Card>}
+          {groups.length === 0 && <Card className="p-6 text-center text-stone-400 text-sm">No commission has been earned in this view.</Card>}
         </div>
       </div>
 
@@ -231,7 +208,7 @@ export default function Commission({ profile }) {
         <h3 className="text-sm font-semibold mb-2">Commission report</h3>
         <ReportView
           title="Sales commission report"
-          subtitle={`${rate}% above ${fmtMoney(threshold)} per ${PERIOD_LABELS[settings.period]} - T&P Textiles`}
+          subtitle="Order value × commission % once the customer agrees - T&P Textiles"
           filename="sales-commission-report"
           kpis={[
             { label: "Pending", value: fmtMoney(totals.Pending || 0), tone: "warn" },
@@ -251,53 +228,90 @@ export default function Commission({ profile }) {
         />
       </div>
 
-      {settingsOpen && <RulesModal settings={settings} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); load(); }} />}
     </div>
   );
 }
 
-function RulesModal({ settings, onClose, onSaved }) {
-  const [threshold, setThreshold] = useState(settings.threshold);
-  const [rate, setRate] = useState(settings.rate_pct);
-  const [period, setPeriod] = useState(settings.period);
-  const [basis, setBasis] = useState(settings.basis);
-  const [saving, setSaving] = useState(false);
-  const save = async (e) => {
-    e.preventDefault();
-    if (!confirm("Pending commissions will be recalculated under these rules. Approved and paid commissions stay as they are. Continue?")) return;
-    setSaving(true);
-    const { data, error } = await supabase.rpc("set_commission_settings", { p_threshold: Number(threshold) || 0, p_rate: Number(rate) || 0, p_period: period, p_basis: basis });
-    setSaving(false);
-    if (error || !data?.ok) return alert(error?.message || data?.error);
-    onSaved();
+// Monthly targets: the Admin sets each salesperson's target; when the value of orders the customer has agreed to in that
+// month reaches it, a bonus of target x bonusPct% is added to next month's salary (Payroll).
+function TargetCards({ profile, isAdmin, people, sales, bonusPct }) {
+  const [month, setMonth] = useState(todayStr().slice(0, 7));
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  const load = async () => {
+    const { data, error: err } = await supabase.rpc("sales_target_progress", { p_month: month });
+    setError(err ? `${err.message} (run migration_86.sql and migration_87.sql)` : "");
+    setRows(Array.isArray(data) ? data : []);
   };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [month]);
+  const next = (() => { const [y, m] = month.split("-").map(Number); const d = new Date(y, m, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();
+  const nameOf = (id) => people.find((p) => p.id === id)?.name || "—";
+  // everyone who sells (so the Admin can give a target to a salesperson who has none yet)
+  const staff = people.filter((p) => p.status !== "Inactive" && isSalesPerson(p.role));
+  const ids = [...new Set([...(rows || []).map((r) => r.employee_id), ...(isAdmin ? staff.map((p) => p.id) : [])])];
+  const setTarget = async (id, value) => {
+    const { error: err } = await supabase.from("sales_targets").upsert({ employee_id: id, month, target: Number(value) || 0 }, { onConflict: "employee_id,month" });
+    if (err) alert(err.message);
+    load();
+  };
+  const approveBonus = async (id, approve) => {
+    const { data, error: err } = await supabase.rpc("sales_bonus_approve", { p_employee: id, p_month: month, p_approve: approve });
+    if (err || !data?.ok) alert(err?.message || data?.error || "Couldn't update");
+    load();
+  };
+  if (rows === null) return null;
   return (
-    <Modal title="Commission rules" onClose={onClose}>
-      <form onSubmit={save}>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Threshold (₹) — must be exceeded"><input type="number" min="0" className={inputCls} value={threshold} onChange={(e) => setThreshold(e.target.value)} /></Field>
-          <Field label="Commission rate (%)"><input type="number" min="0" max="100" step="0.1" className={inputCls} value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
-        </div>
-        <Field label="Orders are combined over a…">
-          <select className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)}>
-            <option value="month">Calendar month (by order date)</option>
-            <option value="quarter">Financial quarter (Apr–Mar year)</option>
-            <option value="year">Financial year (Apr–Mar)</option>
-            <option value="all">All time (running total)</option>
-          </select>
-        </Field>
-        <Field label="Which orders count?">
-          <select className={inputCls} value={basis} onChange={(e) => setBasis(e.target.value)}>
-            <option value="completed">Only executed orders (status Completed or Shipped)</option>
-            <option value="confirmed">Every confirmed order</option>
-          </select>
-        </Field>
-        <p className="text-xs text-stone-500">When a salesperson's combined orders in the period exceed the threshold, every order in that period earns the rate on its full value.</p>
-        <div className="flex justify-end gap-2 mt-3">
-          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-          <Btn type="submit" disabled={saving}>{saving ? "Saving…" : "Save rules"}</Btn>
-        </div>
-      </form>
-    </Modal>
+    <div data-testid="target-cards">
+      <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+        <h3 className="text-sm font-semibold">Monthly targets &amp; bonus</h3>
+        <input type="month" className={inputCls + " w-auto"} value={month} onChange={(e) => setMonth(e.target.value)} />
+      </div>
+      {error && <p className="text-sm text-rose-600 mb-2">{error}</p>}
+      <div className="grid md:grid-cols-2 gap-3">
+        {ids.map((id) => {
+          const r = rows.find((x) => x.employee_id === id) || { target: 0, achieved: 0, met: false, bonus: 0 };
+          const target = Number(r.target || 0), achieved = Number(r.achieved || 0);
+          const pct = target > 0 ? Math.min(100, (achieved / target) * 100) : 0;
+          const mine = sales.filter((o) => o.salesperson_id === id && String(o.order_date || "").slice(0, 7) === month);
+          return (
+            <Card key={id} className={`p-4 ${r.met ? "border-emerald-300" : ""}`} data-testid={`target-${id}`}>
+              <div className="flex justify-between items-start gap-2">
+                <div className="font-semibold">{nameOf(id)}</div>
+                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${r.met ? "bg-emerald-100 text-emerald-800" : target > 0 ? "bg-amber-100 text-amber-800" : "bg-stone-100 text-stone-600"}`}>{r.met ? "Target achieved" : target > 0 ? "In progress" : "No target set"}</span>
+              </div>
+              <div className="flex justify-between items-center text-xs text-stone-500 mt-2 mb-1 gap-2">
+                <span>{fmtMoney(achieved)} achieved (customer-agreed orders)</span>
+                <span className="flex items-center gap-1">of {isAdmin
+                  ? <input type="number" min="0" className="w-28 border border-stone-300 rounded px-1.5 py-0.5 text-right text-xs text-stone-800" defaultValue={target || ""} key={`${id}-${month}-${target}`} placeholder="target ₹" onBlur={(e) => { if (Number(e.target.value || 0) !== target) setTarget(id, e.target.value); }} data-testid={`target-input-${id}`} />
+                  : <b className="text-stone-700">{fmtMoney(target)}</b>}</span>
+              </div>
+              <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden"><div className={`h-full ${r.met ? "bg-emerald-600" : "bg-indigo-700"}`} style={{ width: `${pct}%` }} /></div>
+              <div className="text-xs mt-2 text-stone-600" data-testid={`bonus-${id}`}>
+                {target <= 0 ? "Set a target to start tracking." : r.met
+                  ? (r.bonus_approved
+                    ? <>Bonus <b className="font-mono">{fmtMoney(r.bonus)}</b> ({bonusPct}% of the target) <b className="text-emerald-700">approved{r.bonus_approved_by ? ` by ${r.bonus_approved_by}` : ""}</b> — added to the {next} salary.</>
+                    : <>Bonus earned: <b className="font-mono">{fmtMoney(r.bonus)}</b> ({bonusPct}% of the target) — <b className="text-amber-700">not added to the {next} salary unless the Admin approves.</b></>)
+                  : <>{fmtMoney(Math.max(0, target - achieved))} more to reach the target. Bonus if achieved: <b className="font-mono">{fmtMoney(Math.round(target * bonusPct) / 100)}</b> in the {next} salary.</>}
+              </div>
+              {isAdmin && r.met && (
+                <div className="mt-2">
+                  <span data-testid={`bonus-btn-${id}`}><Btn variant={r.bonus_approved ? "ghost" : "primary"} onClick={() => approveBonus(id, !r.bonus_approved)}>{r.bonus_approved ? "Withdraw bonus approval" : `Approve bonus ${fmtMoney(r.bonus)} for ${next} salary`}</Btn></span>
+                </div>
+              )}
+              <details className="mt-2">
+                <summary className="text-xs font-medium text-indigo-700 cursor-pointer">Sales made ({mine.length}) · {fmtMoney(mine.reduce((t, o) => t + Number(o.order_value || 0), 0))}</summary>
+                <div className="divide-y divide-stone-100 mt-1">
+                  {mine.map((o) => (
+                    <div key={o.order_id} className="flex justify-between gap-2 py-1 text-xs"><span>{o.order_number} <span className="text-stone-400">{o.customer_name} · {o.order_date || "—"} · {o.status}</span></span><span className="font-mono">{fmtMoney(o.order_value)}</span></div>
+                  ))}
+                  {mine.length === 0 && <p className="text-xs text-stone-400 py-1">No sales in this month.</p>}
+                </div>
+              </details>
+            </Card>
+          );
+        })}
+        {ids.length === 0 && <Card className="p-6 text-center text-stone-400 text-sm md:col-span-2">No targets for this month yet.</Card>}
+      </div>
+    </div>
   );
 }

@@ -63,7 +63,7 @@ export default function Approvals({ profile }) {
       reject: async () => { const reason = window.prompt("What needs to be fixed? (sent back to the cutting master)"); if (!reason || !reason.trim()) return { cancelled: true }; return supabase.rpc("reject_cutting", { p_id: c.id, p_reason: reason }); },
     }));
     data.purchase.forEach((r) => {
-      const mine = (role === "gm" && !r.gm_approved_at) || (["admin", "hr"].includes(role) && r.finance_approved_at && !r.admin_approved_at);
+      const mine = (role === "gm" && !r.gm_approved_at) || (role === "admin") || (role === "hr" && r.finance_approved_at && !r.admin_approved_at); // the Admin can approve at any stage
       if (!mine) return;
       out.push({
         key: "p" + r.id, type: "purchase", when: r.created_at, title: `${r.category}: ${r.item}`,

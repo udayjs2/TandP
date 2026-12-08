@@ -1150,3 +1150,21 @@ Also in v122: Floor monitor "Cutting team · today" panel — total pieces cut t
 ## v124 — Floor monitor fixes (no migration)
 - Ironing / Packaging / Cutting cards list everyone on the team (role contains Iron / Pack, or department Ironing & Packing), not only those marked present today; people not marked present are dimmed.
 - Team Lead names (and the Cutting Master) are bold green. The "Target · Today" line is bold: green when the line's pcs/hr meets the target, red when it does not.
+
+## v125 — Sales Manager assigns orders, commission % on the lead, Telugu quality printouts, Admin approvals (run migration_85.sql)
+- **Sales Manager** can assign an order to a salesperson: CRM & Sales → Sales Orders → "Assign order to salesperson" (order, salesperson, order value, commission %). Admin / HR / GM / PM can too; the Orders form has the same Commission % field. The Sales Manager now sees all leads, order values and commission.
+- **Commission %** is entered on the lead (Edit lead → "Commission % for the salesperson"; only Admin / HR / GM / PM / Sales Manager can set it — the salesperson sees it read-only). Orders linked to the lead use it. Commission = order value × % and is calculated **as soon as the customer agrees to the order agreement** (agreement "Agreed"); if the customer disagrees, the pending commission is removed. Orders with no % keep the old rule (combined value over the threshold). Approved / Paid commissions never change.
+- **Quality printouts**: Production → Quality → Gate 1 / Gate 2 lists have "All checks (n) — print each one in English or Telugu"; the print preview also has an English / తెలుగు switch (remembered). Telugu covers headings, every checklist line, results and signatures; free text typed by the inspector stays as typed. Noto Sans Telugu is loaded for print (falls back to the system Telugu font offline).
+- **Admin**: approves a purchase request at any stage (covers the General Manager and Finance steps still open; shown in Approvals at once). All other approvals (cutting, dispatch, assignments, extra requests, lot dispatch, quality gates, leave) already accepted Admin.
+
+## v126 — Commission % by Admin only, old threshold rule removed, Sales Manager earns commission, monthly target bonus (run migration_86.sql)
+- **Commission %** can now be set only by the **Admin** (on the lead, or in the order's salesperson link). The Sales Manager / HR / GM / PM can assign the salesperson but not the %. Commission = order value × % once the customer agrees to the order agreement; an order with no % earns nothing yet.
+- The **old rule** (combined orders over a threshold) is removed — its card, wording and "Rules" settings are gone, and old pending rows without a % are removed. Approved / Paid rows are untouched.
+- The **Sales Manager** is a salesperson too: he can assign himself to any order (Sales Orders → Assign order to salesperson, or on a lead) and earns commission like any salesperson.
+- **Monthly targets** (CRM & Sales → Commission → "Monthly targets & bonus"): the Admin sets a target per salesperson per month. Achieved = value of that person's orders the customer agreed to in the month. If achieved, a bonus of **5% of the target** is added to the **next month's** salary (Payroll shows it as a bonus line, and on the payslip / My Payslip). Bonus % is `commission_settings.target_bonus_pct` (default 5).
+
+## v127 — optional target bonus (Admin approval) + commission paid by investor
+Run `supabase/migration_87.sql` after migration_86.sql.
+- **Monthly target bonus is optional.** When a salesperson reaches the target, Commission → "Monthly targets & bonus" shows the 5% bonus as *not added to salary unless the Admin approves*. The Admin presses **Approve bonus** (or **Withdraw bonus approval**). Only approved bonuses reach next month's payroll / payslip. Default = nothing added.
+- **Per-order commission** stays as before: Admin enters the % on the lead/order; commission is calculated per salesperson per order once the customer agrees.
+- **Mark paid** (Admin): works from Pending or Approved; asks **which investor paid** (or "None — company funds"). It posts once to Finance → Expenditures (category Commission) with that investor, and the paid row shows "by <investor>".

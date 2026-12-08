@@ -129,7 +129,7 @@ export default function Orders({ profile }) {
       orderId = data?.id;
     }
     if (salesLink && orderId) {
-      const { data, error } = await supabase.rpc("set_order_sales", { p_order: orderId, p_salesperson: salesLink.salesperson || null, p_value: Number(salesLink.value) || 0, p_lead: null });
+      const { data, error } = await supabase.rpc("set_order_sales", { p_order: orderId, p_salesperson: salesLink.salesperson || null, p_value: Number(salesLink.value) || 0, p_lead: null, p_pct: salesLink.pct === "" || salesLink.pct == null ? null : Number(salesLink.pct) });
       if (error || !data?.ok) alert(`The order was saved, but linking it to the salesperson failed:\n${error?.message || data?.error} (run migration_40.sql if needed)`);
     }
     setModal(null);
@@ -474,7 +474,7 @@ export default function Orders({ profile }) {
         <div className="px-4 py-2 border-t border-stone-100 text-xs text-stone-500 flex justify-between"><span>Showing {shownOrders.length} of {baseList.length} {view === "active" ? "active" : "completed"} order{baseList.length === 1 ? "" : "s"}</span><span className="text-stone-400">Click ⌄ on a row for items, schedule and more actions</span></div>
       </div>
       </>)}
-      {modal && <OrderModal order={modal} rcaBlocked={!!modal.id && needsRca(modal)} onClose={() => setModal(null)} onSave={save} count={orders.length} canLinkSales={["admin", "gm", "pm"].includes(profile?.role)} />}
+      {modal && <OrderModal order={modal} rcaBlocked={!!modal.id && needsRca(modal)} onClose={() => setModal(null)} onSave={save} count={orders.length} canLinkSales={["admin", "hr", "gm", "pm", "sales_manager"].includes(profile?.role)} isAdmin={profile?.role === "admin"} />}
       {progressOrder && <ProgressModal order={progressOrder} onClose={() => setProgressOrder(null)} profile={profile} />}
       {deliveryOrder && <DeliveryModal order={deliveryOrder} onClose={() => setDeliveryOrder(null)} profile={profile} />}
       {rejectOrder && <CustomerRejectModal order={rejectOrder} onClose={() => setRejectOrder(null)} onDone={() => { setRejectOrder(null); load(); }} />}
@@ -490,14 +490,14 @@ export default function Orders({ profile }) {
   );
 }
 
-function OrderModal({ order, onClose, onSave, count, rcaBlocked, canLinkSales }) {
+function OrderModal({ order, onClose, onSave, count, rcaBlocked, canLinkSales, isAdmin }) {
   const [salespeople, setSalespeople] = useState([]);
-  const [sales, setSales] = useState({ salesperson: "", value: "", dirty: false });
+  const [sales, setSales] = useState({ salesperson: "", value: "", pct: "", dirty: false });
   useEffect(() => {
     if (!canLinkSales) return;
     supabase.from("employees").select("id, name, role, department, status").order("name").then(({ data }) => setSalespeople((data || []).filter((e) => e.status !== "Inactive" && isSalesStaff(e))));
-    if (order.id) supabase.from("order_sales").select("salesperson_id, order_value").eq("order_id", order.id).maybeSingle().then(({ data }) => {
-      if (data) setSales({ salesperson: data.salesperson_id || "", value: data.order_value || "", dirty: false });
+    if (order.id) supabase.from("order_sales").select("salesperson_id, order_value, commission_pct").eq("order_id", order.id).maybeSingle().then(({ data }) => {
+      if (data) setSales({ salesperson: data.salesperson_id || "", value: data.order_value || "", pct: data.commission_pct ?? "", dirty: false });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -540,7 +540,7 @@ function OrderModal({ order, onClose, onSave, count, rcaBlocked, canLinkSales })
           const cleanItems = items
             .filter((it) => it.description || it.quantity)
             .map((it) => ({ description: it.description, quantity: Number(it.quantity) || 0, ...(it.garment_type_id ? { garment_type_id: it.garment_type_id } : {}), ...(it.model ? { model: it.model } : {}), ...(it.added_by ? { added_by: it.added_by, added_by_role: it.added_by_role, added_at: it.added_at } : {}), ...(it.size_added_by ? { size_added_by: it.size_added_by, size_added_by_role: it.size_added_by_role, size_added_at: it.size_added_at } : {}), ...(it.size_mode && itemSizes(it).length ? { size_mode: it.size_mode, size_from: it.size_from ?? "", size_to: it.size_to ?? "", size_custom: it.size_custom || "" } : {}) }));
-          onSave({ ...f, items: cleanItems, daily_target: Number(f.daily_target) || 0, salesLink: canLinkSales && sales.dirty ? { salesperson: sales.salesperson, value: sales.value } : null });
+          onSave({ ...f, items: cleanItems, daily_target: Number(f.daily_target) || 0, salesLink: canLinkSales && sales.dirty ? { salesperson: sales.salesperson, value: sales.value, pct: isAdmin ? sales.pct : "" } : null });
         }}
       >
         <Field label="Order number">
@@ -550,7 +550,7 @@ function OrderModal({ order, onClose, onSave, count, rcaBlocked, canLinkSales })
           <input required className={inputCls} value={f.customer_name} onChange={(e) => setF({ ...f, customer_name: e.target.value })} />
         </Field>
         {canLinkSales && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className={`grid ${isAdmin ? "grid-cols-3" : "grid-cols-2"} gap-3`}>
             <Field label="Salesperson (for commission)">
               <select className={inputCls} value={sales.salesperson} onChange={(e) => setSales({ ...sales, salesperson: e.target.value, dirty: true })}>
                 <option value="">— none —</option>
@@ -560,6 +560,9 @@ function OrderModal({ order, onClose, onSave, count, rcaBlocked, canLinkSales })
             <Field label="Order value (₹)">
               <input type="number" min="0" className={inputCls} value={sales.value} onChange={(e) => setSales({ ...sales, value: e.target.value, dirty: true })} />
             </Field>
+            {isAdmin && <Field label="Commission %">
+              <input type="number" min="0" max="100" step="0.01" className={inputCls} value={sales.pct} onChange={(e) => setSales({ ...sales, pct: e.target.value, dirty: true })} placeholder="from lead" />
+            </Field>}
           </div>
         )}
 

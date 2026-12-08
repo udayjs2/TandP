@@ -1320,7 +1320,7 @@ export function PurchaseRequests({ profile }) {
           // approval chain: General Manager -> Finance -> Admin
           const canGm = isGM && !r.gm_approved_at;
           const canFin = isFinanceRole && !!r.gm_approved_at && !r.finance_approved_at;
-          const canAdmin = isAdminish && !!r.finance_approved_at && !r.admin_approved_at;
+          const canAdmin = role === "admin" ? r.status === "Pending" : isAdminish && !!r.finance_approved_at && !r.admin_approved_at; // the Admin can approve at any stage
           const canReject = (isGM || isFinanceRole || isAdminish) && r.status === "Pending";
           const canDelete = r.status === "Pending" && (role === "admin" || r.requested_by === profile?.id);
           return (

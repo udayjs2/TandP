@@ -91,7 +91,7 @@ export default function PrintPayslip({ employee, month, present, leaves, absent,
             )}
             {attBonus && (
               <tr className="border-b border-stone-200">
-                <td className="py-2">Attendance bonus — no leave or absence in {attBonus.label} (4 days)</td>
+                <td className="py-2">Bonus — {attBonus.label}</td>
                 <td className="text-right py-2">+{fmtMoney(attBonus.amount)}</td>
               </tr>
             )}

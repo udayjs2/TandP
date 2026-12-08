@@ -64,6 +64,13 @@ function AdminPayroll() {
       if (seq !== loadSeq.current) return;
       (cr || []).forEach((c) => { if (Number(c.amount) > 0) bonuses[c.employee_id] = { amount: Number(c.amount), label: `EL encashment ${Number(mk.slice(0, 4)) - 1}, ${Number(c.paid_days)} days` }; });
     }
+    // sales target bonus: earned last month, paid with this month's salary
+    const { data: sb } = await supabase.rpc("sales_bonus_due", { p_month: mk });
+    if (seq !== loadSeq.current) return;
+    (Array.isArray(sb) ? sb : []).forEach((b) => {
+      const cur = bonuses[b.employee_id];
+      bonuses[b.employee_id] = { amount: (cur?.amount || 0) + Number(b.amount), label: [cur?.label, b.label].filter(Boolean).join("; ") };
+    });
     setAttBonus(bonuses);
     setAttByEmp(byEmp);
     const rows = {};
@@ -161,7 +168,7 @@ function AdminPayroll() {
           <tbody className="divide-y divide-stone-100">
             {rows.filter(({ emp, entry, linkedProfile }) => matchQ(q, emp.name, emp.role, emp.designation, entry.status, linkedProfile?.full_name, linkedProfile?.email)).map(({ emp, att, entry, net, linkedProfile }) => (
               <tr key={emp.id} className="hover:bg-stone-50">
-                <td className="px-4 py-2.5 font-medium">{emp.name}{attBonus[emp.id] && <div className="text-[11px] font-normal text-emerald-700" data-testid={`attbonus-${emp.id}`}>+ {fmtMoney(attBonus[emp.id].amount)} attendance bonus ({attBonus[emp.id].label})</div>}</td>
+                <td className="px-4 py-2.5 font-medium">{emp.name}{attBonus[emp.id] && <div className="text-[11px] font-normal text-emerald-700" data-testid={`attbonus-${emp.id}`}>+ {fmtMoney(attBonus[emp.id].amount)} bonus ({attBonus[emp.id].label})</div>}</td>
                 <td className="px-4 py-2.5 text-right font-mono">{att.present}/{workingDays}</td>
                 <td className="px-4 py-2.5 text-right font-mono">
                   <button onClick={() => setCalFor(emp)} className={`inline-flex items-center gap-1 hover:underline ${att.off ? "text-amber-700 font-semibold" : ""}`} title="View attendance calendar" data-testid={`leaves-${emp.id}`}>
@@ -309,9 +316,14 @@ function MyPayroll({ profile }) {
     setAtt(counts);
     setMyRows(attRows || []);
     setMyBonus(null);
+    {
+      const { data: sb } = await supabase.rpc("sales_bonus_due", { p_month: mk });
+      const mineSb = (Array.isArray(sb) ? sb : []).filter((b) => b.employee_id === profile.employee_id).reduce((a, b) => a + Number(b.amount), 0);
+      if (mineSb > 0) setMyBonus({ amount: mineSb, label: "sales target achieved last month" });
+    }
     if (mk.endsWith("-01") && emp) {
       const { data: c } = await supabase.from("leave_carry").select("paid_days, amount").eq("employee_id", profile.employee_id).eq("year", Number(mk.slice(0, 4)) - 1).maybeSingle();
-      if (c && Number(c.amount) > 0) setMyBonus({ amount: Number(c.amount), label: `EL encashment ${Number(mk.slice(0, 4)) - 1}, ${Number(c.paid_days)} days` });
+      if (c && Number(c.amount) > 0) setMyBonus((cur) => ({ amount: Number(c.amount) + (cur?.amount || 0), label: [cur?.label, `EL encashment ${Number(mk.slice(0, 4)) - 1}, ${Number(c.paid_days)} days`].filter(Boolean).join("; ") }));
     }
     setEntry(pay || { bonus: 0, deductions: 0, status: "Pending" });
     setSettings(set || {});
@@ -351,7 +363,7 @@ function MyPayroll({ profile }) {
           <span className="text-right font-mono">{att.present} / {workingDays}</span>
           <span className="text-stone-500">Leave / absent days</span>
           <span className="text-right font-mono">{att.off}</span>
-          {myBonus && <><span className="text-stone-500">Attendance bonus ({myBonus.label})</span>
+          {myBonus && <><span className="text-stone-500">Bonus ({myBonus.label})</span>
           <span className="text-right font-mono text-emerald-700" data-testid="my-att-bonus">+{fmtMoney(myBonus.amount)}</span></>}
           <span className="text-stone-500">Bonus</span>
           <span className="text-right font-mono">{fmtMoney(entry.bonus)}</span>
