@@ -254,7 +254,7 @@ export default function Cutting({ profile }) {
             {orders.filter((o) => entries.some((e) => e.order_id === o.id)).map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
           </select>
           {canAddItems && <Btn variant="ghost" onClick={() => setItemModal(true)}><Plus size={15} /> Add item / size range to an order</Btn>}
-          {canApprove && <span data-testid="scan-bundle"><Btn variant="ghost" onClick={() => setScan({})}><ScanLine size={15} /> Scan bundle QR</Btn></span>}
+          {<span data-testid="scan-bundle"><Btn variant="ghost" onClick={() => setScan({})}><ScanLine size={15} /> Scan bundle QR</Btn></span>}
           {(isCuttingMaster || profile?.role === "pm") && (
             <Btn onClick={() => setModal({})}>
               <Scissors size={15} /> Log cutting count

@@ -1208,3 +1208,8 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 - **Reports → Received from Retail**: by day, payment mode, items sold, pending.
 - Settings (UPI ID, payee, shop details, default GST) under Retail → Configuration.
 - Test the QR once with a ₹1 invoice: some Paytm merchant QRs ignore the amount parameter.
+
+## v135 — In-app scan of cutting bundle QR (no migration)
+- Production → Cutting → **Scan bundle QR** is now available to everyone who can open Cutting (cutting master, cutters, PM, admin…), not only approvers.
+- Scanning uses the same scanner as barcodes: live camera (built-in detector or ZXing fallback), photo of the tag, USB scanner, or typing the 8-character code.
+- Shows cutting details (order, customer, item, date, status, size-wise pieces cut, handovers); approvers still get the count-and-approve view for pending bundles.

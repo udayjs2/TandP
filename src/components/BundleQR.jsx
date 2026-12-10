@@ -1,3 +1,4 @@
+import ScanBox from "./ScanBox";
 import { useEffect, useRef, useState } from "react";
 import { Printer, ScanLine, Check, X, Truck, Trash2 } from "lucide-react";
 import { supabase } from "../supabaseClient";
@@ -112,46 +113,22 @@ export function BundleScan({ entries, orderOf, sizeLabel, profile, canApprove, h
   const [entryId, setEntryId] = useState(null);
   const [manual, setManual] = useState("");
   const [err, setErr] = useState("");
-  const [cam, setCam] = useState(false);
-  const videoRef = useRef(null);
   const find = (parsed) => {
     const e = entries.find((x) => bundleCode(x) === parsed.code);
     if (!e) { setErr(`No cutting entry found for bundle ${parsed.code}. (Is it already deleted?)`); return; }
-    setErr(""); setInfo(parsed); setEntryId(e.id); setCam(false);
+    setErr(""); setInfo(parsed); setEntryId(e.id);
   };
   useEffect(() => { if (initial) find(initial); /* eslint-disable-next-line */ }, []);
-  // camera scanning (Chrome / Android). Elsewhere: use the phone camera app — the QR opens this screen — or type the code.
-  useEffect(() => {
-    if (!cam) return undefined;
-    let stop = false, stream = null, timer = null;
-    (async () => {
-      try {
-        if (!("BarcodeDetector" in window)) { setErr("This browser can't scan inside the app. Scan the tag with the phone's camera app (the link opens here), or type the bundle code."); setCam(false); return; }
-        const det = new window.BarcodeDetector({ formats: ["qr_code"] });
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
-        const tick = async () => {
-          if (stop) return;
-          try { const r = await det.detect(videoRef.current); if (r[0]) { const p = parseBundleText(r[0].rawValue); if (p) { find(p); return; } } } catch { /* keep trying */ }
-          timer = setTimeout(tick, 300);
-        };
-        tick();
-      } catch (e) { setErr("Couldn't open the camera: " + (e.message || e)); setCam(false); }
-    })();
-    return () => { stop = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
-    // eslint-disable-next-line
-  }, [cam]);
+  // ScanBox does the camera (built-in detector or ZXing fallback), photo of the tag, USB scanner and typing
+  const onScan = (text) => { const p = parseBundleText(text); p ? find(p) : setErr("That QR is not a cutting bundle tag."); };
 
   const entry = entries.find((e) => e.id === entryId);
   return (
-    <Modal title={entry ? `Verify bundle #${bundleCode(entry)}` : "Scan bundle QR"} onClose={onClose}>
+    <Modal title={entry ? `Bundle #${bundleCode(entry)} — cutting details` : "Scan bundle QR"} onClose={onClose}>
       <div className="p-4 space-y-3" data-testid="bundle-scan">
         {!entry && <>
-          <p className="text-xs text-stone-500">Scan the QR on the bundle tag, or type the 8-character bundle code printed on it.</p>
-          {cam && <video ref={videoRef} className="w-full rounded-lg bg-black aspect-video" playsInline muted />}
-          <div className="flex gap-2 flex-wrap"><Btn onClick={() => { setErr(""); setCam(!cam); }}><ScanLine size={14} /> {cam ? "Stop camera" : "Scan with camera"}</Btn></div>
-          <div className="flex gap-2"><input className={inputCls} value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Bundle code, e.g. 3FA81C2D" data-testid="bundle-code-input" />
-            <span data-testid="bundle-code-go"><Btn onClick={() => { const p = parseBundleText(manual); p ? find(p) : setErr("That isn't a bundle code."); }}>Open</Btn></span></div>
+          <p className="text-xs text-stone-500">Point the camera at the QR on the bundle tag (or take a photo of it, use a USB scanner, or type the 8-character bundle code) to see the cutting details.</p>
+          <ScanBox onScan={onScan} placeholder="Bundle code, e.g. 3FA81C2D — then Enter" />
           {err && <p className="text-xs text-rose-700">{err}</p>}
         </>}
         {entry && <Verify entry={entry} info={info} order={orderOf(entry.order_id)} sizeLabel={sizeLabel} canApprove={canApprove} profile={profile}
@@ -196,6 +173,8 @@ function Verify({ entry, info, order, sizeLabel, canApprove, profile, rows, team
           <span data-testid="verify-approve"><Btn disabled={!(allMatch && orderOk)} onClick={async () => { await onApprove(entry); }}><Check size={13} /> Count matches — Approve</Btn></span>
         </div>
       </>}
+      {!(pending && canApprove) && <table className="w-full text-sm" data-testid="bundle-sizes"><thead><tr className="text-xs text-stone-500"><th className="text-left">Size</th><th className="text-right">Pieces cut</th></tr></thead>
+        <tbody>{sizes.map(([k, v]) => <tr key={k} className="border-t border-stone-100"><td className="py-1">{sizeLabel(k)}</td><td className="py-1 text-right font-mono">{v}</td></tr>)}<tr className="border-t border-stone-300 font-semibold"><td>Total</td><td className="text-right font-mono">{total}</td></tr></tbody></table>}
       {pending && !canApprove && <p className="text-xs text-stone-500">Waiting for the production manager to verify this bundle.</p>}
       {entry.status === "Approved" && <HandoverPanel entry={entry} rows={rows} teamLeads={teamLeads} profile={profile} canAdd={["admin", "hr", "gm", "pm", "cutting_master", "cutting"].includes(profile?.role)} onChanged={onChanged} />}
       {entry.status === "Rejected" && <p className="text-xs text-rose-700">Rejected: {entry.reject_reason || "—"}</p>}
