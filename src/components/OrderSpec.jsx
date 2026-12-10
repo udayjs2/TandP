@@ -148,7 +148,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
     for (const l of rows) {
       const d = draft[l.id];
       const { error } = await supabase.from("purchase_requests").insert({
-        category: l.group === "Fabric" ? "Fabric" : "Accessories",
+        category: l.group === "Fabric" ? "Fabric" : /collar/i.test(l.group || "") || /collar|cuff/i.test(l.label || "") ? "Collar & Cuffs" : "Accessories",
         item: l.label, quantity: Number(d.qty), unit: d.unit || l.unit, amount: Number(d.amount) || 0, vendor: d.vendor || null,
         order_id: order.id, notes: `For ${order.order_number}: needs ${l.requiredCmp} ${l.haveUnit || l.unit}, in stock ${l.have}. Estimated from the order spec.`,
         requested_by: profile.id, requested_by_name: profile.name || null,

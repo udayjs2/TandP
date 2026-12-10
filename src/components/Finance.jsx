@@ -1223,7 +1223,8 @@ function PaymentModal({ order, profile, onClose, onChanged }) {
 
 
 // ==================== PURCHASE REQUESTS ====================
-const PR_CATEGORIES = ["Fabric", "Machine", "Spare Parts", "Accessories", "Other"];
+const PR_CATEGORIES = ["Fabric", "Machine", "Spare Parts", "Accessories", "Collar & Cuffs", "Other"];
+const isCollarCuff = (row) => row.category === "Collar & Cuffs" || (row.category === "Accessories" && /collar|cuff/i.test(row.item || "")); // goes to the Collar & Cuffs module, not Thread / Elastic / Accessories
 const PR_STATUS_COLORS = {
   Pending: "bg-amber-100 text-amber-800",
   Approved: "bg-emerald-100 text-emerald-800",
@@ -1424,6 +1425,8 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
   const [f, setF] = useState({ category: "Fabric", item: "", size: "", quantity: "", unit: "", amount: "", vendor: "", order_id: "", investor_id: "", notes: "" });
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // typing "collar" / "cuff" under Accessories moves the request to Collar & Cuffs so it is stocked in that module
+  const setItem = (e) => { const item = e.target.value; setF({ ...f, item, category: f.category === "Accessories" && /collar|cuff/i.test(item) ? "Collar & Cuffs" : f.category }); };
 
   const save = async (e) => {
     e.preventDefault();
@@ -1431,7 +1434,7 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
     const { error } = await supabase.from("purchase_requests").insert({
       category: f.category,
       item: f.item,
-      size: f.category === "Accessories" && f.size.trim() ? f.size.trim() : null,
+      size: (f.category === "Accessories" || f.category === "Collar & Cuffs") && f.size.trim() ? f.size.trim() : null,
       quantity: f.quantity === "" ? null : Number(f.quantity),
       unit: f.unit || null,
       amount: Number(f.amount) || 0,
@@ -1457,9 +1460,12 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
           </select>
         </Field>
         <Field label="Item">
-          <input required className={inputCls} value={f.item} onChange={set("item")}
-            placeholder={f.category === "Accessories" ? "e.g. Elastic 20mm, collar cups, buttons" : f.category === "Machine" ? "e.g. JUKI single needle" : f.category === "Fabric" ? "e.g. Single jersey, navy" : "Item name"} />
+          <input required className={inputCls} value={f.item} onChange={setItem}
+            placeholder={f.category === "Collar & Cuffs" ? "e.g. Collar & cuff set, white" : f.category === "Accessories" ? "e.g. Elastic 20mm, collar cups, buttons" : f.category === "Machine" ? "e.g. JUKI single needle" : f.category === "Fabric" ? "e.g. Single jersey, navy" : "Item name"} />
         </Field>
+        {f.category === "Collar & Cuffs" && (
+          <Field label="Size (12–20)"><input className={inputCls} value={f.size} onChange={set("size")} placeholder="e.g. 16" /></Field>
+        )}
         {f.category === "Accessories" && (
           <Field label="Size (collar & cuffs: e.g. 16 in / M · elastic: width · thread: count)"><input className={inputCls} value={f.size} onChange={set("size")} placeholder="e.g. Collar 7 in, Cuff 4.5 in" /></Field>
         )}
@@ -1629,7 +1635,10 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
     id: "", fabric_type: "", color: "", weight_gsm: "", kg: "", meters: "",
     category: /collar|cuff/i.test(row.item || "") ? "Collar & Cuffs" : "Elastic", name: "", size: row.size || "", unit: row.unit || "", quantity: row.quantity ?? "",
     model: "JUKI", model_other: "", machine_type: row.item || "", machine_id: "", part_name: row.item || "",
+    cc_kind: /cuff/i.test(row.item || "") && !/collar/i.test(row.item || "") ? "cuff" : /collar/i.test(row.item || "") && !/cuff/i.test(row.item || "") ? "collar" : "both",
+    cc_size: (String(row.size || "").match(/\d+/) || [""])[0], cc_color: "", cc_tipping: "none", cc_tip1: "", cc_tip2: "",
   });
+  const cc = isCollarCuff(row);
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setInv({ ...inv, [k]: e.target.value });
 
@@ -1654,6 +1663,12 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
     if (row.category === "Fabric") {
       if (mode === "existing" && !inv.id) return alert("Select which fabric stock to add to.");
       payload = { mode, id: inv.id, fabric_type: inv.fabric_type, color: inv.color, weight_gsm: inv.weight_gsm, kg: num(inv.kg) ?? 0, meters: num(inv.meters) ?? 0 };
+    } else if (cc) {
+      if (!(Number(inv.cc_size) >= 12 && Number(inv.cc_size) <= 20)) return alert("Enter the collar / cuff size (12 to 20).");
+      if (!inv.cc_color.trim()) return alert("Enter the colour.");
+      if (inv.cc_tipping !== "none" && !inv.cc_tip1.trim()) return alert("Enter the tipping colour.");
+      if (inv.cc_tipping === "double" && !inv.cc_tip2.trim()) return alert("Enter the second tipping colour.");
+      payload = { mode: "collar_cuff", kind: inv.cc_kind, size: inv.cc_size, color: inv.cc_color, tipping_type: inv.cc_tipping, tip1: inv.cc_tip1, tip2: inv.cc_tip2, quantity: Math.floor(num(recvQty) ?? num(inv.quantity) ?? 0) };
     } else if (row.category === "Accessories") {
       if (mode === "existing" && !inv.id) return alert("Select which item to add to.");
       payload = { mode, id: inv.id, category: inv.category, name: inv.name, size: inv.size, unit: inv.unit, quantity: num(inv.quantity) ?? 0 };
@@ -1686,7 +1701,7 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
           <Field label="Ordered quantity"><div className="text-sm py-2">{row.quantity ?? "—"}{row.unit ? ` ${row.unit}` : ""}</div></Field>
         </div>
 
-        {(row.category === "Fabric" || row.category === "Accessories") && (
+        {(row.category === "Fabric" || (row.category === "Accessories" && !cc)) && (
           <Field label="Add to">
             <select className={inputCls} value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="existing">Existing inventory entry</option>
@@ -1718,7 +1733,21 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
           </>
         )}
 
-        {row.category === "Accessories" && (
+        {cc && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 mb-3" data-testid="recv-collar-cuffs">
+            <p className="text-xs text-stone-600 mb-2">This goes into the <b>Collar &amp; Cuffs</b> module (Inventory → Collar &amp; Cuffs), not Threads / Elastic / Accessories. The quantity received above is added to that size and colour.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="What was received"><select className={inputCls} value={inv.cc_kind} onChange={set("cc_kind")}><option value="both">Collar + cuff sets (adds to both)</option><option value="collar">Collars only</option><option value="cuff">Cuffs only</option></select></Field>
+              <Field label="Size (12–20)"><input required type="number" min="12" max="20" className={inputCls} value={inv.cc_size} onChange={set("cc_size")} /></Field>
+              <Field label="Colour"><input required className={inputCls} value={inv.cc_color} onChange={set("cc_color")} placeholder="e.g. White" /></Field>
+              <Field label="Tipping"><select className={inputCls} value={inv.cc_tipping} onChange={set("cc_tipping")}><option value="none">No tipping</option><option value="single">Single tipping</option><option value="double">Double tipping</option></select></Field>
+              {inv.cc_tipping !== "none" && <Field label={inv.cc_tipping === "double" ? "Tipping colour 1" : "Tipping colour"}><input className={inputCls} value={inv.cc_tip1} onChange={set("cc_tip1")} /></Field>}
+              {inv.cc_tipping === "double" && <Field label="Tipping colour 2"><input className={inputCls} value={inv.cc_tip2} onChange={set("cc_tip2")} /></Field>}
+            </div>
+          </div>
+        )}
+
+        {row.category === "Accessories" && !cc && (
           <>
             {mode === "existing" ? (
               <Field label="Item">
@@ -1731,7 +1760,7 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Category">
                   <select className={inputCls} value={inv.category} onChange={set("category")}>
-                    {["Thread", "Elastic", "Collar & Cuffs", "Accessory", "Other"].map((c) => <option key={c}>{c}</option>)}
+                    {["Thread", "Elastic", "Accessory", "Other"].map((c) => <option key={c}>{c}</option>)}
                   </select>
                 </Field>
                 <Field label="Item name"><input required className={inputCls} value={inv.name} onChange={set("name")} placeholder="e.g. Collar & cuff set, navy" /></Field>

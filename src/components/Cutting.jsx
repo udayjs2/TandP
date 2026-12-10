@@ -248,17 +248,17 @@ export default function Cutting({ profile }) {
       {searchBar}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-lg font-semibold">{view === "pending" ? "Cutting — pending review" : view === "approved" ? "Approved cutting" : "Rejected cutting (sent back to the cutting master)"}</h2>
-        <div className="flex gap-2 flex-wrap">
-          <select className="border border-stone-300 rounded-lg px-2 py-2 text-sm bg-white" value="" onChange={(e) => e.target.value && setPrintOrder(e.target.value)} aria-label="Print cutting sheet">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:flex-wrap [&_button]:w-full sm:[&_button]:w-auto [&_button]:justify-center">
+          <select className="col-span-2 sm:col-span-1 w-full min-w-0 max-w-full sm:w-auto border border-stone-300 rounded-lg px-2 py-2 text-sm bg-white" value="" onChange={(e) => e.target.value && setPrintOrder(e.target.value)} aria-label="Print cutting sheet">
             <option value="">Print cutting sheet…</option>
             {orders.filter((o) => entries.some((e) => e.order_id === o.id)).map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
           </select>
           {canAddItems && <Btn variant="ghost" onClick={() => setItemModal(true)}><Plus size={15} /> Add item / size range to an order</Btn>}
           {<span data-testid="scan-bundle"><Btn variant="ghost" onClick={() => setScan({})}><ScanLine size={15} /> Scan bundle QR</Btn></span>}
           {(isCuttingMaster || profile?.role === "pm") && (
-            <Btn onClick={() => setModal({})}>
+            <span className="col-span-2 sm:col-span-1"><Btn onClick={() => setModal({})}>
               <Scissors size={15} /> Log cutting count
-            </Btn>
+            </Btn></span>
           )}
         </div>
       </div>
@@ -266,7 +266,7 @@ export default function Cutting({ profile }) {
       {dupGroups.map((list) => (
         <div key={list[0].id} className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-merge-banner>
           <span><b>{list.length} entries</b> for {orderLabel(list[0].order_id)} · {list[0].item_description} · {list[0].cut_date}. If this is one cut made from different fabrics, merge them so the pieces are counted once; if they are different cuts, choose No and each stays as its own count.</span>
-          <span className="flex gap-2 items-center"><span className="text-stone-500">Merge into one entry?</span>
+          <span className="grid grid-cols-2 gap-2 items-center w-full sm:w-auto sm:flex [&_button]:w-full sm:[&_button]:w-auto [&_button]:justify-center"><span className="col-span-2 sm:col-span-1 text-stone-500">Merge into one entry?</span>
             <Btn variant="ghost" onClick={() => mergeGroup(list)}>Yes, merge</Btn>
             <Btn variant="ghost" onClick={() => keepSeparate(list)} data-testid="keep-separate">No, keep separate</Btn></span>
         </div>
@@ -390,7 +390,7 @@ export default function Cutting({ profile }) {
               )}
 
               {entry.status === "Approved" && <div className="mb-3"><HandoverPanel entry={entry} rows={handovers.filter((h) => h.cutting_entry_id === entry.id)} teamLeads={teamLeads} profile={profile} canAdd={canResend} onChanged={load} /></div>}
-              <div className="flex gap-2 flex-wrap">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&_button]:w-full sm:[&_button]:w-auto [&_button]:justify-center">
                 {entry.status !== "Rejected" && (isCuttingMaster || canApprove) && <span data-testid={`print-tag-${entry.id}`}><Btn variant="ghost" onClick={() => setTagEntry(entry)}><QrCode size={13} /> Print QR tag</Btn></span>}
                 {entry.status === "Submitted" && canApprove && <span data-testid={`verify-${entry.id}`}><Btn variant="ghost" onClick={() => setScan({ initial: { code: String(entry.id).slice(0, 8).toUpperCase() } })}><ScanLine size={13} /> Verify bundle</Btn></span>}
                 {entry.status === "Submitted" && canApprove && (

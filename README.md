@@ -1213,3 +1213,12 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 - Production → Cutting → **Scan bundle QR** is now available to everyone who can open Cutting (cutting master, cutters, PM, admin…), not only approvers.
 - Scanning uses the same scanner as barcodes: live camera (built-in detector or ZXing fallback), photo of the tag, USB scanner, or typing the 8-character code.
 - Shows cutting details (order, customer, item, date, status, size-wise pieces cut, handovers); approvers still get the count-and-approve view for pending bundles.
+
+## v136 — Collar & cuff purchases go to the Collar & Cuffs module (run `supabase/migration_93.sql` after 92)
+- New purchase-request category **Collar & Cuffs**. Typing "collar"/"cuff" under Accessories switches it automatically; order-spec shortage requests for collar & cuff sets also use it.
+- Goods received: asks collar/cuff/both, size 12–20, colour and tipping, then adds the received quantity to Inventory → Collar & Cuffs (same size+colour+tipping merges). Old Accessories requests whose item says collar/cuff behave the same when received.
+- Approved collar/cuff purchases are booked as Raw Material expenditure like accessories. The Thread/Elastic/Accessories "new entry" list no longer offers Collar & Cuffs.
+
+## v137 — Cutting screen mobile alignment (no migration)
+- Print-cutting-sheet dropdown no longer overflows the phone screen (it pushed the page wider than the viewport).
+- On phones the toolbar, merge banner and each cutting card's action buttons sit in a tidy two-column grid with equal-width buttons; desktop layout unchanged.
