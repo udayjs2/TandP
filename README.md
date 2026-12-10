@@ -1181,3 +1181,30 @@ No migration. Quality → Gate 1 and Gate 2 lists: each order now has **Print fi
 Run `supabase/migration_89.sql` after migration_88.sql (85–88 must already be run).
 - Commission → new **Orders & commission** table: every order assigned to a salesperson with the Admin's %, the expected commission and its status (No % set yet / Waiting for customer agreement / Pending / Approved / Paid). Previously a commission only appeared after the customer agreed, so orders with a % looked "missing".
 - Changing the salesperson on an order now moves its commission to the new person. An Approved commission goes back to Pending (needs re-approval); a Paid one stays with the person who was paid.
+
+## v131 — T-shirt type, collar type, pant/shorts patch (Order spec)
+No migration (the spec is stored as JSON).
+- **T-shirt:** new *T-shirt type* (Crew neck, Round neck, V-neck, Scoop, Polo, Henley, Collar, Plain, Graphic, Striped, Pocket, Ringer, Oversized, Slim fit, Long sleeve, Longline, Crop, Muscle) and *Collar type* (round/V/scoop rib, polo flat-knit, polo with tipping, shirt collar, mandarin, henley, boat neck, hooded, none).
+- **Pant / shorts / skirt:** new **Patch** option — patch type (logo, woven label, embroidered, rubber/PVC, badge, leather), shape (round / square / rectangle), position (side hip, thigh, back pocket, knee, front waistband) and **patch colour**. Drawn on the garment picture, shown as a colour chip, printed on the job card / order print, and added to the materials list as "Patch — … pcs".
+
+## v132 — cutting bundle QR tag, scan-to-verify approval, hand-over to team lead
+Run `supabase/migration_90.sql` after migration_89.sql (creates `cutting_handovers` + the add / remove RPCs).
+- **Print QR tag** (Cutting → every Submitted / Approved entry): a bundle tag with a QR (order, count, sizes, a link into the app), order no., customer, item, size-wise table, total, cut date, cutter, 8-character bundle code and signature lines. Choose 1–6 copies. QR is generated in the app (no new package).
+- **Scan bundle QR / Verify bundle** (Production Manager / Admin / GM / HR): scan with the in-app camera (Chrome / Android), with the phone camera app (the QR opens the app on this bundle after login) or type the bundle code. The screen shows order, item and the size-wise cut counts; the PM enters the counted pieces per size and ticks that the order/item match. **Approve is enabled only when every size matches**; otherwise Reject & send back as before. It warns if the printed tag no longer matches the entry (count edited after printing) or belongs to another order.
+- **Hand over to stitching team lead** (approved bundles; cutting master / cutter / PM / Admin): choose the team leader (employees with role Team Lead, or type a name) and the count; several partial hand-overs are allowed, never more than the cut total. Shows "handed over X of Y — Z still with cutting". Only PM / Admin / GM / HR can remove a hand-over.
+
+## v133 — all items & sizes in first-piece check; per-size barcodes for finished goods
+Run `supabase/migration_91.sql` after migration_90.sql.
+- **Quality → Gate 1:** the inspection screen now shows every item and every size of the order (sizes from the order's size details + the cutting plan) as tap-to-select chips; green = that size's first piece is already checked. The item / size dropdowns also show "n/N sizes checked" and "✓ checked". The blank first-piece print sheet now prints one sheet per item × size.
+- **Finished goods → Print barcodes…:** pick ONE item of the order (or All items) from the list; a **separate barcode is generated for every size** of that item (sizes from the order's size details, the cutting plan and the cutting master's size-wise entries; copies = pieces cut for that size). Also a printer icon on each item row. Items with no sizes still get one barcode.
+- Scanning a size barcode (IN / OUT) adds to the item's stock as before and records the size; the item row shows per-size scan counts.
+
+## v134 — Retail module (run `supabase/migration_92.sql` after 91)
+- New top-level **Retail** module (navy, Odoo-style top bar): Dashboard · New sale · Invoices · Customers · Reporting · Configuration. Access: admin, finance, gm, pm, hr, sales_manager, sales (grantable per user).
+- **New sale**: scan school-uniform barcodes (order-item / per-size barcodes or own-product barcodes) — many items per bill, repeat scan = +1, editable qty/rate/GST, manual lines. Creating the invoice deducts stock.
+- **Invoice** carries a UPI QR (`paytmqr5d4wiq@ptys`, ROYAL DINIYS) with the invoice amount filled in; print/share A4. **Mark payment received** (UPI/Cash/Card + reference) stamps it PAID.
+- Retail Dashboard shows received today / this month / total and awaiting payment.
+- **Finance → Overview**: total revenue now includes "received from Retail".
+- **Reports → Received from Retail**: by day, payment mode, items sold, pending.
+- Settings (UPI ID, payee, shop details, default GST) under Retail → Configuration.
+- Test the QR once with a ₹1 invoice: some Paytm merchant QRs ignore the amount parameter.

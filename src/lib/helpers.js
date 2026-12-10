@@ -324,6 +324,7 @@ export const MODULE_ROLES = {
   hr: EVERYONE,
   sales: ["admin", "sales", "sales_manager"],
   inventory: ["admin", "hr", "gm", "pm", "cutting_master", "finance", "tl"],
+  retail: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales"],
   approvals: ["admin", "gm", "pm"],
   finance: ["admin", "finance"],
   reports: ["admin", "quality_manager", "sales", "sales_manager", "finance"],
@@ -337,6 +338,7 @@ export const GRANTABLE_MODULES = [
   { id: "sales", label: "CRM & Sales" },
   { id: "inventory", label: "Inventory & Procurement" },
   { id: "finance", label: "Finance & Accounts" },
+  { id: "retail", label: "Retail" },
   { id: "reports", label: "Reports & Analytics" },
   { id: "approvals", label: "Approvals" },
 ];

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, X, AlertTriangle, CheckCircle2, Scissors, Trash2, Send, History, Plus } from "lucide-react";
+import { BundleTag, BundleScan, HandoverPanel, parseBundleText } from "./BundleQR";
+import { Check, X, AlertTriangle, CheckCircle2, Scissors, Trash2, Send, History, Plus, QrCode, ScanLine } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { todayStr } from "../lib/helpers";
@@ -68,6 +69,10 @@ export default function Cutting({ profile }) {
   const [q, setQ] = useState("");
   const [resendEntry, setResendEntry] = useState(null);
   const [fabrics, setFabrics] = useState([]);
+  const [handovers, setHandovers] = useState([]);
+  const [teamLeads, setTeamLeads] = useState([]);
+  const [tagEntry, setTagEntry] = useState(null);
+  const [scan, setScan] = useState(null); // { initial } — scan / verify a bundle
   const [usage, setUsage] = useState([]); // fabric lines per cutting entry
   const [view, setView] = useState("pending"); // pending | approved | rejected | damage | master
   const [damage, setDamage] = useState([]);
@@ -80,7 +85,7 @@ export default function Cutting({ profile }) {
   const canLogDamage = ["admin", "hr", "gm", "pm", "tl", "cutting_master", "cutting"].includes(profile?.role);
 
   const load = async () => {
-    const [{ data: ord }, { data: ent }, { data: fab }, { data: lg }, { data: dm }, { data: us }, { data: pl }, { data: sp }] = await Promise.all([
+    const [{ data: ord }, { data: ent }, { data: fab }, { data: lg }, { data: dm }, { data: us }, { data: pl }, { data: sp }, { data: ho }, { data: tls }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, items").not("status", "in", '(Completed,Shipped,"Rejected by Customer")'),
       supabase.from("cutting_entries").select("*").order("cut_date", { ascending: false }),
       supabase.from("inventory_fabric").select("id, fabric_type, color, weight_gsm, stock_kg, stock_meters").order("fabric_type"),
@@ -89,7 +94,11 @@ export default function Cutting({ profile }) {
       supabase.from("fabric_usage").select("id, cutting_entry_id, fabric_id, kg_used, meters_used, part, restored").not("cutting_entry_id", "is", null),
       supabase.from("order_cutting_plans").select("*").order("sent_at", { ascending: false }),
       supabase.from("order_specs").select("order_id, spec"),
+      supabase.from("cutting_handovers").select("*").order("handed_at"),
+      supabase.from("employees").select("id, name, role, status").eq("role", "Team Lead"),
     ]);
+    setHandovers(ho || []);
+    setTeamLeads((tls || []).filter((t) => (t.status || "Active") === "Active").sort((a, b) => a.name.localeCompare(b.name)));
     setPlans(pl || []);
     setSpecs(Object.fromEntries((sp || []).map((r) => [r.order_id, r.spec])));
     setUsage(us || []);
@@ -110,9 +119,20 @@ export default function Cutting({ profile }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "cutting_damage" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "fabric_usage" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "order_cutting_plans" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "cutting_handovers" }, load)
       .subscribe();
     return () => supabase.removeChannel(ch);
   }, []);
+
+  // opened from a scanned bundle QR (phone camera -> app link): go straight to verifying that bundle
+  useEffect(() => {
+    if (!entries.length || scan) return;
+    try {
+      const raw = sessionStorage.getItem("tp_bundle"); if (!raw) return;
+      sessionStorage.removeItem("tp_bundle"); window.history.replaceState({}, "", window.location.pathname);
+      const p = parseBundleText(raw); if (p) setScan({ initial: p });
+    } catch { /* ignore */ }
+  }, [entries.length]); // eslint-disable-line
 
   const orderLabel = (id) => {
     const o = orders.find((x) => x.id === id);
@@ -147,6 +167,7 @@ export default function Cutting({ profile }) {
     load();
   };
 
+  const orderOf = (id) => orders.find((x) => x.id === id);
   const approve = async (entry) => {
     const { error } = await supabase
       .from("cutting_entries")
@@ -233,6 +254,7 @@ export default function Cutting({ profile }) {
             {orders.filter((o) => entries.some((e) => e.order_id === o.id)).map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
           </select>
           {canAddItems && <Btn variant="ghost" onClick={() => setItemModal(true)}><Plus size={15} /> Add item / size range to an order</Btn>}
+          {canApprove && <span data-testid="scan-bundle"><Btn variant="ghost" onClick={() => setScan({})}><ScanLine size={15} /> Scan bundle QR</Btn></span>}
           {(isCuttingMaster || profile?.role === "pm") && (
             <Btn onClick={() => setModal({})}>
               <Scissors size={15} /> Log cutting count
@@ -367,7 +389,10 @@ export default function Cutting({ profile }) {
                 </div>
               )}
 
+              {entry.status === "Approved" && <div className="mb-3"><HandoverPanel entry={entry} rows={handovers.filter((h) => h.cutting_entry_id === entry.id)} teamLeads={teamLeads} profile={profile} canAdd={canResend} onChanged={load} /></div>}
               <div className="flex gap-2 flex-wrap">
+                {entry.status !== "Rejected" && (isCuttingMaster || canApprove) && <span data-testid={`print-tag-${entry.id}`}><Btn variant="ghost" onClick={() => setTagEntry(entry)}><QrCode size={13} /> Print QR tag</Btn></span>}
+                {entry.status === "Submitted" && canApprove && <span data-testid={`verify-${entry.id}`}><Btn variant="ghost" onClick={() => setScan({ initial: { code: String(entry.id).slice(0, 8).toUpperCase() } })}><ScanLine size={13} /> Verify bundle</Btn></span>}
                 {entry.status === "Submitted" && canApprove && (
                   <>
                     <Btn variant="ghost" onClick={() => setRejectEntry(entry)}>
@@ -408,6 +433,9 @@ export default function Cutting({ profile }) {
       {printOrder && <OrderPrintModal orderId={printOrder} mode="cutting" onClose={() => setPrintOrder(null)} />}
       {itemModal && <AddItemModal orders={orders} onClose={() => setItemModal(false)} onSaved={load} />}
       {modal && <CuttingModal orders={orders} fabrics={fabrics} usage={usage} profile={profile} onClose={() => setModal(null)} onSaved={load} />}
+      {tagEntry && <BundleTag entry={tagEntry} orderNo={orderOf(tagEntry.order_id)?.order_number} customer={orderOf(tagEntry.order_id)?.customer_name} sizeLabel={sizeLabel} onClose={() => setTagEntry(null)} />}
+      {scan && <BundleScan entries={entries} orderOf={orderOf} sizeLabel={sizeLabel} profile={profile} canApprove={canApprove} handovers={handovers} teamLeads={teamLeads} initial={scan.initial}
+        onApprove={async (e) => { await approve(e); }} onReject={(e) => { setScan(null); setRejectEntry(e); }} onChanged={load} onClose={() => setScan(null)} />}
       {resendEntry && <CuttingModal orders={orders} fabrics={fabrics} usage={usage} profile={profile} entry={resendEntry} onClose={() => setResendEntry(null)} onSaved={() => { load(); setView("pending"); }} />}
       {rejectEntry && <RejectModal entry={rejectEntry} orderLabel={orderLabel(rejectEntry.order_id)} onClose={() => setRejectEntry(null)} onSaved={load} />}
       {completeEntry && <CompleteSizesModal entry={completeEntry} onClose={() => setCompleteEntry(null)} onSaved={load} />}

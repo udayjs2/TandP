@@ -1,4 +1,4 @@
-import { LayoutDashboard, Users2, Factory, ClipboardCheck, Users, Boxes, Landmark, Truck, CalendarRange, Activity, Gauge, TrendingUp, Hourglass, UserCheck, Scale, Presentation, Wallet } from "lucide-react";
+import { LayoutDashboard, Users2, Factory, ClipboardCheck, Users, Boxes, Landmark, Truck, CalendarRange, Activity, Gauge, TrendingUp, Hourglass, UserCheck, Scale, Presentation, Wallet, Store } from "lucide-react";
 import ModuleShell from "./ModuleShell";
 import Insights from "./Insights";
 import QuarterlyReport from "./QuarterlyReport";
@@ -21,6 +21,7 @@ import CostVariance from "./reports/CostVariance";
 import DeliveryPerformance from "./reports/DeliveryPerformance";
 import ManagementPresentation from "./reports/ManagementPresentation";
 import ExpenseReview from "./reports/ExpenseReview";
+import RetailReport from "./reports/RetailReport";
 
 export default function Reports({ profile }) {
   const role = profile?.role;
@@ -35,6 +36,7 @@ export default function Reports({ profile }) {
     { id: "inventory", label: "Inventory & Procurement", icon: Boxes, roles: [...FULL, "gm", "pm"], render: () => <InventoryReport /> },
     { id: "dress-inventory", label: "Dress Inventory", icon: Boxes, roles: [...FULL, "gm", "pm", "finance"], render: () => <DressInventory /> },
     { id: "fabric-yield", label: "Fabric Yield & Forecast", icon: Boxes, roles: [...FULL, "gm", "pm"], render: () => <FabricYield /> },
+    { id: "retail", label: "Received from Retail", icon: Store, roles: ["admin", "finance", "gm", "pm"], render: () => <RetailReport /> },
     { id: "finance", label: "Finance & Profitability", icon: Landmark, roles: ["admin", "finance"], render: () => <FinanceReport /> },
     { id: "delivery", label: "Delivery & Fulfilment", icon: Truck, roles: [...FULL, "gm", "pm", "tl"], render: () => <DeliveryReport /> },
     { id: "periods", label: "Quarterly, Half-yearly & Yearly", icon: CalendarRange, roles: ["admin", "finance"], render: () => <QuarterlyReport /> },

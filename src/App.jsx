@@ -2,12 +2,13 @@ import { loadHolidays } from "./lib/holidays";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
-  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Ruler,
+  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler,
 } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
 import Header from "./components/Header";
 import Dashboard from "./components/Dashboard";
+import Retail from "./components/Retail";
 import { ReceivedPopup } from "./components/ReceivedMaterials";
 import Employees from "./components/Employees";
 import Orders from "./components/Orders";
@@ -55,12 +56,16 @@ const TABS = [
   { id: "sales", label: "CRM & Sales", icon: Handshake, roles: MODULE_ROLES.sales },
   { id: "inventory", label: "Inventory & Procurement", icon: Boxes, roles: MODULE_ROLES.inventory },
   { id: "finance", label: "Finance & Accounts", icon: Landmark, roles: MODULE_ROLES.finance },
+  { id: "retail", label: "Retail", icon: Store, roles: MODULE_ROLES.retail },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, roles: MODULE_ROLES.approvals },
   { id: "reports", label: "Reports & Analytics", icon: LineChart, roles: MODULE_ROLES.reports },
   // AI Factory Manager menu hidden for now. To re-enable, uncomment the next line:
   // { id: "ai", label: "AI Factory Manager", icon: Bot, roles: ["admin", "gm", "pm"] },
   { id: "users", label: "User Management", icon: ShieldCheck, roles: MODULE_ROLES.users },
 ];
+
+// a scanned cutting-bundle QR opens the app with ?b=… — remember it through login and open the Cutting screen
+try { if (new URLSearchParams(window.location.search).get("b")) sessionStorage.setItem("tp_bundle", window.location.search); } catch { /* ignore */ }
 
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined = loading, null = logged out
@@ -99,6 +104,7 @@ export default function App() {
 
   // garment names make cutting counts like KURTI-XL readable everywhere
   useEffect(() => { if (profile?.id) { loadGarmentNames(); loadHolidays(supabase); } }, [profile?.id]);
+  useEffect(() => { try { if (profile?.id && sessionStorage.getItem("tp_bundle")) setTab("production"); } catch { /* ignore */ } }, [profile?.id]);
   useEffect(() => {
     if (!profile?.id) {
       setGrants([]);
@@ -187,11 +193,12 @@ export default function App() {
       <Header tabs={visibleTabs} tab={activeTab} setTab={setTab} profile={profile} onLogout={logout} saving={false} />
       <main className="max-w-6xl mx-auto px-4 py-6">
         {activeTab === "dashboard" && <Dashboard profile={profile} />}
-        {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} />}
+        {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} initial={(() => { try { return sessionStorage.getItem("tp_bundle") ? "cutting" : undefined; } catch { return undefined; } })()} />}
         {activeTab === "hr" && <ModuleShell title="HR & Workforce Management" subtitle="Employees, attendance, leave, payroll and staff advances." tabs={pick("hr", hrTabs)} />}
         {activeTab === "sales" && <SalesTeam profile={profile} />}
         {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Leave, cutting, purchase, dispatch and order-plan approvals waiting for you." tabs={[{ id: "approvals", label: "Approvals", icon: ClipboardCheck, render: () => <Approvals profile={profile} /> }]} />}
         {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} />}
+        {activeTab === "retail" && <Retail profile={profile} />}
         {activeTab === "finance" && <Finance profile={profile} />}
         {activeTab === "reports" && <Reports profile={profile} />}
         {activeTab === "ai" && <AiManager profile={profile} />}

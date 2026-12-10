@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Printer, Plus, Minus, PackageCheck, Download } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, inputCls, Btn } from "./ui";
+import { Card, inputCls, Btn, Modal } from "./ui";
 import BarcodeView from "./BarcodeView";
 import ScanBox from "./ScanBox";
 import LabelPrintModal from "./LabelPrintModal";
+import { itemSizes } from "../lib/garments";
+import { sortSizes } from "../lib/measurements";
+import { toPlain } from "./SizePlan";
 
 const n0 = (v) => Math.round(Number(v) || 0);
 
@@ -18,11 +21,21 @@ export default function FinishedGoods() {
   const [msg, setMsg] = useState(null);
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [labelLines, setLabelLines] = useState(null);
+  const [pickFor, setPickFor] = useState(null);       // { order, item? } — choose which item to print barcodes for
+  const [src, setSrc] = useState({ orders: [], cuts: [], plans: [], sizeLog: [] });
 
   const load = async () => {
     const { data, error: err } = await supabase.rpc("fg_items", { p_order: null });
     if (err) setError(err.message + " (run migration_64.sql)"); else setError("");
     setItems(Array.isArray(data) ? data : []);
+    // sizes of each item: from the order (size details), the cutting plan and the cutting master's size-wise entries
+    const [{ data: od }, { data: ce }, { data: pl }, { data: sl }] = await Promise.all([
+      supabase.from("orders").select("id, items"),
+      supabase.from("cutting_entries").select("order_id, item_description, sizes, status"),
+      supabase.from("order_cutting_plans").select("order_id, item_description, sizes"),
+      supabase.from("finished_goods_log").select("order_id, item_description, size, kind, qty").not("size", "is", null),
+    ]);
+    setSrc({ orders: od || [], cuts: ce || [], plans: pl || [], sizeLog: sl || [] });
   };
   useEffect(() => {
     load();
@@ -52,10 +65,10 @@ export default function FinishedGoods() {
     if (err) return setMsg({ bad: true, text: err.message });
     if (data?.kind !== "order_item") return setMsg({ bad: true, text: `Unknown barcode ${code}. Print the barcode from this page first.` });
     const it = data.item;
-    const { data: r, error: e2 } = await supabase.rpc("fg_add", { p_order: it.order_id, p_item: it.item_description, p_kind: mode, p_qty: 1, p_note: null, p_source: "scan" });
+    const { data: r, error: e2 } = await supabase.rpc("fg_add", { p_order: it.order_id, p_item: it.item_description, p_kind: mode, p_qty: 1, p_note: null, p_source: "scan", p_size: data.size || null });
     if (e2 || !r?.ok) return setMsg({ bad: true, text: e2?.message || r?.error });
-    setMsg({ bad: false, text: `${it.order_number} · ${it.item_description}: ${mode === "in" ? "+1 made" : "−1 dispatched"} → balance ${n0(r.item.balance)}` });
-    setLog((l) => [{ t: new Date().toLocaleTimeString(), code, mode, text: `${it.order_number} ${it.item_description}` }, ...l].slice(0, 8));
+    setMsg({ bad: false, text: `${it.order_number} · ${it.item_description}${data.size ? ` · size ${data.size}` : ""}: ${mode === "in" ? "+1 made" : "−1 dispatched"} → balance ${n0(r.item.balance)}` });
+    setLog((l) => [{ t: new Date().toLocaleTimeString(), code, mode, text: `${it.order_number} ${it.item_description}${data.size ? " · " + data.size : ""}` }, ...l].slice(0, 8));
     load();
   };
 
@@ -65,6 +78,36 @@ export default function FinishedGoods() {
     if (!s || !(qty > 0)) return;
     const { data, error: err } = await supabase.rpc("fg_add", { p_order: it.order_id, p_item: it.item_description, p_kind: kind, p_qty: qty, p_note: null, p_source: "manual" });
     if (err || !data?.ok) return alert(err?.message || data?.error);
+    load();
+  };
+  // [{ size, qty }] for one item — every size on the order / plan / cutting entries, qty = pieces cut (else planned, else 1)
+  const sizesFor = (orderId, item) => {
+    const od = src.orders.find((x) => x.id === orderId);
+    const it = (od?.items || []).find((i) => i.description === item.item_description);
+    const cut = {}, plan = {};
+    src.cuts.filter((c) => c.order_id === orderId && c.item_description === item.item_description && c.status !== "Rejected").forEach((c) => Object.entries(toPlain(c.sizes)).forEach(([k, v]) => { cut[k] = (cut[k] || 0) + (Number(v) || 0); }));
+    src.plans.filter((c) => c.order_id === orderId && c.item_description === item.item_description).forEach((c) => Object.entries(toPlain(c.sizes)).forEach(([k, v]) => { plan[k] = (plan[k] || 0) + (Number(v) || 0); }));
+    const names = sortSizes([...new Set([...itemSizes(it), ...Object.keys(plan), ...Object.keys(cut)].map(String))]);
+    return names.map((z) => ({ size: z, qty: Math.max(1, Math.round(cut[z] || plan[z] || 1)) }));
+  };
+  // labels for the chosen items: one barcode per size when sizes are known, otherwise one for the whole item
+  const makeLabelsFor = async (o, chosen, perSize) => {
+    const lines = [];
+    const base = await supabase.rpc("ensure_order_barcodes", { p_order: o.id });
+    const itemCodes = Array.isArray(base.data) ? base.data : [];
+    for (const it of chosen) {
+      const sizes = perSize ? sizesFor(o.id, it) : [];
+      if (sizes.length) {
+        const { data, error: err } = await supabase.rpc("ensure_item_size_barcodes", { p_order: o.id, p_item_index: Number(it.item_index), p_sizes: sizes.map((x) => x.size) });
+        if (err) { alert(err.message + " (run migration_91.sql)"); return; }
+        (Array.isArray(data) ? data : []).forEach((b) => lines.push({ code: b.code, title: `${o.number} · ${it.item_description} · ${b.size}`, sub: `${o.customer} · Size ${b.size}`, copies: sizes.find((x) => x.size === b.size)?.qty || 1 }));
+      } else {
+        const b = itemCodes.find((x) => Number(x.item_index) === Number(it.item_index));
+        if (b) lines.push({ code: b.code, title: `${o.number} · ${it.item_description}`, sub: o.customer, copies: Math.max(1, Math.round(it.ordered || 1)) });
+      }
+    }
+    setPickFor(null);
+    setLabelLines(lines);
     load();
   };
   const makeLabels = async (o) => {
@@ -107,7 +150,7 @@ export default function FinishedGoods() {
                 <div className="text-xs text-stone-500">{o.status} · ordered {n0(o.ordered)} · made {n0(o.made)} · dispatched {n0(o.dispatched)} · <b className="text-stone-800">balance in store {n0(o.balance)}</b></div>
               </div>
               <div className="flex gap-1.5 flex-wrap">
-                                <Btn variant="ghost" onClick={() => makeLabels(o)}><Printer size={13} /> Print barcodes</Btn>
+                                <span data-testid={`fg-print-${o.id}`}><Btn variant="ghost" onClick={() => setPickFor({ order: o })}><Printer size={13} /> Print barcodes…</Btn></span>
                 {o.items.some((i) => !i.barcode) && <Btn variant="ghost" onClick={() => showCode(o)}>Generate barcodes</Btn>}
               </div>
             </div>
@@ -117,12 +160,14 @@ export default function FinishedGoods() {
                 <tbody>
                   {o.items.map((i) => (
                     <tr key={i.item_index} className="border-b border-stone-100">
-                      <td className="py-1.5">{i.item_description}</td>
+                      <td className="py-1.5">{i.item_description}{(() => { const m = {}; src.sizeLog.filter((l) => l.order_id === o.id && l.item_description === i.item_description).forEach((l) => { const e = (m[l.size] = m[l.size] || { in: 0, out: 0 }); e[l.kind] += Number(l.qty) || 0; });
+                        const ks = sortSizes(Object.keys(m)); return ks.length ? <span className="block text-[10px] text-stone-400 font-mono">{ks.map((k) => `${k}: +${m[k].in} −${m[k].out}`).join(" · ")}</span> : null; })()}</td>
                       <td className="text-right font-mono">{n0(i.ordered)}</td><td className="text-right font-mono text-stone-500">{n0(i.stitched)}</td>
                       <td className="text-right font-mono">{n0(i.made)}</td><td className="text-right font-mono">{n0(i.dispatched)}</td>
                       <td className={`text-right font-mono font-semibold ${Number(i.balance) > 0 ? "text-emerald-700" : ""}`}>{n0(i.balance)}</td>
                       <td className="pl-3 text-[11px] font-mono text-stone-500">{i.barcode || "—"}</td>
                       <td className="text-right whitespace-nowrap">
+                        <button onClick={() => setPickFor({ order: o, item: i })} title="Print barcodes for this item (one per size)" className="p-1 text-stone-400 hover:text-indigo-700" data-testid={`fg-print-item-${i.item_index}`}><Printer size={14} /></button>
                         <button onClick={() => adjust(i, "in")} title="Add made" className="p-1 text-stone-400 hover:text-emerald-700"><Plus size={14} /></button>
                         <button onClick={() => adjust(i, "out")} title="Dispatch out" className="p-1 text-stone-400 hover:text-amber-700"><Minus size={14} /></button>
                       </td>
@@ -135,7 +180,33 @@ export default function FinishedGoods() {
         ))}
         {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm"><PackageCheck className="mx-auto mb-1" size={20} />No orders to show.</Card>}
       </div>
+      {pickFor && <PrintPicker order={pickFor.order} first={pickFor.item} sizesFor={(it) => sizesFor(pickFor.order.id, it)} onPrint={(chosen, perSize) => makeLabelsFor(pickFor.order, chosen, perSize)} onClose={() => setPickFor(null)} />}
       {labelLines && <LabelPrintModal lines={labelLines} onClose={() => setLabelLines(null)} />}
     </div>
+  );
+}
+
+// choose ONE item (or all) of the order and print its barcodes — a separate barcode for each size of the item
+function PrintPicker({ order, first, sizesFor, onPrint, onClose }) {
+  const [pick, setPick] = useState(first ? String(first.item_index) : String(order.items[0]?.item_index));
+  const [perSize, setPerSize] = useState(true);
+  const chosen = pick === "all" ? order.items : order.items.filter((i) => String(i.item_index) === pick);
+  return (
+    <Modal title={`Print barcodes — ${order.number}`} onClose={onClose}>
+      <div className="p-4 space-y-3" data-testid="fg-picker">
+        <p className="text-xs text-stone-500">Select the item to print. A separate barcode is made for each size of the item (sizes from the order and the cutting master's size-wise entries).</p>
+        <div className="space-y-1.5">
+          {order.items.map((i) => { const sz = sizesFor(i); return (
+            <label key={i.item_index} className={`flex items-start gap-2 border rounded-lg p-2 cursor-pointer ${pick === String(i.item_index) ? "border-indigo-400 bg-indigo-50" : "border-stone-200"}`}>
+              <input type="radio" name="fg-item" className="mt-1" checked={pick === String(i.item_index)} onChange={() => setPick(String(i.item_index))} data-item-radio={i.item_index} />
+              <span className="text-sm"><b>{i.item_description}</b> <span className="text-xs text-stone-500">ordered {n0(i.ordered)}</span>
+                <span className="block text-xs text-stone-500">{sz.length ? `${sz.length} sizes: ${sz.map((x) => `${x.size} ×${x.qty}`).join(", ")}` : "no sizes entered yet — one barcode for the whole item"}</span></span>
+            </label>); })}
+          {order.items.length > 1 && <label className="flex items-center gap-2 text-sm text-stone-600 px-2"><input type="radio" name="fg-item" checked={pick === "all"} onChange={() => setPick("all")} /> All items</label>}
+        </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={perSize} onChange={(e) => setPerSize(e.target.checked)} /> Separate barcode for each size</label>
+        <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><span data-testid="fg-picker-go"><Btn disabled={!chosen.length} onClick={() => onPrint(chosen, perSize)}><Printer size={14} /> Generate labels</Btn></span></div>
+      </div>
+    </Modal>
   );
 }

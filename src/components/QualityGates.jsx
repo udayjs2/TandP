@@ -6,6 +6,7 @@ import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg } from "./GarmentArt";
 import { toPlain, totalOf } from "./SizePlan";
 import { sortSizes } from "../lib/measurements";
+import { itemSizes } from "../lib/garments";
 import { CHECK_TE, SECTION_TE, UI_TE } from "../lib/gateTelugu";
 import { kindOf, checklistKind, KIND_LABEL, g1Checks, defaultChart, DEFAULT_TOL, G2_SECTIONS, G2_CHECKS, SEVERITY, aqlPlan } from "../lib/orderSpec";
 
@@ -210,7 +211,7 @@ export function GateList({ gate, profile }) {
         );
       })}
       {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">{filter === "Awaiting" ? (gate === "G1" ? "No first piece is waiting for a check. The team lead requests it from Production flow." : "Nothing is waiting for Gate 2. It opens after the Production Manager approves the team lead's quantity.") : "No orders in this list."}</Card>}
-      {form && (gate === "G1" ? <Gate1Modal order={form} spec={specs[form.id]?.spec || {}} plans={plans.filter((p) => p.order_id === form.id)} onClose={() => setForm(null)} onSaved={load} /> : <Gate2Modal order={form} flow={flowOf(flows, form.id)} spec={specs[form.id]?.spec || {}} plans={plans.filter((p) => p.order_id === form.id)} onClose={() => setForm(null)} onSaved={load} />)}
+      {form && (gate === "G1" ? <Gate1Modal order={form} done={mine(form)} spec={specs[form.id]?.spec || {}} plans={plans.filter((p) => p.order_id === form.id)} onClose={() => setForm(null)} onSaved={load} /> : <Gate2Modal order={form} flow={flowOf(flows, form.id)} spec={specs[form.id]?.spec || {}} plans={plans.filter((p) => p.order_id === form.id)} onClose={() => setForm(null)} onSaved={load} />)}
       {report && <GateReport {...report} spec={specs[report.order.id]?.spec || {}} photos={specs[report.order.id]?.photos || {}} onClose={() => setReport(null)} />}
     </div>
   );
@@ -260,18 +261,22 @@ const measureSummary = (rows) => {
 const packMeasure = (item, size, rows) => rows.filter((r) => (r.actual || []).some((x) => x !== "")).map((r) => ({ item, size, point: r.point, chart: Number(r.chart), tol: Number(r.tol), actual: (r.actual || []).filter((x) => x !== "").map(Number), ok: (r.actual || []).filter((x) => x !== "").every((x) => Math.abs(Number(x) - Number(r.chart)) <= Number(r.tol) + 1e-9) }));
 // A BLANK inspection sheet for the paper trail: the team prints it (English / Telugu), the inspector fills and signs it by hand,
 // and the result is then entered / approved in the system.
+// every size of an order item: the sizes entered on the order + the cutting plan
+export const sizesOfItem = (order, plans, desc) => {
+  const it = (order.items || []).find((i) => i.description === desc);
+  const plan = plans.find((p) => p.item_description === desc);
+  return sortSizes([...new Set([...itemSizes(it), ...Object.keys(toPlain(plan?.sizes))].map(String))]);
+};
 const blankSheets = (order, gate, plans, flow) => {
   const base = { id: `blank-${gate}`, blank: true, gate, decision: "", comments: "" };
   if (gate === "G1") {
     const items = order.items || [];
-    return items.map((it, n) => {
+    return items.flatMap((it, n) => {
       const kind = kindOf(it.description);
-      const plan = plans.find((p) => p.item_description === it.description);
-      const sizes = sortSizes(Object.keys(toPlain(plan?.sizes)));
-      const sz = sizes[Math.floor(sizes.length / 2)] || "";
-      return { ...base, id: `blank-G1-${n}`, item_description: it.description, size: sz,
+      const sizes = sizesOfItem(order, plans, it.description);
+      return (sizes.length ? sizes : [""]).map((sz, k) => ({ ...base, id: `blank-G1-${n}-${k}`, item_description: it.description, size: sz,
         checks: g1Checks(checklistKind(it.description)).map((c) => ({ key: c.key, label: c.label, result: "" })),
-        measurements: chartRows(kind, sz).map((r) => ({ point: r.point, chart: r.chart, tol: r.tol, actual: [] })) };
+        measurements: chartRows(kind, sz).map((r) => ({ point: r.point, chart: r.chart, tol: r.tol, actual: [] })) }));
     });
   }
   const lot = totalOf(flow?.tl_completed) || (order.items || []).reduce((t, i) => t + (Number(i.quantity) || 0), 0);
@@ -283,13 +288,14 @@ const blankSheets = (order, gate, plans, flow) => {
 };
 
 // ---------------------------------------------------------------------------------------------------- Gate 1
-function Gate1Modal({ order, spec, plans, onClose, onSaved }) {
+function Gate1Modal({ order, spec, plans, done = [], onClose, onSaved }) {
   const garmentItems = (order.items || []).filter((i) => kindOf(i.description) !== "other");
   const [itemDesc, setItemDesc] = useState((garmentItems[0] || order.items?.[0])?.description || "");
   const kind = kindOf(itemDesc);
   const plan = plans.find((p) => p.item_description === itemDesc);
-  const sizeOpts = sortSizes(Object.keys(toPlain(plan?.sizes)));
+  const sizeOpts = sizesOfItem(order, plans, itemDesc);
   const [size, setSize] = useState("");
+  const checkedKey = (d, z) => done.some((c) => c.item_description === d && String(c.size) === String(z));
   const sz = size || sizeOpts[Math.floor(sizeOpts.length / 2)] || "";
   const ckind = checklistKind(itemDesc);
   const defs = g1Checks(ckind);
@@ -322,11 +328,21 @@ function Gate1Modal({ order, spec, plans, onClose, onSaved }) {
   };
   return (
     <WideModal title={`Gate 1 — first piece — ${order.order_number}`} onClose={onClose}>
+      <div className="mb-3 rounded-lg border border-stone-200 bg-stone-50 p-2.5" data-testid="g1-coverage">
+        <div className="text-xs font-medium text-stone-600 mb-1">All items &amp; sizes of this order — tap a size to inspect it (<span className="text-emerald-700">green = first piece checked</span>)</div>
+        {(order.items || []).map((i) => { const all = sizesOfItem(order, plans, i.description); return (
+          <div key={i.description} className="flex flex-wrap items-center gap-1 text-xs mb-1">
+            <span className="font-medium w-full sm:w-44 truncate">{i.description}</span>
+            {all.length ? all.map((z) => <button type="button" key={z} onClick={() => { setItemDesc(i.description); setSize(z); }} data-size-chip={`${i.description}|${z}`}
+              className={`px-1.5 py-0.5 rounded border ${checkedKey(i.description, z) ? "bg-emerald-100 border-emerald-300 text-emerald-800" : "bg-white border-stone-300 text-stone-700"} ${itemDesc === i.description && sz === z ? "ring-2 ring-indigo-400" : ""}`}>{z}</button>)
+              : <span className="text-stone-400">no sizes entered yet</span>}
+          </div>); })}
+      </div>
       <div className="grid md:grid-cols-[1fr_auto] gap-4 mb-3">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Garment inspected"><select className={inputCls} value={itemDesc} onChange={(e) => { setItemDesc(e.target.value); setSize(""); }} aria-label="Garment">{(order.items || []).map((i) => <option key={i.description}>{i.description}</option>)}</select></Field>
+          <Field label="Garment inspected"><select className={inputCls} value={itemDesc} onChange={(e) => { setItemDesc(e.target.value); setSize(""); }} aria-label="Garment">{(order.items || []).map((i) => { const all = sizesOfItem(order, plans, i.description); const n = all.filter((z) => checkedKey(i.description, z)).length; return <option key={i.description} value={i.description}>{i.description}{all.length ? ` (${n}/${all.length} sizes checked)` : ""}</option>; })}</select></Field>
           <Field label="Size of this piece">
-            {sizeOpts.length ? <select className={inputCls} value={sz} onChange={(e) => setSize(e.target.value)} aria-label="Size">{sizeOpts.map((x) => <option key={x}>{x}</option>)}</select> : <input className={inputCls} value={size} onChange={(e) => setSize(e.target.value)} placeholder="e.g. 34" aria-label="Size" />}
+            {sizeOpts.length ? <select className={inputCls} value={sz} onChange={(e) => setSize(e.target.value)} aria-label="Size">{sizeOpts.map((x) => <option key={x} value={x}>{x}{checkedKey(itemDesc, x) ? "  ✓ checked" : ""}</option>)}</select> : <input className={inputCls} value={size} onChange={(e) => setSize(e.target.value)} placeholder="e.g. 34" aria-label="Size" />}
           </Field>
         </div>
         {s && s.enabled !== false && kind !== "other" && (

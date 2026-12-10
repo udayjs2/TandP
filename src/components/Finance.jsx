@@ -61,7 +61,7 @@ function Overview() {
   const [stats, setStats] = useState(null);
 
   const load = async () => {
-    const [{ data: investments }, { data: expenditures }, { data: invoices }, { data: orderPayments }, { data: finance }, { data: loans }, { data: loanPayments }] = await Promise.all([
+    const [{ data: investments }, { data: expenditures }, { data: invoices }, { data: orderPayments }, { data: finance }, { data: loans }, { data: loanPayments }, { data: retailPaid }] = await Promise.all([
       supabase.from("investments").select("amount"),
       supabase.from("expenditures").select("amount, investor_id"),
       supabase.from("invoices").select("amount").neq("invoice_type", "proforma"),
@@ -69,6 +69,7 @@ function Overview() {
       supabase.from("order_finance").select("*"),
       supabase.from("loans").select("*"),
       supabase.from("loan_payments").select("loan_id, amount"),
+      supabase.from("retail_invoices").select("total, paid_amount").eq("status", "Paid"), // table missing before migration_92 → null data, treated as 0
     ]);
     const totalCashInvestments = (investments || []).reduce((s, r) => s + Number(r.amount || 0), 0);
     const investorFundedExpenditure = (expenditures || []).filter((r) => r.investor_id).reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -78,7 +79,8 @@ function Overview() {
     // revenue on top of it — an invoice's amount already represents the
     // full order value, with the advance simply deducted to show what's
     // still owed (Balance Due).
-    const totalRevenue = (invoices || []).reduce((s, r) => s + Number(r.amount || 0), 0);
+    const retailReceived = (retailPaid || []).reduce((s, r) => s + Number(r.paid_amount ?? r.total ?? 0), 0);
+    const totalRevenue = (invoices || []).reduce((s, r) => s + Number(r.amount || 0), 0) + retailReceived;
     const totalAdvancePending = (orderPayments || []).reduce((s, r) => s + Number(r.amount || 0), 0);
     const totalOrderCosts = (finance || []).reduce(
       (s, r) => s + Number(r.raw_material_cost || 0) + Number(r.labor_cost || 0) + Number(r.overhead_cost || 0),
@@ -96,6 +98,7 @@ function Overview() {
       totalInvested: totalCashInvestments + investorFundedExpenditure,
       totalExpenditure,
       totalRevenue,
+      retailReceived,
       totalAdvancePending,
       totalOrderCosts,
       totalLoanOutstanding,
@@ -118,7 +121,7 @@ function Overview() {
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Total invested" value={fmtMoney(stats.totalInvested)} icon={Landmark} sub="Includes investor-funded purchases" />
-        <StatCard label="Total revenue (invoiced)" value={fmtMoney(stats.totalRevenue)} icon={TrendingUp} tone="good" />
+        <StatCard label="Total revenue (invoiced + retail)" value={fmtMoney(stats.totalRevenue)} icon={TrendingUp} tone="good" sub={stats.retailReceived ? `incl. ${fmtMoney(stats.retailReceived)} received from Retail` : undefined} />
         <StatCard label="Total expenditure" value={fmtMoney(stats.totalExpenditure)} icon={Wallet} />
         <StatCard label="Raw material + labor costs" value={fmtMoney(stats.totalOrderCosts)} />
       </div>

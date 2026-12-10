@@ -85,6 +85,20 @@ export function TeeArt({ spec = {}, width = 220 }) {
   );
 }
 
+// a sewn-on patch (logo / badge) in its colour, at the chosen place on a pant or shorts
+const PATCH_POS = { pant: { hip: [86, 74], thigh: [84, 130], back_pocket: [96, 60], knee: [82, 156], waist_front: [120, 38] }, short: { hip: [90, 78], thigh: [88, 108], back_pocket: [98, 74], knee: [88, 126], waist_front: [120, 58] }, skirt: { hip: [92, 90], thigh: [92, 120], back_pocket: [100, 90], knee: [92, 150], waist_front: [120, 56] } };
+function patchShape(o, shape, scale = 1) {
+  if (!o.patch) return null;
+  const pos = (PATCH_POS[shape] || PATCH_POS.pant)[o.patch_place] || (PATCH_POS[shape] || PATCH_POS.pant).hip;
+  const col = o.patch_color_hex || hexFor(o.patch_color, "#e8e8e8");
+  const [x, y] = pos, r = 9 * scale;
+  return <g data-patch={o.patch_shape || "round"}>
+    {(o.patch_shape || "round") === "round" ? <><circle cx={x} cy={y} r={r} fill={col} stroke="#2b2b2b" strokeWidth="1" /><circle cx={x} cy={y} r={r - 3} fill="none" stroke="#2b2b2b" strokeWidth=".6" opacity=".6" /></>
+      : o.patch_shape === "square" ? <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx="1.5" fill={col} stroke="#2b2b2b" strokeWidth="1" />
+      : <rect x={x - r * 1.3} y={y - r * 0.75} width={r * 2.6} height={r * 1.5} rx="1.5" fill={col} stroke="#2b2b2b" strokeWidth="1" />}
+  </g>;
+}
+
 export function PantArt({ spec = {}, width = 170 }) {
   const body = hx(spec, "color", "#8a8a8a");
   const stripe = spec.stripes ? hx(spec, "stripe_color", "#d0302f") : null;
@@ -107,6 +121,7 @@ export function PantArt({ spec = {}, width = 170 }) {
         const dx = 5 + i * 5.2;
         return <g key={i}>{ln(seamL(dx), stripe, 3.2, `sl${i}`)}{ln(mirror(seamL(dx)), stripe, 3.2, `sr${i}`)}</g>;
       })}
+      {patchShape(spec, "pant", 0.9)}
     </svg>
   );
 }
@@ -181,6 +196,7 @@ export function OtherArt({ other = {}, width = 170 }) {
     <svg viewBox="0 0 240 232" width={width} role="img" aria-label={`${otherLabel(other)} sketch`} data-shape={shape}>
       {g}
       {stripes && <g data-garment-stripes="1">{stripes}</g>}
+      {patchShape(other, shape === "short" ? "short" : shape === "skirt" ? "skirt" : "pant")}
       {caption && <text x="120" y="226" textAnchor="middle" fontSize="13" fontWeight="600" fill="#444">{caption.length > 26 ? caption.slice(0, 25) + "…" : caption}</text>}
     </svg>
   );
@@ -220,7 +236,7 @@ export function swatchesFor(kind, s = {}) {
       s.tee_stripes ? [`Stripes ×${s.tee_stripe_count || 1} (${{ chest: "chest", sleeves: "sleeves", both: "chest + sleeves" }[s.tee_stripe_place || "chest"]})`, s.tee_stripe_color, s.tee_stripe_color_hex] : null,
     ].filter(Boolean);
   }
-  if (kind === "pant") return [["Pant", s.color, s.color_hex], s.stripes ? ["Stripes", s.stripe_color, s.stripe_color_hex] : null, s.piping ? ["Piping", s.piping_color, s.piping_color_hex] : null].filter(Boolean);
+  if (kind === "pant") return [["Pant", s.color, s.color_hex], s.patch ? [`Patch (${s.patch_type || "patch"})`, s.patch_color, s.patch_color_hex] : null, s.stripes ? ["Stripes", s.stripe_color, s.stripe_color_hex] : null, s.piping ? ["Piping", s.piping_color, s.piping_color_hex] : null].filter(Boolean);
   return [];
 }
 

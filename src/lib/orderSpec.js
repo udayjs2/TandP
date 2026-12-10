@@ -49,6 +49,13 @@ export const otherDefaultQty = (o, items = []) => Number(otherItemOf(o, items)?.
 export const BOTTOM_SHAPES = ["short", "skirt", "pant"];
 export const isBottom = (o) => BOTTOM_SHAPES.includes(shapeFor(o));
 export const STRIPE_PLACES = { bottom: [["side", "Side stripe (each side)"], ["hem", "Hem band"]], top: [["chest", "Across the chest"], ["sleeves", "On the sleeves"], ["both", "Chest and sleeves"]] };
+// T-shirt types, collar types and trouser / shorts patches (order spec)
+export const TSHIRT_TYPES = ["Crew neck", "Round neck", "V-neck", "Scoop neck", "Polo T-shirt", "Henley T-shirt", "Collar T-shirt", "Plain T-shirt", "Graphic T-shirt", "Striped T-shirt", "Pocket T-shirt", "Ringer T-shirt", "Oversized T-shirt", "Slim fit T-shirt", "Long sleeve T-shirt", "Longline T-shirt", "Crop T-shirt", "Muscle T-shirt"];
+export const COLLAR_TYPES = ["Round neck rib (crew)", "V-neck rib", "Scoop neck rib", "Polo collar (flat knit)", "Polo collar with tipping", "Shirt collar (spread)", "Mandarin / band collar", "Henley (placket, no collar)", "Boat neck", "Hooded", "No collar (sleeveless / muscle)"];
+export const PATCH_TYPES = ["Logo patch", "Woven label patch", "Embroidered patch", "Rubber / PVC patch", "Badge / emblem", "Leather patch"];
+export const PATCH_SHAPES = [["round", "Round"], ["square", "Square"], ["rect", "Rectangle"]];
+export const PATCH_PLACES = [["hip", "Side hip (below the waist)"], ["thigh", "Thigh"], ["back_pocket", "Back pocket"], ["knee", "Knee"], ["waist_front", "Front waistband"]];
+export const patchText = (o = {}) => o.patch ? `${o.patch_type || "Patch"}, ${(PATCH_SHAPES.find(([v]) => v === o.patch_shape) || PATCH_SHAPES[0])[1].toLowerCase()}, ${(PATCH_PLACES.find(([v]) => v === o.patch_place) || PATCH_PLACES[0])[1].toLowerCase()} — ${o.patch_color || "colour?"}` : "";
 export const stripePlace = (o = {}) => { const list = STRIPE_PLACES[isBottom(o) ? "bottom" : "top"]; return list.some(([v]) => v === o.stripe_place) ? o.stripe_place : list[0][0]; };
 
 // ---------------------------------------------------------------- colours
@@ -226,7 +233,7 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       split.forEach((sp) => add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric${split.length > 1 ? ` (${sp.part})` : ""} — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${sp.color || ""}`.replace(/\s+/g, " ").trim(),
         required: round(kg * sp.share, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: sp.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null }));
       const tipTxt = tshirt.tipping ? ` — collar ${collarTipType(tshirt) === "double" ? "double " : ""}${collarTipColor(tshirt)} tipping, cuffs ${cuffTipType(tshirt) === "double" ? "double " : ""}${cuffTipColor(tshirt)} tipping` : "";
-      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_color || tshirt.color || "colour?"}${tipTxt}`.replace(/\s+/g, " "),
+      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_type ? tshirt.collar_type + ", " : ""}${tshirt.collar_color || tshirt.color || "colour?"}${tipTxt}`.replace(/\s+/g, " "),
         required: up(total * BOM.tshirt.collarSets * (1 + ACC_SPARE)), unit: "sets", keywords: [["collar"], ["cuff"]], color: tshirt.collar_color || tshirt.color });
       add({ kind: "tshirt", group: "Buttons", label: "Buttons (placket)", required: up(total * BOM.tshirt.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: tshirt.button_color || tshirt.color });
       add({ kind: "tshirt", group: "Thread", label: `Sewing thread — ${tshirt.color || "body colour"}`, required: up(total * BOM.tshirt.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: tshirt.color });
@@ -252,6 +259,7 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       }
       if (pant.stripes) add({ kind: "pant", group: "Stripes", label: `Side stripe tape — ${pant.stripe_color || "colour?"} (${pant.stripe_count || 1} line${Number(pant.stripe_count || 1) > 1 ? "s" : ""} each side)`,
         required: up(outseamM * 2 * (Number(pant.stripe_count) || 1) * (1 + ACC_SPARE)), unit: "m", keywords: [["stripe"], ["tape"]], color: pant.stripe_color });
+      if (pant.patch) add({ kind: "pant", group: "Patches", label: `Patch — ${patchText(pant)}`, required: up(total * (1 + ACC_SPARE)), unit: "pcs", keywords: [["patch"], ["badge"]], color: pant.patch_color });
       if (pant.piping) add({ kind: "pant", group: "Piping", label: `Zero piping — ${pant.piping_color || "colour?"}`, required: up(outseamM * 2 * (1 + ACC_SPARE)), unit: "m", keywords: [["piping"]], color: pant.piping_color });
       add({ kind: "pant", group: "Thread", label: `Sewing thread — ${pant.color || "body colour"}`, required: up(total * BOM.pant.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: pant.color });
       add({ kind: "pant", group: "Labels & packing", label: "Labels (brand, size, care)", required: up(total * BOM.pant.labels), unit: "pcs", keywords: [["label"]] });
@@ -276,6 +284,7 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
       const perPiece = isBottom(o) ? (place === "hem" ? (shapeFor(o) === "skirt" ? 1.6 : 0.9) : (shapeFor(o) === "pant" ? 1.0 : 0.45) * 2) : (place === "chest" ? 0.6 : place === "sleeves" ? 0.8 : 1.4);
       add({ id: `${pre}-stripes`, kind: "other", group: "Stripes", label: `Stripe tape (${label}) — ${o.stripe_color || "colour?"}, ${n} line${n > 1 ? "s" : ""}, ${STRIPE_PLACES[isBottom(o) ? "bottom" : "top"].find(([v]) => v === place)?.[1].toLowerCase()}`, required: up(q * perPiece * n * (1 + ACC_SPARE)), unit: "m", keywords: [["stripe"], ["tape"]], color: o.stripe_color });
     }
+    if (o.patch && isBottom(o)) add({ id: `${pre}-patch`, kind: "other", group: "Patches", label: `Patch (${label}) — ${patchText(o)}`, required: up(q * (1 + ACC_SPARE)), unit: "pcs", keywords: [["patch"], ["badge"]], color: o.patch_color });
     add({ id: `${pre}-thread`, kind: "other", group: "Thread", label: `Sewing thread (${label}) — ${o.color || "body colour"}`, required: up(q * 0.03 * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: o.color });
     add({ id: `${pre}-labels`, kind: "other", group: "Labels & packing", label: `Labels (${label})`, required: up(q), unit: "pcs", keywords: [["label"]] });
     add({ id: `${pre}-bags`, kind: "other", group: "Labels & packing", label: `Poly bags (${label})`, required: up(q * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });

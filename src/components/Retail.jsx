@@ -1,0 +1,321 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Store, LayoutDashboard, ScanLine, FileText, Users, BarChart3, Settings, Trash2, Plus, Printer, CheckCircle2, Ban, ChevronRight } from "lucide-react";
+import { supabase } from "../supabaseClient";
+import { fetchAll } from "../lib/fetchAll";
+import { todayStr } from "../lib/helpers";
+import { Card, StatCard, Btn, Field, inputCls, Modal, SearchBox, matchQ } from "./ui";
+import ScanBox from "./ScanBox";
+import RetailInvoicePrint from "./retail/RetailInvoicePrint";
+import RetailReport from "./reports/RetailReport";
+import { NAVY, rs, dmy, UpiQr, STATUS_LABEL, STATUS_CLS } from "./retail/common";
+
+const NAV = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "sale", label: "New sale", icon: ScanLine },
+  { id: "invoices", label: "Invoices", icon: FileText },
+  { id: "customers", label: "Customers", icon: Users },
+  { id: "reporting", label: "Reporting", icon: BarChart3 },
+  { id: "config", label: "Configuration", icon: Settings, adminOnly: true },
+];
+const DEFAULT_SETTINGS = { shop_name: "T&P Textiles — Retail", address: "", phone: "", gst_number: "", upi_id: "paytmqr5d4wiq@ptys", payee_name: "ROYAL DINIYS", default_gst: 0, footer_note: "" };
+
+export default function Retail({ profile }) {
+  const [tab, setTab] = useState("dashboard");
+  const [invoices, setInvoices] = useState([]);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState(null); // invoice shown in the detail modal
+  const canConfig = ["admin", "finance"].includes(profile?.role);
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await fetchAll(() => supabase.from("retail_invoices").select("*").order("id", { ascending: false }));
+      setInvoices(rows);
+      const { data: s } = await supabase.from("retail_settings").select("*").eq("id", 1).maybeSingle();
+      if (s) setSettings({ ...DEFAULT_SETTINGS, ...s });
+      setErr("");
+    } catch (e) { setErr(`${e.message} — run supabase/migration_92.sql in the Supabase SQL editor.`); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const ch = supabase.channel("retail_inv").on("postgres_changes", { event: "*", schema: "public", table: "retail_invoices" }, load).subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [load]);
+
+  return (
+    <div data-testid="retail">
+      <div className="rounded-xl overflow-hidden border border-stone-200 bg-white shadow-sm">
+        <div className="flex items-center gap-1 px-3 overflow-x-auto" style={{ background: NAVY }}>
+          <div className="flex items-center gap-2 text-white font-semibold pr-4 py-3"><Store size={18} /> Retail</div>
+          {NAV.filter((n) => !n.adminOnly || canConfig).map((n) => (
+            <button key={n.id} data-testid={`retail-nav-${n.id}`} onClick={() => setTab(n.id)}
+              className={`flex items-center gap-1.5 px-3 py-3 text-sm whitespace-nowrap border-b-2 ${tab === n.id ? "text-white border-white font-semibold" : "text-indigo-100 border-transparent hover:text-white"}`}>
+              <n.icon size={14} /> {n.label}
+            </button>
+          ))}
+        </div>
+        <div className="p-4 bg-stone-50">
+          {err && <p className="text-sm text-rose-600 mb-3">{err}</p>}
+          {tab === "dashboard" && <RetailDashboard invoices={invoices} onOpen={setOpen} go={setTab} />}
+          {tab === "sale" && <NewSale settings={settings} profile={profile} onDone={(inv) => { load(); setOpen(inv); setTab("invoices"); }} />}
+          {tab === "invoices" && <InvoiceList invoices={invoices} onOpen={setOpen} />}
+          {tab === "customers" && <Customers invoices={invoices} />}
+          {tab === "reporting" && <RetailReport />}
+          {tab === "config" && canConfig && <Config settings={settings} onSaved={load} />}
+        </div>
+      </div>
+      {open && <InvoiceDetail id={open.id} settings={settings} profile={profile} onClose={() => setOpen(null)} onChanged={load} />}
+    </div>
+  );
+}
+
+const paidAmt = (r) => Number(r.paid_amount ?? r.total) || 0;
+
+function RetailDashboard({ invoices, onOpen, go }) {
+  const t = todayStr(), m = t.slice(0, 7);
+  const paid = invoices.filter((r) => r.status === "Paid");
+  const unpaid = invoices.filter((r) => r.status === "Unpaid");
+  const sumP = (rows) => rows.reduce((s, r) => s + paidAmt(r), 0);
+  const today = paid.filter((r) => (r.paid_at || r.invoice_date || "").slice(0, 10) === t);
+  const month = paid.filter((r) => (r.paid_at || r.invoice_date || "").slice(0, 7) === m);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatCard label="Received today" value={rs(sumP(today))} sub={`${today.length} invoice${today.length === 1 ? "" : "s"}`} tone="good" />
+        <StatCard label="Received this month" value={rs(sumP(month))} sub={`${month.length} invoices`} tone="good" />
+        <StatCard label="Total received from Retail" value={rs(sumP(paid))} sub={`${paid.length} paid invoices`} tone="good" />
+        <StatCard label="Awaiting payment" value={rs(unpaid.reduce((s, r) => s + Number(r.total), 0))} sub={`${unpaid.length} invoice${unpaid.length === 1 ? "" : "s"}`} tone={unpaid.length ? "warn" : "slate"} onClick={unpaid.length ? () => go("invoices") : undefined} />
+      </div>
+      <Card className="p-3">
+        <div className="flex justify-between items-center mb-2"><h3 className="text-sm font-semibold">Recent invoices</h3><Btn onClick={() => go("sale")}><Plus size={14} /> New sale</Btn></div>
+        <InvoiceTable rows={invoices.slice(0, 8)} onOpen={onOpen} />
+      </Card>
+    </div>
+  );
+}
+
+function InvoiceTable({ rows, onOpen }) {
+  return (
+    <div className="overflow-x-auto"><table className="w-full text-sm">
+      <thead><tr className="text-xs text-stone-500 border-b border-stone-200 text-left"><th className="py-2 pr-3">Number</th><th className="pr-3">Customer</th><th className="pr-3">Invoice Date</th><th className="pr-3 text-right">Total</th><th>Status</th></tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr key={r.id} data-testid={`retail-row-${r.number}`} onClick={() => onOpen(r)} className="border-b border-stone-100 hover:bg-indigo-50/50 cursor-pointer">
+          <td className="py-2 pr-3 font-medium" style={{ color: NAVY }}>{r.number}</td><td className="pr-3">{r.customer_name || "Walk-in"}</td><td className="pr-3">{dmy(r.invoice_date)}</td>
+          <td className="pr-3 text-right font-mono">{rs(r.total)}</td><td><span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_CLS[r.status]}`}>{STATUS_LABEL[r.status]}</span></td>
+        </tr>))}
+        {!rows.length && <tr><td colSpan={5} className="py-6 text-center text-stone-400">No invoices yet.</td></tr>}</tbody>
+    </table></div>
+  );
+}
+
+function InvoiceList({ invoices, onOpen }) {
+  const [q, setQ] = useState("");
+  const [flt, setFlt] = useState("all");
+  const rows = invoices.filter((r) => (flt === "all" || r.status === flt) && matchQ(q, r.number, r.customer_name, r.customer_phone));
+  const unpaid = invoices.filter((r) => r.status === "Unpaid").length;
+  return (
+    <div className="space-y-3">
+      <div className="rounded-lg px-4 py-3 text-sm text-white flex flex-wrap items-center gap-2" style={{ background: NAVY }}>
+        <b>Retail invoices</b><span className="opacity-80">· {unpaid} waiting for payment</span>
+        <span className="ml-auto flex items-center gap-1 text-xs"><span className="bg-white/20 rounded px-2 py-0.5">1 Scan items</span><ChevronRight size={12} /><span className="bg-white/20 rounded px-2 py-0.5">2 Customer pays via QR</span><ChevronRight size={12} /><span className="bg-white/20 rounded px-2 py-0.5">3 Payment received</span></span>
+      </div>
+      <div className="flex flex-wrap gap-2 items-center">
+        <SearchBox value={q} onChange={setQ} placeholder="Search number, customer, mobile…" />
+        {["all", "Unpaid", "Paid", "Cancelled"].map((f) => <button key={f} onClick={() => setFlt(f)} className={`text-xs px-3 py-1.5 rounded-full border ${flt === f ? "text-white border-transparent" : "bg-white border-stone-300 text-stone-600"}`} style={flt === f ? { background: NAVY } : {}}>{f === "all" ? "All" : STATUS_LABEL[f]}</button>)}
+      </div>
+      <Card className="p-3"><InvoiceTable rows={rows} onOpen={onOpen} /></Card>
+    </div>
+  );
+}
+
+function Customers({ invoices }) {
+  const rows = useMemo(() => {
+    const m = {};
+    invoices.filter((r) => r.status !== "Cancelled" && (r.customer_name || r.customer_phone)).forEach((r) => {
+      const k = (r.customer_phone || r.customer_name).toLowerCase();
+      const c = (m[k] ||= { name: r.customer_name || "—", phone: r.customer_phone || "", n: 0, billed: 0, paid: 0, last: "" });
+      c.n++; c.billed += Number(r.total); if (r.status === "Paid") c.paid += paidAmt(r); if (r.invoice_date > c.last) c.last = r.invoice_date;
+    });
+    return Object.values(m).sort((a, b) => b.billed - a.billed);
+  }, [invoices]);
+  return (
+    <Card className="p-3 overflow-x-auto"><table className="w-full text-sm">
+      <thead><tr className="text-xs text-stone-500 border-b text-left"><th className="py-2">Customer</th><th>Mobile</th><th className="text-right">Invoices</th><th className="text-right">Billed</th><th className="text-right">Paid</th><th className="text-right">Last</th></tr></thead>
+      <tbody>{rows.map((c, i) => <tr key={i} className="border-b border-stone-100"><td className="py-2">{c.name}</td><td>{c.phone}</td><td className="text-right">{c.n}</td><td className="text-right font-mono">{rs(c.billed)}</td><td className="text-right font-mono">{rs(c.paid)}</td><td className="text-right">{dmy(c.last)}</td></tr>)}
+        {!rows.length && <tr><td colSpan={6} className="py-6 text-center text-stone-400">Customers appear here once an invoice has a name or mobile number.</td></tr>}</tbody>
+    </table></Card>
+  );
+}
+
+// ---------- New sale: scan several items, then create the invoice ----------
+function NewSale({ settings, profile, onDone }) {
+  const [lines, setLines] = useState([]);
+  const [cust, setCust] = useState({ name: "", phone: "" });
+  const [notes, setNotes] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const dg = Number(settings.default_gst) || 0;
+
+  const addLine = (l) => setLines((prev) => {
+    const i = prev.findIndex((x) => l.key && x.key === l.key);
+    return i >= 0 ? prev.map((x, k) => (k === i ? { ...x, qty: Number(x.qty) + 1 } : x)) : [...prev, l];
+  });
+  const onScan = async (code) => {
+    const { data, error } = await supabase.rpc("scan_code", { p_code: code });
+    if (error) return setMsg({ bad: true, text: error.message });
+    if (data?.kind === "order_item") {
+      const it = data.item;
+      addLine({ key: `o:${it.order_id}:${it.item_description}:${data.size || ""}`, kind: "order_item", order_id: it.order_id, item_description: it.item_description, size: data.size || null, description: `${it.item_description}${data.size ? ` — size ${data.size}` : ""}`, qty: 1, unit_price: it.unit_price || 0, gst_rate: dg, left: it.balance });
+      if (!cust.name && it.customer_name) setCust((c) => ({ ...c, name: c.name || "" }));
+      return setMsg({ bad: false, text: `Added ${it.item_description}${data.size ? ` · ${data.size}` : ""} (${it.order_number})${Number(it.balance) <= 0 ? " — ⚠ none left in finished-goods store" : ""}` });
+    }
+    if (data?.kind === "product") {
+      const p = data.product;
+      addLine({ key: `p:${p.id}`, kind: "product", product_id: p.id, description: `${p.name}${p.size ? ` — ${p.size}` : ""}${p.color ? ` · ${p.color}` : ""}`, qty: 1, unit_price: p.price || 0, gst_rate: p.gst_rate ?? dg, left: p.stock_qty });
+      return setMsg({ bad: false, text: `Added ${p.name}` });
+    }
+    setMsg({ bad: true, text: `Unknown barcode ${code}.` });
+  };
+  const upd = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  const sub = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0), 0);
+  const gst = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0) * (Number(l.gst_rate) || 0) / 100, 0);
+
+  const create = async () => {
+    if (!lines.length) return setMsg({ bad: true, text: "Scan at least one item first." });
+    if (lines.some((l) => !l.description || !(Number(l.qty) > 0))) return setMsg({ bad: true, text: "Every line needs a description and quantity." });
+    setBusy(true);
+    const payload = lines.map((l) => ({ kind: l.kind, order_id: l.order_id || null, item_description: l.item_description || null, size: l.size || null, product_id: l.product_id || null, description: l.description, qty: Number(l.qty), unit_price: Number(l.unit_price) || 0, gst_rate: Number(l.gst_rate) || 0 }));
+    const { data, error } = await supabase.rpc("retail_create_invoice", { p_customer: cust.name || null, p_phone: cust.phone || null, p_lines: payload, p_notes: notes || null });
+    setBusy(false);
+    if (error || !data?.ok) return setMsg({ bad: true, text: error?.message || data?.error || "Could not create invoice" });
+    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setMsg(null);
+    onDone({ id: data.id });
+  };
+
+  return (
+    <div className="grid lg:grid-cols-2 gap-4">
+      <Card className="p-3 space-y-2">
+        <h3 className="text-sm font-semibold">Scan uniform barcodes</h3>
+        <p className="text-xs text-stone-500">Scan as many items as the customer is buying — scanning the same barcode again adds one more piece.</p>
+        <ScanBox onScan={onScan} keepOpen />
+        {msg && <p className={`text-sm ${msg.bad ? "text-rose-600" : "text-emerald-700"}`}>{msg.text}</p>}
+        <Btn variant="ghost" onClick={() => addLine({ kind: "manual", description: "", qty: 1, unit_price: 0, gst_rate: dg })}><Plus size={14} /> Add item manually</Btn>
+      </Card>
+      <Card className="p-3 space-y-3">
+        <h3 className="text-sm font-semibold">Bill ({lines.length} line{lines.length === 1 ? "" : "s"})</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Customer name"><input className={inputCls} value={cust.name} onChange={(e) => setCust({ ...cust, name: e.target.value })} placeholder="Walk-in customer" /></Field>
+          <Field label="Mobile"><input className={inputCls} value={cust.phone} onChange={(e) => setCust({ ...cust, phone: e.target.value })} /></Field>
+        </div>
+        <div className="space-y-2">{lines.map((l, i) => (
+          <div key={i} className="border border-stone-200 rounded-lg p-2 text-sm" data-testid="retail-line">
+            <div className="flex gap-2 items-start">
+              <input className={`${inputCls} flex-1`} value={l.description} onChange={(e) => upd(i, { description: e.target.value })} placeholder="Item" />
+              <button aria-label="Remove line" onClick={() => setLines(lines.filter((_, k) => k !== i))} className="text-rose-500 p-1"><Trash2 size={16} /></button>
+            </div>
+            <div className="grid grid-cols-4 gap-2 mt-1.5">
+              <label className="text-[10px] text-stone-500">Qty<input type="number" min="1" className={inputCls} value={l.qty} onChange={(e) => upd(i, { qty: e.target.value })} /></label>
+              <label className="text-[10px] text-stone-500">Rate ₹<input type="number" min="0" className={inputCls} value={l.unit_price} onChange={(e) => upd(i, { unit_price: e.target.value })} /></label>
+              <label className="text-[10px] text-stone-500">GST %<input type="number" min="0" className={inputCls} value={l.gst_rate} onChange={(e) => upd(i, { gst_rate: e.target.value })} /></label>
+              <div className="text-[10px] text-stone-500">Amount<div className="py-2 font-mono text-sm text-stone-900">{rs((Number(l.qty) || 0) * (Number(l.unit_price) || 0))}</div></div>
+            </div>
+            {l.left != null && Number(l.qty) > Number(l.left) && <p className="text-[11px] text-amber-700 mt-1">Only {Number(l.left)} in stock.</p>}
+          </div>))}
+          {!lines.length && <p className="text-sm text-stone-400 text-center py-6">Nothing scanned yet.</p>}
+        </div>
+        <Field label="Notes"><input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <div className="text-sm space-y-0.5 border-t pt-2">
+          <div className="flex justify-between"><span>Sub-total</span><span className="font-mono">{rs(sub)}</span></div>
+          <div className="flex justify-between"><span>GST</span><span className="font-mono">{rs(gst)}</span></div>
+          <div className="flex justify-between font-bold text-base"><span>Total</span><span className="font-mono" data-testid="retail-total">{rs(sub + gst)}</span></div>
+        </div>
+        <span data-testid="retail-create"><Btn onClick={create} disabled={busy || !lines.length}>{busy ? "Creating…" : "Create invoice & show QR"}</Btn></span>
+      </Card>
+    </div>
+  );
+}
+
+// ---------- Invoice detail: QR to pay, mark payment received, print, cancel ----------
+function InvoiceDetail({ id, settings, profile, onClose, onChanged }) {
+  const [inv, setInv] = useState(null);
+  const [lines, setLines] = useState([]);
+  const [mode, setMode] = useState("UPI");
+  const [ref, setRef] = useState("");
+  const [amt, setAmt] = useState("");
+  const [print, setPrint] = useState(false);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(async () => {
+    const { data } = await supabase.from("retail_invoices").select("*").eq("id", id).single();
+    const { data: ls } = await supabase.from("retail_invoice_lines").select("*").eq("invoice_id", id).order("id");
+    setInv(data); setLines(ls || []); if (data) setAmt(String(data.total));
+  }, [id]);
+  useEffect(() => { load(); }, [load]);
+  if (!inv) return null;
+  if (print) return <RetailInvoicePrint invoice={inv} lines={lines} settings={settings} onClose={() => setPrint(false)} />;
+
+  const markPaid = async () => {
+    const { data, error } = await supabase.rpc("retail_mark_paid", { p_id: inv.id, p_mode: mode, p_ref: ref || null, p_amount: Number(amt) || inv.total });
+    if (error || !data?.ok) return setMsg(error?.message || data?.error);
+    setMsg(""); await load(); onChanged();
+  };
+  const cancel = async () => {
+    if (!confirm(`Cancel ${inv.number}? Items go back into stock.`)) return;
+    const { data, error } = await supabase.rpc("retail_cancel", { p_id: inv.id });
+    if (error || !data?.ok) return setMsg(error?.message || data?.error);
+    await load(); onChanged();
+  };
+  return (
+    <Modal title={`Invoice ${inv.number}`} onClose={onClose}>
+      <div className="space-y-3 text-sm" data-testid="retail-detail">
+        <div className="flex flex-wrap gap-2 items-center"><span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_CLS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>
+          <span className="text-stone-500">{dmy(inv.invoice_date)} · {inv.customer_name || "Walk-in customer"} {inv.customer_phone}</span></div>
+        <table className="w-full"><tbody>{lines.map((l) => <tr key={l.id} className="border-b border-stone-100"><td className="py-1">{l.description}</td><td className="text-right">{Number(l.qty)} × {rs(l.unit_price)}</td><td className="text-right font-mono">{rs(l.line_total)}</td></tr>)}
+          <tr><td colSpan={2} className="text-right text-stone-500 pt-2">GST</td><td className="text-right font-mono pt-2">{rs(inv.gst_amount)}</td></tr>
+          <tr className="font-bold"><td colSpan={2} className="text-right">Total</td><td className="text-right font-mono">{rs(inv.total)}</td></tr></tbody></table>
+        {inv.status === "Unpaid" && (
+          <div className="grid sm:grid-cols-2 gap-4 border rounded-lg p-3" style={{ borderColor: NAVY }}>
+            <div className="text-center"><UpiQr settings={settings} inv={inv} size={180} /><div className="font-semibold mt-1">Scan to pay {rs(inv.total)}</div><div className="text-xs text-stone-500">{settings.payee_name} · {settings.upi_id}</div></div>
+            <div className="space-y-2">
+              <Field label="Payment mode"><select className={inputCls} value={mode} onChange={(e) => setMode(e.target.value)}><option>UPI</option><option>Cash</option><option>Card</option></select></Field>
+              <Field label="UPI / transaction reference"><input className={inputCls} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
+              <Field label="Amount received ₹"><input type="number" className={inputCls} value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
+              <span data-testid="retail-markpaid"><Btn onClick={markPaid}><CheckCircle2 size={14} /> Mark payment received</Btn></span>
+            </div>
+          </div>)}
+        {inv.status === "Paid" && <p className="text-emerald-700">Received {rs(inv.paid_amount)} by {inv.payment_mode}{inv.payment_ref ? ` · ref ${inv.payment_ref}` : ""} on {dmy(inv.paid_at)}{inv.received_by ? ` (${inv.received_by})` : ""}. Counted in Finance as “Received from Retail”.</p>}
+        {msg && <p className="text-rose-600">{msg}</p>}
+        <div className="flex gap-2 justify-between pt-1">
+          <span data-testid="retail-print"><Btn onClick={() => setPrint(true)}><Printer size={14} /> Print / share invoice</Btn></span>
+          {inv.status !== "Cancelled" && (inv.status === "Unpaid" || profile?.role === "admin") && <Btn variant="ghost" onClick={cancel}><Ban size={14} /> Cancel invoice</Btn>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function Config({ settings, onSaved }) {
+  const [f, setF] = useState(settings);
+  const [msg, setMsg] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async () => {
+    const { data, error } = await supabase.rpc("retail_save_settings", { p_shop: f.shop_name, p_address: f.address, p_phone: f.phone, p_gst: f.gst_number, p_upi: f.upi_id, p_payee: f.payee_name, p_default_gst: Number(f.default_gst) || 0, p_footer: f.footer_note });
+    if (error || data?.ok === false) return setMsg(error?.message || data?.error);
+    setMsg("Saved."); onSaved();
+  };
+  return (
+    <Card className="p-4 max-w-2xl space-y-3">
+      <h3 className="text-sm font-semibold">Retail settings</h3>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Field label="UPI ID (Paytm QR)"><input className={inputCls} value={f.upi_id} onChange={set("upi_id")} /></Field>
+        <Field label="Payee name"><input className={inputCls} value={f.payee_name} onChange={set("payee_name")} /></Field>
+        <Field label="Shop name on invoice"><input className={inputCls} value={f.shop_name} onChange={set("shop_name")} /></Field>
+        <Field label="Phone"><input className={inputCls} value={f.phone || ""} onChange={set("phone")} /></Field>
+        <Field label="GST number"><input className={inputCls} value={f.gst_number || ""} onChange={set("gst_number")} /></Field>
+        <Field label="Default GST % on scanned items"><input type="number" className={inputCls} value={f.default_gst} onChange={set("default_gst")} /></Field>
+      </div>
+      <Field label="Address"><input className={inputCls} value={f.address || ""} onChange={set("address")} /></Field>
+      <Field label="Footer note"><input className={inputCls} value={f.footer_note || ""} onChange={set("footer_note")} /></Field>
+      <div className="flex items-center gap-3"><Btn onClick={save}>Save settings</Btn><span className="text-sm text-emerald-700">{msg}</span></div>
+    </Card>
+  );
+}

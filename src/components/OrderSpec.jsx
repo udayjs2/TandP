@@ -4,14 +4,14 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, WideModal } from "./ui";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg, downloadSvgPng } from "./GarmentArt";
 import { SizePlanEditor, spreadQuantity, toPlain, toKeyed, totalOf } from "./SizePlan";
-import { OTHER_TYPES, STRIPE_PLACES, isBottom, stripePlace, otherLabel, otherItemOf, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
+import { TSHIRT_TYPES, COLLAR_TYPES, PATCH_TYPES, PATCH_SHAPES, PATCH_PLACES, OTHER_TYPES, STRIPE_PLACES, isBottom, stripePlace, otherLabel, otherItemOf, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
 import { garmentOfItem, itemSizes } from "../lib/garments";
 import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
 
 const EMPTY = {
-  tshirt: { enabled: true, fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, collar_tipping_type: "single", cuff_tipping_type: "single", tipping_color: "", cuff_tipping_color: "", placket_color: "", sleeve_color: "", multi_color: false, block_layout: "two", color_upper: "", color_mid: "", color_lower: "", tee_stripes: false, tee_stripe_color: "", tee_stripe_count: 1, tee_stripe_place: "chest", note: "" },
-  pant: { enabled: true, fabric_type: "Twill", gsm: "", color: "", closure: "zip", stripes: false, stripe_color: "", stripe_count: 1, piping: false, piping_color: "", note: "" },
+  tshirt: { enabled: true, tshirt_type: "Round neck", collar_type: "Round neck rib (crew)", fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, collar_tipping_type: "single", cuff_tipping_type: "single", tipping_color: "", cuff_tipping_color: "", placket_color: "", sleeve_color: "", multi_color: false, block_layout: "two", color_upper: "", color_mid: "", color_lower: "", tee_stripes: false, tee_stripe_color: "", tee_stripe_count: 1, tee_stripe_place: "chest", note: "" },
+  pant: { enabled: true, fabric_type: "Twill", gsm: "", color: "", closure: "zip", patch: false, patch_type: "Logo patch", patch_shape: "round", patch_place: "hip", patch_color: "", stripes: false, stripe_color: "", stripe_count: 1, piping: false, piping_color: "", note: "" },
 };
 
 function ColorField({ label, spec, k, set }) {
@@ -196,6 +196,15 @@ export default function OrderSpecModal({ order, profile, onClose }) {
               <ColorField label="Fabric colour" spec={o} k="color" set={set} />
               <ColorField label="Contrast colour (collar / band / piping)" spec={o} k="trim_color" set={set} />
               <Field label={`Fabric per piece (m) — default ${t.m || 1.5}`}><input className={inputCls} inputMode="decimal" value={o.m_per_piece || ""} onChange={(e) => set({ m_per_piece: e.target.value })} placeholder={String(t.m || 1.5)} disabled={!canEdit} aria-label={`${otherLabel(o)} fabric per piece`} /></Field>
+              {isBottom(o) && <>
+                <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Patch</span><Toggle checked={o.patch} onChange={(v) => set({ patch: v })}>Has a patch (logo / badge)</Toggle></div>
+                  {o.patch && <>
+                    <Field label="Patch type"><select className={inputCls} value={o.patch_type || "Logo patch"} onChange={(e) => set({ patch_type: e.target.value })} disabled={!canEdit} aria-label="Patch type">{PATCH_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+                    <Field label="Patch shape"><select className={inputCls} value={o.patch_shape || "round"} onChange={(e) => set({ patch_shape: e.target.value })} disabled={!canEdit} aria-label="Patch shape">{PATCH_SHAPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                    <Field label="Patch position"><select className={inputCls} value={o.patch_place || "hip"} onChange={(e) => set({ patch_place: e.target.value })} disabled={!canEdit} aria-label="Patch position">{PATCH_PLACES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                    <ColorField label="Patch colour" spec={o} k="patch_color" set={set} />
+                  </>}
+              </>}
               <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Striping</span><Toggle checked={o.stripes} onChange={(v) => set({ stripes: v })}>{otherLabel(o)} has stripes</Toggle></div>
               {o.stripes && <>
                 <ColorField label="Stripe colour" spec={o} k="stripe_color" set={set} />
@@ -239,6 +248,8 @@ export default function OrderSpecModal({ order, profile, onClose }) {
                 <Field label="Fabric GSM"><input className={inputCls} inputMode="numeric" value={s.gsm} onChange={(e) => set({ gsm: e.target.value })} placeholder={`e.g. ${DEFAULT_GSM[s.fabric_type] || 180}`} disabled={!canEdit} aria-label={`${k} gsm`} /></Field>
                 <ColorField label={`${KIND_LABEL[k]} fabric colour`} spec={s} k="color" set={set} />
                 {k === "tshirt" && <>
+                  <Field label="T-shirt type"><select className={inputCls} value={s.tshirt_type || ""} onChange={(e) => set({ tshirt_type: e.target.value })} disabled={!canEdit} aria-label="T-shirt type" data-testid="tshirt-type"><option value="">— select —</option>{TSHIRT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+                  <Field label="Collar type"><select className={inputCls} value={s.collar_type || ""} onChange={(e) => set({ collar_type: e.target.value })} disabled={!canEdit} aria-label="Collar type" data-testid="collar-type"><option value="">— select —</option>{COLLAR_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
                   <ColorField label="Collar colour" spec={s} k="collar_color" set={set} />
                   <ColorField label="Cuffs colour" spec={s} k="cuff_color" set={set} />
                   <ColorField label="Sleeves (hands) colour" spec={s} k="sleeve_color" set={set} />
@@ -268,6 +279,13 @@ export default function OrderSpecModal({ order, profile, onClose }) {
                 </>}
                 {k === "pant" && <>
                   <Field label="Waist closure"><select className={inputCls} value={s.closure} onChange={(e) => set({ closure: e.target.value })} aria-label="Pant closure"><option value="zip">Zip &amp; button</option><option value="elastic">Elastic waist</option></select></Field>
+                  <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Patch</span><Toggle checked={s.patch} onChange={(v) => set({ patch: v })}>Has a patch (logo / badge)</Toggle></div>
+                  {s.patch && <>
+                    <Field label="Patch type"><select className={inputCls} value={s.patch_type || "Logo patch"} onChange={(e) => set({ patch_type: e.target.value })} disabled={!canEdit} aria-label="Patch type">{PATCH_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+                    <Field label="Patch shape"><select className={inputCls} value={s.patch_shape || "round"} onChange={(e) => set({ patch_shape: e.target.value })} disabled={!canEdit} aria-label="Patch shape">{PATCH_SHAPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                    <Field label="Patch position"><select className={inputCls} value={s.patch_place || "hip"} onChange={(e) => set({ patch_place: e.target.value })} disabled={!canEdit} aria-label="Patch position">{PATCH_PLACES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                    <ColorField label="Patch colour" spec={s} k="patch_color" set={set} />
+                  </>}
                   <div className="mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Side stripes</span><Toggle checked={s.stripes} onChange={(v) => set({ stripes: v })}>Pant with stripes</Toggle></div>
                   {s.stripes && <><ColorField label="Stripe colour" spec={s} k="stripe_color" set={set} />
                     <Field label="Stripe lines each side"><select className={inputCls} value={s.stripe_count} onChange={(e) => set({ stripe_count: Number(e.target.value) })}><option>1</option><option>2</option><option>3</option></select></Field></>}
