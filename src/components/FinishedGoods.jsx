@@ -19,6 +19,7 @@ export default function FinishedGoods() {
   const [mode, setMode] = useState("in"); // scan mode: in (made) | out (dispatched)
   const [log, setLog] = useState([]);
   const [msg, setMsg] = useState(null);
+  const [last, setLast] = useState(null); // details of the most recent scan
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [labelLines, setLabelLines] = useState(null);
   const [pickFor, setPickFor] = useState(null);       // { order, item? } — choose which item to print barcodes for
@@ -62,12 +63,14 @@ export default function FinishedGoods() {
 
   const handleScan = async (code) => {
     const { data, error: err } = await supabase.rpc("scan_code", { p_code: code });
-    if (err) return setMsg({ bad: true, text: err.message });
-    if (data?.kind !== "order_item") return setMsg({ bad: true, text: `Unknown barcode ${code}. Print the barcode from this page first.` });
+    if (err) return setMsg({ bad: true, text: `${err.message} (run the latest migration — scan_code)` });
+    if (data?.kind === "product") return setMsg({ bad: true, text: `${data.product?.name || code} is an own-product barcode, not a dress label. Sell it from Retail.` });
+    if (data?.kind !== "order_item") { setLast(null); return setMsg({ bad: true, text: `Barcode "${code}" is not recognised. Read the code printed under the bars: if it is not on this page's list, print a fresh label from "Print barcodes…".` }); }
     const it = data.item;
     const { data: r, error: e2 } = await supabase.rpc("fg_add", { p_order: it.order_id, p_item: it.item_description, p_kind: mode, p_qty: 1, p_note: null, p_source: "scan", p_size: data.size || null });
-    if (e2 || !r?.ok) return setMsg({ bad: true, text: e2?.message || r?.error });
-    setMsg({ bad: false, text: `${it.order_number} · ${it.item_description}${data.size ? ` · size ${data.size}` : ""}: ${mode === "in" ? "+1 made" : "−1 dispatched"} → balance ${n0(r.item.balance)}` });
+    if (e2 || !r?.ok) { setLast({ it, size: data.size, mode, failed: e2?.message || r?.error }); return setMsg({ bad: true, text: e2?.message || r?.error }); }
+    setLast({ it: r.item, size: data.size, mode, over: r.over });
+    setMsg({ bad: false, text: `${it.order_number} · ${it.item_description}${data.size ? ` · size ${data.size}` : ""}: ${mode === "in" ? "+1 made" : "−1 dispatched"} → balance ${n0(r.item.balance)}${r.over ? " (this item was not logged as made — counted as made)" : ""}` });
     setLog((l) => [{ t: new Date().toLocaleTimeString(), code, mode, text: `${it.order_number} ${it.item_description}${data.size ? " · " + data.size : ""}` }, ...l].slice(0, 8));
     load();
   };
@@ -135,6 +138,15 @@ export default function FinishedGoods() {
         </div>
         <ScanBox onScan={handleScan} />
         {msg && <p className={`text-sm mt-2 ${msg.bad ? "text-rose-700" : "text-emerald-700"}`} role="status">{msg.text}</p>}
+        {last && (
+          <div className={`mt-2 rounded-lg border p-3 text-sm ${last.failed ? "border-rose-200 bg-rose-50" : last.mode === "in" ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`} data-testid="scan-details">
+            <div className="font-semibold">{last.it.order_number} — {last.it.customer_name}</div>
+            <div>{last.it.item_description}{last.size ? <span className="ml-2 px-1.5 py-0.5 rounded bg-white border text-xs">Size {last.size}</span> : null}</div>
+            <div className="grid grid-cols-4 gap-2 mt-2 text-center text-xs">
+              {[["Ordered", last.it.ordered], ["Made", last.it.made], ["Dispatched", last.it.dispatched], ["In store", last.it.balance]].map(([k, v]) => <div key={k} className="bg-white rounded border border-stone-200 py-1"><div className="font-mono text-base">{n0(v)}</div>{k}</div>)}
+            </div>
+          </div>
+        )}
         {log.length > 0 && <div className="mt-2 text-[11px] text-stone-400 space-y-0.5">{log.map((l, i) => <div key={i}>{l.t} · {l.mode === "in" ? "IN" : "OUT"} · {l.code} · {l.text}</div>)}</div>}
       </Card>
       <div className="flex gap-2 flex-wrap items-center">

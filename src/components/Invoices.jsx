@@ -438,8 +438,9 @@ function InvoiceModal({ settings = {}, inv, invoices = [], orders, onClose, onSa
   const [scanMsg, setScanMsg] = useState(null);
   // scanning an order-item barcode adds that dress to the bill (one per scan) and, on save, counts it as sold
   const onScanItem = async (code) => {
-    const { data } = await supabase.rpc("scan_code", { p_code: code });
-    if (data?.kind !== "order_item") return setScanMsg({ bad: true, text: `Barcode ${code} is not an order-item barcode.` });
+    const { data, error: scanErr } = await supabase.rpc("scan_code", { p_code: code });
+    if (scanErr) return setScanMsg({ bad: true, text: `Scan failed: ${scanErr.message}` });
+    if (data?.kind !== "order_item") return setScanMsg({ bad: true, text: `Barcode "${code}" is not recognised as a dress label. Print a fresh label from Finished Goods → Print barcodes.` });
     const it = data.item;
     if (f.linked_order_id && f.linked_order_id !== it.order_id) return setScanMsg({ bad: true, text: `That item is on ${it.order_number}, not the order linked to this invoice.` });
     const left = Number(it.balance) || 0;
@@ -451,7 +452,7 @@ function InvoiceModal({ settings = {}, inv, invoices = [], orders, onClose, onSa
       return blank ? [line] : [...prev, line];
     });
     setF((prev) => ({ ...prev, linked_order_id: prev.linked_order_id || it.order_id, customer_name: prev.customer_name || it.customer_name || "" }));
-    setScanMsg({ bad: false, text: `Added ${it.item_description} (${it.order_number}) — ${Math.max(0, left - 1)} left in store after this` });
+    setScanMsg({ bad: false, text: `Added ${it.item_description}${data.size ? ` · size ${data.size}` : ""} (${it.order_number}, ${it.customer_name || "—"}) — ${Math.max(0, left - 1)} left in store after this` });
   };
   const addItem = () => setItems([...items, { description: "", quantity: 1, price: "", hsn_code: items[items.length - 1]?.hsn_code || "", gst_rate: items[items.length - 1]?.gst_rate || "" }]);
   const removeItem = (idx) => setItems(items.length > 1 ? items.filter((_, i) => i !== idx) : items);

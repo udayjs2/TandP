@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Printer, FileDown } from "lucide-react";
 import { Modal, Field, inputCls, Btn } from "./ui";
 import BarcodeView from "./BarcodeView";
-import { LABEL_SIZES, sizeById, printLabels, printTestLabel, downloadTspl } from "../lib/barcode";
+import { LABEL_SIZES, sizeById, printLabels, printTestLabel, downloadTspl, fitModuleDots } from "../lib/barcode";
 
 const KEY = "tp_label_size";
 const readSize = () => { try { return localStorage.getItem(KEY) || "60x40"; } catch { return "60x40"; } };
@@ -17,6 +17,8 @@ export default function LabelPrintModal({ lines: initial, onClose }) {
   const pick = (id) => { setSizeId(id); try { localStorage.setItem(KEY, id); } catch { /* private mode */ } };
   const total = lines.reduce((s, l) => s + (Number(l.copies) || 0), 0);
   const active = lines.filter((l) => Number(l.copies) > 0);
+  // a bar thinner than 2 printer dots (0.25 mm) cannot be read by a scanner or phone camera
+  const tooThin = active.filter((l) => fitModuleDots(l.code, size.w) < 2);
   return (
     <Modal title="Print barcode labels" onClose={onClose}>
       <Field label="Label size (the labels loaded in the SP410)">
@@ -35,6 +37,11 @@ export default function LabelPrintModal({ lines: initial, onClose }) {
         Not sure of the size? Measure the label (width × height), or tap <b>Test label</b> for different sizes — the size where all four borders print inside the label is right.
         <button type="button" onClick={() => printTestLabel(size)} className="ml-1 underline text-indigo-700">Test label ({size.w} × {size.h})</button>
       </p>
+      {tooThin.length > 0 && (
+        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-3" role="alert" data-testid="thin-warning">
+          {tooThin.length} barcode{tooThin.length === 1 ? " is" : "s are"} too long for a {size.w} mm wide label — the bars would print too thin for a scanner to read. Choose a wider label (60 mm or more), then print.
+        </p>
+      )}
       <div className="space-y-2 mb-3">
         {lines.map((l, i) => (
           <div key={l.code} className="flex items-center gap-3 border border-stone-200 rounded-lg p-2">

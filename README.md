@@ -1222,3 +1222,21 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 ## v137 — Cutting screen mobile alignment (no migration)
 - Print-cutting-sheet dropdown no longer overflows the phone screen (it pushed the page wider than the viewport).
 - On phones the toolbar, merge banner and each cutting card's action buttons sit in a tidy two-column grid with equal-width buttons; desktop layout unchanged.
+
+## v138 — barcode scanning fixes + invoice discount (run `supabase/migration_94.sql` after 93)
+- **Why printed size barcodes would not scan:** v133 made size codes long (e.g. `OORD0038-1-PANTTROUSER32`, 24 characters). On a 50–75 mm label that forces 1-dot (0.125 mm) bars, which scanners and phone cameras cannot read. New size codes are short (`O0038-1-32`). Printing a label again switches the size to the short code; the earlier printed code is kept as an alias, so labels that did scan keep working.
+- Print-labels dialog warns when a code is too long for the chosen label width.
+- **Scan OUT (dispatch)** is no longer refused when the store shows 0: the item is counted as made and dispatched (message says so). Finished Goods now shows a details card after every scan (order, customer, item, size, ordered / made / dispatched / in store). Unknown / error messages say exactly what happened. Invoice-form scan shows size + customer and reports errors.
+- (The invoice discount first added here was moved to Retail only in v139 — order invoices have no discount.)
+
+## v139 — discount only on Retail invoices (run `supabase/migration_95.sql` after 94)
+- Discount % removed from the order invoices (Invoices module and its print) — back to how they were.
+- **Retail → New sale** has a Discount % box. The discount comes off the items total first, GST is charged on the discounted value. Shown on the invoice detail and the printed retail invoice; the QR/UPI amount and "Received from Retail" use the discounted total. Stored in `retail_invoices.discount_percent` / `discount_amount`.
+
+## v140 — vendor and price recorded when purchase goods are received (run `supabase/migration_96.sql` after 95)
+- Receiving a purchase request now stores the **vendor** and the **price** in Inventory: Threads/Elastic/Accessories get Vendor + last purchase amount/date (and the weighted ₹/unit as before); Machines get Vendor, total paid and price per machine (previously neither was stored); fabric topped up from an existing line also updates its vendor.
+- Inventory tables show the new Vendor / Price columns; the add/edit forms have the fields. Items received before this version have no vendor — edit them once to add it.
+
+## v141 — fabric cost showing ₹0 in Actual cost (run `supabase/migration_97.sql` after 96)
+- Using fabric up never removes its price. The ₹0 came from fabric lines priced per kg only (or not at all) while cutting used them in metres. Receiving fabric now prices BOTH per kg and per metre whenever both are received, and existing lines are back-filled from their purchase receipts (total paid ÷ total received).
+- Actual cost → new **"Fabric with no price — enter it here"** panel: type ₹ per metre / ₹ per kg for each unpriced fabric and Save; the Inventory price is set (works even if the fabric is used up) and every cutting entry that used it with no price is corrected, then frozen so later purchases don't change old orders. New RPC `set_fabric_price`.

@@ -152,6 +152,7 @@ function NewSale({ settings, profile, onDone }) {
   const [lines, setLines] = useState([]);
   const [cust, setCust] = useState({ name: "", phone: "" });
   const [notes, setNotes] = useState("");
+  const [disc, setDisc] = useState("");
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const dg = Number(settings.default_gst) || 0;
@@ -178,17 +179,20 @@ function NewSale({ settings, profile, onDone }) {
   };
   const upd = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const sub = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0), 0);
-  const gst = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0) * (Number(l.gst_rate) || 0) / 100, 0);
+  const gst0 = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0) * (Number(l.gst_rate) || 0) / 100, 0);
+  const dp = Math.min(100, Math.max(0, Number(disc) || 0));
+  const discAmt = Math.round(sub * dp) / 100;       // discount comes off first, GST is charged on what is left
+  const gst = gst0 * (1 - dp / 100);
 
   const create = async () => {
     if (!lines.length) return setMsg({ bad: true, text: "Scan at least one item first." });
     if (lines.some((l) => !l.description || !(Number(l.qty) > 0))) return setMsg({ bad: true, text: "Every line needs a description and quantity." });
     setBusy(true);
     const payload = lines.map((l) => ({ kind: l.kind, order_id: l.order_id || null, item_description: l.item_description || null, size: l.size || null, product_id: l.product_id || null, description: l.description, qty: Number(l.qty), unit_price: Number(l.unit_price) || 0, gst_rate: Number(l.gst_rate) || 0 }));
-    const { data, error } = await supabase.rpc("retail_create_invoice", { p_customer: cust.name || null, p_phone: cust.phone || null, p_lines: payload, p_notes: notes || null });
+    const { data, error } = await supabase.rpc("retail_create_invoice", { p_customer: cust.name || null, p_phone: cust.phone || null, p_lines: payload, p_notes: notes || null, p_discount: dp });
     setBusy(false);
     if (error || !data?.ok) return setMsg({ bad: true, text: error?.message || data?.error || "Could not create invoice" });
-    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setMsg(null);
+    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setDisc(""); setMsg(null);
     onDone({ id: data.id });
   };
 
@@ -226,8 +230,10 @@ function NewSale({ settings, profile, onDone }) {
         <Field label="Notes"><input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
         <div className="text-sm space-y-0.5 border-t pt-2">
           <div className="flex justify-between"><span>Sub-total</span><span className="font-mono">{rs(sub)}</span></div>
+          <div className="flex justify-between items-center"><label htmlFor="r-disc">Discount %</label><input id="r-disc" data-testid="retail-discount" type="number" min="0" max="100" step="any" className={`${inputCls} w-24 text-right`} value={disc} onChange={(e) => setDisc(e.target.value)} placeholder="0" /></div>
+          {discAmt > 0 && <div className="flex justify-between text-emerald-700"><span>Discount ({dp}%)</span><span className="font-mono">−{rs(discAmt)}</span></div>}
           <div className="flex justify-between"><span>GST</span><span className="font-mono">{rs(gst)}</span></div>
-          <div className="flex justify-between font-bold text-base"><span>Total</span><span className="font-mono" data-testid="retail-total">{rs(sub + gst)}</span></div>
+          <div className="flex justify-between font-bold text-base"><span>Total</span><span className="font-mono" data-testid="retail-total">{rs(sub - discAmt + gst)}</span></div>
         </div>
         <span data-testid="retail-create"><Btn onClick={create} disabled={busy || !lines.length}>{busy ? "Creating…" : "Create invoice & show QR"}</Btn></span>
       </Card>
@@ -270,6 +276,7 @@ function InvoiceDetail({ id, settings, profile, onClose, onChanged }) {
         <div className="flex flex-wrap gap-2 items-center"><span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_CLS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>
           <span className="text-stone-500">{dmy(inv.invoice_date)} · {inv.customer_name || "Walk-in customer"} {inv.customer_phone}</span></div>
         <table className="w-full"><tbody>{lines.map((l) => <tr key={l.id} className="border-b border-stone-100"><td className="py-1">{l.description}</td><td className="text-right">{Number(l.qty)} × {rs(l.unit_price)}</td><td className="text-right font-mono">{rs(l.line_total)}</td></tr>)}
+          {Number(inv.discount_amount) > 0 && <tr><td colSpan={2} className="text-right text-emerald-700 pt-2">Discount ({Number(inv.discount_percent)}%)</td><td className="text-right font-mono pt-2 text-emerald-700">−{rs(inv.discount_amount)}</td></tr>}
           <tr><td colSpan={2} className="text-right text-stone-500 pt-2">GST</td><td className="text-right font-mono pt-2">{rs(inv.gst_amount)}</td></tr>
           <tr className="font-bold"><td colSpan={2} className="text-right">Total</td><td className="text-right font-mono">{rs(inv.total)}</td></tr></tbody></table>
         {inv.status === "Unpaid" && (

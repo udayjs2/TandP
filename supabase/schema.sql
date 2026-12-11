@@ -8275,3 +8275,231 @@ do $$ declare d text; begin
     execute d;
   end if;
 end $$;
+
+-- migration_94.sql — v138: (1) short, scannable size barcodes (old printed ones keep working), (2) dispatch/OUT scans never blocked by an empty store. Run after migration_93.sql. Safe to run twice.
+
+
+-- ---------- 1. size barcodes: shorter codes (long ones printed as hair-thin bars that scanners cannot read) ----------
+alter table item_size_barcodes add column if not exists legacy_codes text[] not null default '{}';
+
+create or replace function ensure_item_size_barcodes(p_order uuid, p_item_index int, p_sizes text[]) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o orders%rowtype; sz text; c text; base text; desc_ text; tok text; ex item_size_barcodes%rowtype;
+begin
+  if not stock_user() then return '[]'::jsonb; end if;
+  select * into o from orders where id = p_order;
+  if not found then return '[]'::jsonb; end if;
+  desc_ := coalesce(o.items -> (p_item_index - 1) ->> 'description', 'Item ' || p_item_index);
+  -- ORD-0037 -> O0037-1 (short: a long code prints with bars too thin to scan on a small label)
+  base := 'O' || coalesce(nullif(regexp_replace(coalesce(o.order_number, ''), '\D', '', 'g'), ''), regexp_replace(coalesce(o.order_number, ''), '[^0-9A-Za-z]', '', 'g')) || '-' || p_item_index;
+  foreach sz in array coalesce(p_sizes, '{}') loop
+    sz := btrim(coalesce(sz, ''));
+    if sz = '' then continue; end if;
+    -- size token: last word containing a digit ("Pant / Trouser 32" -> 32, "T-shirt 24" -> 24), else the last word ("XL")
+    select t into tok from regexp_split_to_table(sz, '\s+') with ordinality as x(t, n) where t ~ '\d' order by n desc limit 1;
+    if tok is null then select t into tok from regexp_split_to_table(sz, '\s+') with ordinality as x(t, n) order by n desc limit 1; end if;
+    tok := left(upper(regexp_replace(coalesce(tok, ''), '[^0-9A-Za-z]', '', 'g')), 6);
+    if tok = '' then tok := left(upper(regexp_replace(sz, '[^0-9A-Za-z]', '', 'g')), 6); end if;
+    if tok = '' then tok := 'X'; end if;
+    c := base || '-' || tok;
+    select * into ex from item_size_barcodes where order_id = p_order and item_index = p_item_index and size = sz;
+    if found then
+      if ex.code = c then continue; end if;
+      -- keep the existing code if it is already short enough; otherwise switch to the short code and keep the old one working
+      if length(ex.code) <= length(c) then continue; end if;
+      if exists (select 1 from item_size_barcodes b where b.code = c) then c := c || 'X' || substr(md5(p_order::text || sz), 1, 2); end if;
+      if exists (select 1 from item_size_barcodes b where b.code = c) then continue; end if;
+      update item_size_barcodes set code = c, legacy_codes = array_append(legacy_codes, ex.code), item_description = desc_ where order_id = p_order and item_index = p_item_index and size = sz;
+    else
+      if exists (select 1 from item_size_barcodes b where b.code = c) then c := c || 'X' || substr(md5(p_order::text || sz), 1, 2); end if;
+      insert into item_size_barcodes (code, order_id, item_index, item_description, size) values (c, p_order, p_item_index, desc_, sz)
+      on conflict (order_id, item_index, size) do nothing;
+    end if;
+  end loop;
+  return coalesce((select jsonb_agg(to_jsonb(b) order by b.size) from item_size_barcodes b where b.order_id = p_order and b.item_index = p_item_index and b.size = any(p_sizes)), '[]'::jsonb);
+end $$;
+grant execute on function ensure_item_size_barcodes(uuid, int, text[]) to authenticated;
+
+-- scan_code: also recognises the codes printed earlier (before a size code was shortened), and ignores stray spaces / lower case
+create or replace function scan_code(p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare c text := upper(btrim(coalesce(p_code, ''))); b item_barcodes%rowtype; sb item_size_barcodes%rowtype; pr own_products%rowtype; it jsonb;
+begin
+  if not (stock_user() or is_finance_admin()) then return jsonb_build_object('kind', 'denied'); end if;
+  select * into pr from own_products where upper(barcode) = c;
+  if found then return jsonb_build_object('kind', 'product', 'product', to_jsonb(pr)); end if;
+  select * into sb from item_size_barcodes where upper(code) = c or c = any (select upper(x) from unnest(legacy_codes) x);
+  if found then
+    select e into it from jsonb_array_elements(fg_items(sb.order_id)) e where (e->>'item_index')::int = sb.item_index;
+    if it is not null then return jsonb_build_object('kind', 'order_item', 'item', it, 'size', sb.size); end if;
+  end if;
+  select * into b from item_barcodes where upper(code) = c;
+  if found then
+    select e into it from jsonb_array_elements(fg_items(b.order_id)) e where (e->>'item_index')::int = b.item_index;
+    if it is not null then return jsonb_build_object('kind', 'order_item', 'item', it); end if;
+  end if;
+  return jsonb_build_object('kind', 'unknown');
+end $$;
+grant execute on function scan_code(text) to authenticated;
+
+-- ---------- 2. dispatch (OUT) scan: never refused because the store shows 0 ----------
+-- Made is already "never below what has gone out", so dispatching an item that was not logged as made simply counts it as made.
+drop function if exists fg_add(uuid, text, text, numeric, text, text, text);
+create or replace function fg_add(p_order uuid, p_item text, p_kind text, p_qty numeric, p_note text default null, p_source text default 'manual', p_size text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cur jsonb; bal numeric; over_ boolean := false;
+begin
+  if not stock_user() then return jsonb_build_object('ok', false, 'error', 'Not allowed.'); end if;
+  if p_kind not in ('in','out') or coalesce(p_qty, 0) <= 0 then return jsonb_build_object('ok', false, 'error', 'Enter a quantity above zero.'); end if;
+  select e into cur from jsonb_array_elements(fg_items(p_order)) e where e->>'item_description' = p_item limit 1;
+  if cur is null then return jsonb_build_object('ok', false, 'error', 'Item not on this order.'); end if;
+  if p_source = 'scan' and exists (select 1 from finished_goods_log l where l.order_id = p_order and l.item_description = p_item and l.kind = p_kind
+       and l.source = 'scan' and l.created_by is not distinct from auth.uid() and l.note is null and l.size is not distinct from p_size and l.created_at > now() - interval '1.5 seconds') then
+    return jsonb_build_object('ok', true, 'duplicate', true, 'item', cur);
+  end if;
+  bal := (cur->>'balance')::numeric;
+  if p_kind = 'out' and p_qty > bal then over_ := true; end if;
+  insert into finished_goods_log (order_id, item_description, kind, qty, source, note, size, created_by)
+  values (p_order, p_item, p_kind, p_qty, case when p_source in ('scan','manual','production') then p_source else 'manual' end, p_note, nullif(btrim(coalesce(p_size, '')), ''), auth.uid());
+  select e into cur from jsonb_array_elements(fg_items(p_order)) e where e->>'item_description' = p_item limit 1;
+  return jsonb_build_object('ok', true, 'item', cur, 'over', over_);
+end $$;
+grant execute on function fg_add(uuid, text, text, numeric, text, text, text) to authenticated;
+
+-- migration_95.sql — v139: discount % on Retail invoices (order invoices have none). Run after migration_94.sql. Safe to run twice.
+alter table retail_invoices add column if not exists discount_percent numeric not null default 0;
+alter table retail_invoices add column if not exists discount_amount numeric not null default 0;
+
+drop function if exists retail_create_invoice(text, text, jsonb, text);
+create or replace function retail_create_invoice(p_customer text, p_phone text, p_lines jsonb, p_notes text default null, p_discount numeric default 0) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare l jsonb; inv retail_invoices%rowtype; q numeric; pr numeric; g numeric; sub numeric := 0; gst numeric := 0; n int := 0; who text; num text; lt numeric; cur numeric; pid uuid;
+        dp numeric := least(100, greatest(0, coalesce(p_discount, 0))); disc numeric; gst_net numeric; tot numeric;
+begin
+  if not retail_user() then return jsonb_build_object('ok', false, 'error', 'Not allowed.'); end if;
+  if jsonb_typeof(coalesce(p_lines, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_lines, '[]'::jsonb)) = 0 then return jsonb_build_object('ok', false, 'error', 'Scan or add at least one item.'); end if;
+  select name into who from profiles where id = auth.uid();
+  num := 'RINV/' || to_char((now() at time zone 'Asia/Kolkata')::date, 'YYYY') || '/' || lpad(nextval('retail_inv_seq')::text, 5, '0');
+  insert into retail_invoices (number, customer_name, customer_phone, notes, created_by, created_by_name)
+  values (num, nullif(btrim(coalesce(p_customer, '')), ''), nullif(btrim(coalesce(p_phone, '')), ''), p_notes, auth.uid(), who) returning * into inv;
+  for l in select * from jsonb_array_elements(p_lines) loop
+    q := coalesce(nullif(l->>'qty', '')::numeric, 0); pr := coalesce(nullif(l->>'unit_price', '')::numeric, 0); g := coalesce(nullif(l->>'gst_rate', '')::numeric, 0);
+    if q <= 0 then continue; end if;
+    lt := round(q * pr, 2); sub := sub + lt; gst := gst + round(lt * g / 100, 2); n := n + 1;
+    pid := nullif(l->>'product_id', '')::uuid;
+    insert into retail_invoice_lines (invoice_id, kind, order_id, item_description, size, product_id, description, qty, unit_price, gst_rate, line_total)
+    values (inv.id, coalesce(nullif(l->>'kind', ''), 'manual'), nullif(l->>'order_id', '')::uuid, l->>'item_description', nullif(l->>'size', ''), pid, coalesce(nullif(l->>'description', ''), 'Item'), q, pr, g, lt);
+    if coalesce(l->>'kind', '') = 'order_item' and nullif(l->>'order_id', '') is not null and coalesce(l->>'item_description', '') <> '' then
+      insert into finished_goods_log (order_id, item_description, kind, qty, source, note, size, created_by)
+      values ((l->>'order_id')::uuid, l->>'item_description', 'out', q, 'scan', 'retail:' || inv.id::text, nullif(l->>'size', ''), auth.uid());
+    elsif pid is not null then
+      select stock_qty into cur from own_products where id = pid for update;
+      if cur is not null then
+        update own_products set stock_qty = greatest(0, stock_qty - q) where id = pid;
+        insert into product_moves (product_id, qty, reason, invoice_id, note, created_by) values (pid, -q, 'sale', null, 'retail:' || inv.id::text, auth.uid());
+      end if;
+    end if;
+  end loop;
+  if n = 0 then raise exception 'No valid items.'; end if;
+  -- discount comes off the items total first; GST is then charged on the discounted value
+  disc := round(sub * dp / 100, 2);
+  gst_net := round(gst * (1 - dp / 100), 2);
+  tot := sub - disc + gst_net;
+  update retail_invoices set subtotal = sub, discount_percent = dp, discount_amount = disc, gst_amount = gst_net, total = tot where id = inv.id;
+  return jsonb_build_object('ok', true, 'id', inv.id, 'number', num, 'total', tot);
+end $$;
+grant execute on function retail_create_invoice(text, text, jsonb, text, numeric) to authenticated;
+
+-- migration_96.sql — v140: goods received from a purchase request now record the vendor and the price in Inventory.
+-- Run after migration_95.sql. Safe to run twice.
+alter table inventory_items add column if not exists supplier text;
+alter table inventory_items add column if not exists last_purchase_amount numeric;
+alter table inventory_items add column if not exists last_purchase_date date;
+alter table inventory_machines add column if not exists supplier text;
+alter table inventory_machines add column if not exists purchase_amount numeric;   -- total paid for the machines received
+alter table inventory_machines add column if not exists unit_price numeric;        -- per machine
+
+do $$ declare d text; begin
+  select pg_get_functiondef('receive_purchase_request(uuid,numeric,text,jsonb)'::regprocedure) into d;
+  if position('last_purchase_amount' in d) = 0 then
+    if position($q$update inventory_items set quantity = coalesce(quantity,0) + v_q,$q$ in d) = 0
+       or position($q$insert into inventory_items (category, name, size, quantity, unit, notes, unit_price)$q$ in d) = 0
+       or position($q$insert into inventory_machines (model, model_other, machine_type, quantity, working_condition, purchase_date, notes)$q$ in d) = 0
+    then raise exception 'receive_purchase_request has an unexpected shape'; end if;
+    -- accessories already in stock: keep the vendor and the amount of this purchase
+    d := replace(d, $q$update inventory_items set quantity = coalesce(quantity,0) + v_q,$q$,
+      $q$update inventory_items set supplier = coalesce(nullif(r.vendor,''), supplier), last_purchase_amount = case when v_amt > 0 then v_amt else last_purchase_amount end, last_purchase_date = v_today, quantity = coalesce(quantity,0) + v_q,$q$);
+    -- new accessory item
+    d := replace(d, $q$insert into inventory_items (category, name, size, quantity, unit, notes, unit_price)$q$,
+      $q$insert into inventory_items (category, name, size, quantity, unit, notes, unit_price, supplier, last_purchase_amount, last_purchase_date)$q$);
+    d := replace(d, $q$'Received via purchase request', case when v_q > 0 and v_amt > 0 then round(v_amt / v_q, 4) end);$q$,
+      $q$'Received via purchase request', case when v_q > 0 and v_amt > 0 then round(v_amt / v_q, 4) end, nullif(r.vendor,''), case when v_amt > 0 then v_amt end, v_today);$q$);
+    -- machines
+    d := replace(d, $q$insert into inventory_machines (model, model_other, machine_type, quantity, working_condition, purchase_date, notes)$q$,
+      $q$insert into inventory_machines (model, model_other, machine_type, quantity, working_condition, purchase_date, notes, supplier, purchase_amount, unit_price)$q$);
+    d := replace(d, $q$'Working', coalesce(r.invoice_date, v_today), 'Received via purchase request');$q$,
+      $q$'Working', coalesce(r.invoice_date, v_today), 'Received via purchase request', nullif(r.vendor,''), case when v_amt > 0 then v_amt end,
+            case when v_amt > 0 then round(v_amt / greatest(coalesce((p_inv->>'quantity')::integer,1),1), 2) end);$q$);
+    execute d;
+  end if;
+end $$;
+
+-- fabric topped up from an existing line: show the latest vendor too (every receipt is still kept in fabric_receipts)
+do $$ declare d text; begin
+  select pg_get_functiondef('receive_purchase_request(uuid,numeric,text,jsonb)'::regprocedure) into d;
+  if position($q$update inventory_fabric set
+        stock_kg = coalesce(stock_kg,0) + v_kg,$q$ in d) > 0 then
+    d := replace(d, $q$update inventory_fabric set
+        stock_kg = coalesce(stock_kg,0) + v_kg,$q$, $q$update inventory_fabric set
+        supplier = coalesce(nullif(r.vendor,''), supplier),
+        stock_kg = coalesce(stock_kg,0) + v_kg,$q$);
+    execute d;
+  end if;
+end $$;
+
+-- migration_97.sql — v141: fabric cost showing ₹0 in Actual cost ("no price").
+-- Cause: a fabric line was priced per kg only (or not at all) while cutting used it in metres (or the reverse). Using the fabric up never removes its price.
+-- Run after migration_96.sql. Safe to run twice.
+
+-- 1. receiving fabric: price BOTH per kg and per metre whenever both quantities are received (cost is the same either way)
+do $$ declare d text; begin
+  select pg_get_functiondef('receive_purchase_request(uuid,numeric,text,jsonb)'::regprocedure) into d;
+  if position('v_m > 0 and v_kg = 0 and v_amt > 0' in d) > 0 then
+    d := replace(d, 'v_m > 0 and v_kg = 0 and v_amt > 0', 'v_m > 0 and v_amt > 0');
+    execute d;
+  end if;
+end $$;
+
+-- 2. fill the gaps for fabric that was already received: price from the purchase receipts (total paid ÷ total received)
+update inventory_fabric f set price_per_meter = x.p
+from (select fabric_id, round(sum(amount) / sum(meters), 2) as p from fabric_receipts where coalesce(meters, 0) > 0 and coalesce(amount, 0) > 0 group by fabric_id) x
+where x.fabric_id = f.id and f.price_per_meter is null;
+update inventory_fabric f set price_per_kg = x.p
+from (select fabric_id, round(sum(amount) / sum(kg), 2) as p from fabric_receipts where coalesce(kg, 0) > 0 and coalesce(amount, 0) > 0 group by fabric_id) x
+where x.fabric_id = f.id and f.price_per_kg is null;
+
+-- 3. set the price of a fabric line (also after it has been used up) and apply it to the cutting that used it with no price
+create or replace function set_fabric_price(p_fabric uuid, p_price_kg numeric default null, p_price_meter numeric default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (is_gm_pm_or_admin() or is_finance_admin()) then return jsonb_build_object('ok', false, 'error', 'Not allowed.'); end if;
+  if not exists (select 1 from inventory_fabric where id = p_fabric) then return jsonb_build_object('ok', false, 'error', 'Fabric not found.'); end if;
+  if coalesce(p_price_kg, 0) < 0 or coalesce(p_price_meter, 0) < 0 then return jsonb_build_object('ok', false, 'error', 'Price cannot be negative.'); end if;
+  if p_price_kg is null and p_price_meter is null then return jsonb_build_object('ok', false, 'error', 'Enter a price per kg or per metre.'); end if;
+  update inventory_fabric set price_per_kg = coalesce(p_price_kg, price_per_kg), price_per_meter = coalesce(p_price_meter, price_per_meter) where id = p_fabric;
+  -- cutting entries that used this fabric while it had no price now carry that price (their order's cost then stays fixed)
+  if p_price_kg is not null then update fabric_usage set price_per_kg = p_price_kg where fabric_id = p_fabric and price_per_kg is null; end if;
+  if p_price_meter is not null then update fabric_usage set price_per_meter = p_price_meter where fabric_id = p_fabric and price_per_meter is null; end if;
+  return jsonb_build_object('ok', true);
+end $$;
+grant execute on function set_fabric_price(uuid, numeric, numeric) to authenticated;
+
+-- 4. Actual cost: tell the screen which fabric line each row is (so the missing price can be set right there)
+do $$ declare d text; begin
+  select pg_get_functiondef('order_actual_cost_internal(uuid)'::regprocedure) into d;
+  if position('select u.fabric_id, u.created_at::date as cut_date' in d) = 0 then
+    if position('select u.created_at::date as cut_date, f.fabric_type' in d) = 0 then raise exception 'order_actual_cost_internal has an unexpected shape'; end if;
+    d := replace(d, 'select u.created_at::date as cut_date, f.fabric_type', 'select u.fabric_id, u.created_at::date as cut_date, f.fabric_type');
+    execute d;
+  end if;
+end $$;

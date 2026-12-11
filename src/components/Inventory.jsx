@@ -142,6 +142,8 @@ export default function Inventory({ profile }) {
                   <th className="text-right px-3 py-2.5">Qty</th>
                   <th className="text-left px-3 py-2.5">Condition</th>
                   <th className="text-left px-3 py-2.5">Purchased</th>
+                  <th className="text-left px-3 py-2.5">Vendor</th>
+                  <th className="text-right px-3 py-2.5">Price</th>
                   <th className="text-left px-3 py-2.5">Last service</th>
                   {canEdit && <th />}
                 </tr>
@@ -161,11 +163,13 @@ export default function Inventory({ profile }) {
                       )}
                     </td>
                     <td className="px-3 py-2">{fmt(m.purchase_date)}</td>
+                    <td className="px-3 py-2">{m.supplier || <span className="text-stone-300">—</span>}</td>
+                    <td className="px-3 py-2 text-right font-mono">{m.unit_price ? <>{fmtMoney(m.unit_price)}<div className="text-[10px] text-stone-400 font-sans">each</div></> : m.purchase_amount ? fmtMoney(m.purchase_amount) : <span className="text-stone-300">—</span>}</td>
                     <td className="px-3 py-2">{fmt(m.last_service_date)}</td>
                     {actions("machines", m)}
                   </tr>
                 ))}
-                {rows.machines.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-stone-400">No machines added yet.</td></tr>}
+                {rows.machines.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-stone-400">No machines added yet.</td></tr>}
               </tbody>
             </table>
           </Card>
@@ -278,6 +282,7 @@ export default function Inventory({ profile }) {
                 <th className="text-right px-3 py-2.5">Quantity</th>
                 <th className="text-left px-3 py-2.5">Unit</th>
                 <th className="text-right px-3 py-2.5">₹ / unit</th>
+                <th className="text-left px-3 py-2.5">Vendor</th>
                 <th className="text-left px-3 py-2.5">Notes</th>
                 {(canEdit || canIssue) && <th />}
               </tr>
@@ -291,6 +296,7 @@ export default function Inventory({ profile }) {
                   <td className="px-3 py-2 text-right font-mono">{i.quantity}</td>
                   <td className="px-3 py-2">{i.unit}</td>
                   <td className="px-3 py-2 text-right font-mono">{i.unit_price ? fmtMoney(i.unit_price) : <span className="text-amber-600 text-xs">not set</span>}</td>
+                  <td className="px-3 py-2">{i.supplier || <span className="text-stone-300">—</span>}{i.last_purchase_amount ? <div className="text-[10px] text-stone-400">last bought {fmtMoney(i.last_purchase_amount)}{i.last_purchase_date ? ` · ${fmt(i.last_purchase_date)}` : ""}</div> : null}</td>
                   <td className="px-3 py-2 text-stone-500">{i.notes || "—"}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     {canIssue && <button onClick={() => setIssueItem(i)} className="text-xs text-indigo-700 hover:underline mr-3 inline-flex items-center gap-1"><ArrowRightLeft size={12} /> Issue to order</button>}
@@ -340,9 +346,9 @@ export default function Inventory({ profile }) {
 function InventoryModal({ kind, row, onClose, onSaved }) {
   const table = SUBTABS.find((t) => t.id === kind).table;
   const defaults = {
-    machines: { model: "JUKI", model_other: "", machine_type: "", quantity: 1, working_condition: "Working", purchase_date: "", last_service_date: "", notes: "" },
+    machines: { model: "JUKI", model_other: "", machine_type: "", quantity: 1, working_condition: "Working", purchase_date: "", last_service_date: "", supplier: "", unit_price: "", notes: "" },
     fabric: { fabric_type: "", color: "", weight_gsm: "", stock_kg: "", stock_meters: "", price_per_kg: "", price_per_meter: "", supplier: "", notes: "" },
-    items: { category: "Thread", name: "", size: "", quantity: "", unit: "pcs", unit_price: "", notes: "" },
+    items: { category: "Thread", name: "", size: "", quantity: "", unit: "pcs", unit_price: "", supplier: "", notes: "" },
   }[kind];
   const [f, setF] = useState({ ...defaults, ...(row || {}) });
   const [saving, setSaving] = useState(false);
@@ -360,6 +366,8 @@ function InventoryModal({ kind, row, onClose, onSaved }) {
     });
     if (kind === "machines") {
       payload.quantity = Number(payload.quantity) || 0;
+      if (payload.unit_price !== null) payload.unit_price = Number(payload.unit_price);
+      if (payload.purchase_amount != null) payload.purchase_amount = Number(payload.purchase_amount);
       if (payload.model !== "OTHER") payload.model_other = null;
     }
     if (kind === "fabric") {
@@ -416,6 +424,8 @@ function InventoryModal({ kind, row, onClose, onSaved }) {
               <Field label="Recent service date">
                 <input type="date" className={inputCls} value={f.last_service_date || ""} onChange={set("last_service_date")} />
               </Field>
+              <Field label="Vendor"><input className={inputCls} value={f.supplier || ""} onChange={set("supplier")} /></Field>
+              <Field label="Price per machine (₹)"><input type="number" min="0" step="any" className={inputCls} value={f.unit_price ?? ""} onChange={set("unit_price")} /></Field>
             </div>
           </>
         )}
@@ -476,6 +486,9 @@ function InventoryModal({ kind, row, onClose, onSaved }) {
               </Field>
               <Field label="Price per unit (₹)">
                 <input type="number" min="0" step="any" className={inputCls} value={f.unit_price ?? ""} onChange={set("unit_price")} />
+              </Field>
+              <Field label="Vendor">
+                <input className={inputCls} value={f.supplier || ""} onChange={set("supplier")} />
               </Field>
             </div>
           </>

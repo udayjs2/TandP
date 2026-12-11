@@ -12,12 +12,11 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
   const [error, setError] = useState("");
   const [extra, setExtra] = useState(null); // pieces cut / stitched, damaged pieces, what was bought for this order
 
-  useEffect(() => {
-    supabase.rpc("order_actual_cost", { p_order: order.id }).then(({ data, error }) => {
-      if (error) setError(error.message + " (run migration_39.sql if the function is missing)");
-      else setData(data);
-    });
-  }, [order.id]);
+  const load = () => supabase.rpc("order_actual_cost", { p_order: order.id }).then(({ data, error }) => {
+    if (error) setError(error.message + " (run migration_39.sql if the function is missing)");
+    else setData(data);
+  });
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [order.id]);
 
   useEffect(() => {
     (async () => {
@@ -71,6 +70,17 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
       {empty ? <p className="text-xs text-stone-400">{empty}</p> : <div className="border border-stone-100 rounded-lg divide-y divide-stone-100 text-sm">{children}</div>}
     </div>
   );
+  // fabric lines that were cut with no price on them (the price is per kg or per metre, whichever the cutting used)
+  const unpricedFabric = (() => {
+    const m = new Map();
+    (data?.fabric || []).forEach((f) => {
+      const needKg = num(f.kg_used) > 0 && !num(f.price_per_kg), needM = num(f.meters_used) > 0 && !num(f.price_per_meter);
+      if (!f.fabric_id || (!needKg && !needM)) return;
+      const cur = m.get(f.fabric_id) || { id: f.fabric_id, label: `${f.fabric_type || "Fabric"}${f.color ? ` · ${f.color}` : ""}`, needKg: false, needM: false };
+      cur.needKg ||= needKg; cur.needM ||= needM; m.set(f.fabric_id, cur);
+    });
+    return [...m.values()];
+  })();
   const Row = ({ left, sub, right }) => (
     <div className="flex items-center justify-between gap-3 px-3 py-1.5">
       <div className="min-w-0"><div className="truncate">{left}</div>{sub && <div className="text-xs text-stone-400">{sub}</div>}</div>
@@ -122,6 +132,13 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
           </div>
           {revenue !== null && revenue > 0 && (
             <p className="text-sm mb-3">Invoiced {fmtMoney(revenue)} → <b className={revenue - t.total >= 0 ? "text-emerald-700" : "text-rose-700"}>{revenue - t.total >= 0 ? "profit" : "loss"} {fmtMoney(Math.abs(revenue - t.total))}</b> on the cost of what was used{bought ? <> (<span className={revenue - bought.total >= 0 ? "text-emerald-700" : "text-rose-700"}>{fmtMoney(revenue - bought.total)}</span> on cost as bought)</> : null}.</p>
+          )}
+          {unpricedFabric.length > 0 && (
+            <div className="border border-amber-300 bg-amber-50 rounded-lg p-3 mb-3 space-y-3" data-testid="fabric-price-fix">
+              <div className="text-sm font-semibold text-amber-900">Fabric with no price — enter it here</div>
+              <p className="text-xs text-amber-900">Using up the stock does not remove a price; these lines simply never had one in the unit they were cut in. Enter what you paid and every order that used this fabric is corrected.</p>
+              {unpricedFabric.map((u) => <FabricPriceSetter key={u.id} u={u} onSaved={load} />)}
+            </div>
           )}
           {data.unpriced_lines > 0 && (
             <div className="flex gap-2 text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5 mb-3">
@@ -178,5 +195,33 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
       )}
       <div className="flex justify-end"><Btn variant="ghost" onClick={onClose}>Close</Btn></div>
     </Modal>
+  );
+}
+
+function FabricPriceSetter({ u, onSaved }) {
+  const [kg, setKg] = useState("");
+  const [m, setM] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async () => {
+    const pk = u.needKg ? Number(kg) : null, pm = u.needM ? Number(m) : null;
+    if ((u.needKg && !(pk > 0)) || (u.needM && !(pm > 0))) return setErr("Enter the price (more than 0).");
+    setBusy(true);
+    const { data, error } = await supabase.rpc("set_fabric_price", { p_fabric: u.id, p_price_kg: pk, p_price_meter: pm });
+    setBusy(false);
+    if (error || !data?.ok) return setErr(error?.message || data?.error || "Could not save");
+    setErr(""); onSaved();
+  };
+  const box = "border border-stone-300 rounded-lg px-2 py-1.5 text-sm w-28 bg-white";
+  return (
+    <div className="bg-white/70 rounded-lg p-2">
+      <div className="text-sm font-medium mb-1.5">{u.label}</div>
+      <div className="flex flex-wrap items-end gap-2">
+        {u.needM && <label className="text-[11px] text-stone-600">₹ per metre<input type="number" min="0" step="any" className={box + " block"} value={m} onChange={(e) => setM(e.target.value)} aria-label={`Price per metre for ${u.label}`} /></label>}
+        {u.needKg && <label className="text-[11px] text-stone-600">₹ per kg<input type="number" min="0" step="any" className={box + " block"} value={kg} onChange={(e) => setKg(e.target.value)} aria-label={`Price per kg for ${u.label}`} /></label>}
+        <Btn onClick={save} disabled={busy}>{busy ? "Saving…" : "Save price"}</Btn>
+      </div>
+      {err && <p className="text-xs text-rose-600 mt-1">{err}</p>}
+    </div>
   );
 }
