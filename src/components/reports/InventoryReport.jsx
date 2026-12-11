@@ -42,8 +42,8 @@ export default function InventoryReport() {
         const useRows = Object.entries(byOrderUse).map(([k, r]) => [ord[k]?.order_number || "—", ord[k]?.customer_name || "—", r.kg, r.m, r.trims]).sort((a, b) => b[2] - a[2]);
         const trimByName = Object.entries(groupBy(mats, (m) => `${m.item_name}|${m.unit || ""}`)).map(([k, ms]) => [k.split("|")[0], k.split("|")[1] || "", sum(ms, (m) => m.quantity), sum(ms, (m) => Number(m.quantity) * Number(m.unit_price || 0))]).sort((a, b) => b[3] - a[3]);
         const stockRows = [
-          ...d.fabrics.map((f) => [`${f.fabric_type}${f.color ? ` - ${f.color}` : ""}`, "Fabric", `${Number(f.stock_kg || 0)} kg / ${Number(f.stock_meters || 0)} m`, fabValue(f)]),
-          ...d.items.map((i) => [i.name, i.category, `${Number(i.quantity || 0)} ${i.unit || ""}`, Number(i.quantity || 0) * Number(i.unit_price || 0)]),
+          ...d.fabrics.map((f) => [`${f.fabric_type}${f.color ? ` - ${f.color}` : ""}`, "Fabric", `${Number(f.stock_kg || 0)} kg / ${Number(f.stock_meters || 0)} m`, fabValue(f), [f.price_per_kg ? `${fmtMoney(f.price_per_kg)}/kg` : null, f.price_per_meter ? `${fmtMoney(f.price_per_meter)}/m` : null].filter(Boolean).join(" · ") || "no price set"]),
+          ...d.items.map((i) => [i.name, i.category, `${Number(i.quantity || 0)} ${i.unit || ""}`, Number(i.quantity || 0) * Number(i.unit_price || 0), i.unit_price ? `${fmtMoney(i.unit_price)}/${i.unit || "unit"}` : "no price set"]),
         ].sort((a, b) => b[3] - a[3]);
         return (
           <ReportView
@@ -67,7 +67,7 @@ export default function InventoryReport() {
               ...(byCat.length ? [{ type: "pie", title: "Purchases by category", labels: byCat.map((r) => r[0]), series: [{ name: "Purchases", values: byCat.map((r) => r[2]) }] }] : []),
             ]}
             tables={[
-              { heading: "Stock and valuation (today)", columns: [{ label: "Item" }, { label: "Type" }, { label: "In stock" }, { label: "Value", type: "money" }], rows: stockRows },
+              { heading: "Stock and valuation (today)", columns: [{ label: "Item" }, { label: "Type" }, { label: "In stock" }, { label: "Value", type: "money" }, { label: "Price" }], rows: stockRows },
               { heading: "Consumption by order", columns: [{ label: "Order" }, { label: "Customer" }, { label: "Fabric kg", type: "num" }, { label: "Fabric m", type: "num" }, { label: "Trims issued (₹)", type: "money" }], rows: useRows },
               { heading: "Trims and accessories issued", columns: [{ label: "Item" }, { label: "Unit" }, { label: "Quantity", type: "num" }, { label: "Value", type: "money" }], rows: trimByName },
               { heading: "Supplier purchases", columns: [{ label: "Supplier" }, { label: "Requests", type: "int" }, { label: "Amount", type: "money" }], rows: byVendor },

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { History, ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, inputCls } from "./ui";
+import { Card, inputCls, Btn } from "./ui";
 import { fmtMoney } from "../lib/helpers";
 
 const dFmt = (v) => (v ? new Date(v).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "—");
@@ -59,6 +59,17 @@ export default function FabricHistory() {
     };
   }), [fabrics, receipts, usage, orders]);
 
+  const [pf, setPf] = useState({}); // price entry per fabric: { [id]: { kg, m, err, busy } }
+  const savePrice = async (f) => {
+    const e = pf[f.id] || {};
+    const pk = e.kg === "" || e.kg == null ? null : Number(e.kg), pm = e.m === "" || e.m == null ? null : Number(e.m);
+    if (pk == null && pm == null) return setPf({ ...pf, [f.id]: { ...e, err: "Enter a price per kg or per metre." } });
+    setPf({ ...pf, [f.id]: { ...e, busy: true, err: "" } });
+    const { data, error: er } = await supabase.rpc("set_fabric_price", { p_fabric: f.id, p_price_kg: pk, p_price_meter: pm });
+    if (er || !data?.ok) return setPf((p) => ({ ...p, [f.id]: { ...e, busy: false, err: er?.message || data?.error || "Could not save (run migration_97.sql)" } }));
+    setPf((p) => ({ ...p, [f.id]: { kg: "", m: "", busy: false, err: "", saved: true } }));
+    load();
+  };
   const needle = q.trim().toLowerCase();
   const shown = cards.filter((c) => !needle || `${c.f.fabric_type} ${c.f.color || ""} ${c.vendors.join(" ")} ${c.byOrder.map((o) => o.order).join(" ")}`.toLowerCase().includes(needle));
 
@@ -84,6 +95,19 @@ export default function FabricHistory() {
                 Bought {n2(c.boughtKg)} kg{c.boughtM ? ` / ${n2(c.boughtM)} m` : ""}<br />Used {n2(c.usedKg)} kg{c.usedM ? ` / ${n2(c.usedM)} m` : ""}
               </div>
             </button>
+            {isOpen && (
+              <div className="mt-3 border border-stone-200 rounded-lg p-2.5 bg-stone-50" data-testid="hist-price">
+                <div className="text-xs text-stone-600 mb-1.5">Price on this fabric: <b>{c.f.price_per_kg ? `${fmtMoney(c.f.price_per_kg)} / kg` : "no ₹/kg"}</b> · <b>{c.f.price_per_meter ? `${fmtMoney(c.f.price_per_meter)} / m` : "no ₹/m"}</b>
+                  <span className="text-stone-400"> — used-up stock is worth ₹0, but this price is what the orders that used it are charged.</span></div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="text-[11px] text-stone-500">₹ per kg<input type="number" min="0" step="any" className={inputCls + " w-28 block"} value={pf[c.f.id]?.kg ?? ""} onChange={(e) => setPf({ ...pf, [c.f.id]: { ...pf[c.f.id], kg: e.target.value } })} aria-label={`Price per kg for ${c.f.fabric_type}`} /></label>
+                  <label className="text-[11px] text-stone-500">₹ per metre<input type="number" min="0" step="any" className={inputCls + " w-28 block"} value={pf[c.f.id]?.m ?? ""} onChange={(e) => setPf({ ...pf, [c.f.id]: { ...pf[c.f.id], m: e.target.value } })} aria-label={`Price per metre for ${c.f.fabric_type}`} /></label>
+                  <Btn onClick={() => savePrice(c.f)} disabled={pf[c.f.id]?.busy}>{pf[c.f.id]?.busy ? "Saving…" : "Update price"}</Btn>
+                  {pf[c.f.id]?.saved && !pf[c.f.id]?.err && <span className="text-xs text-emerald-700">Saved — orders that used it now show this cost.</span>}
+                </div>
+                {pf[c.f.id]?.err && <p className="text-xs text-rose-600 mt-1">{pf[c.f.id].err}</p>}
+              </div>
+            )}
             {isOpen && (
               <div className="grid md:grid-cols-2 gap-4 mt-3">
                 <div>

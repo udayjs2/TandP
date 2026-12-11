@@ -1240,3 +1240,7 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 ## v141 — fabric cost showing ₹0 in Actual cost (run `supabase/migration_97.sql` after 96)
 - Using fabric up never removes its price. The ₹0 came from fabric lines priced per kg only (or not at all) while cutting used them in metres. Receiving fabric now prices BOTH per kg and per metre whenever both are received, and existing lines are back-filled from their purchase receipts (total paid ÷ total received).
 - Actual cost → new **"Fabric with no price — enter it here"** panel: type ₹ per metre / ₹ per kg for each unpriced fabric and Save; the Inventory price is set (works even if the fabric is used up) and every cutting entry that used it with no price is corrected, then frozen so later purchases don't change old orders. New RPC `set_fabric_price`.
+
+## v142 — update the price of used-up (zero-stock) fabric (no migration; needs migration_97 from v141)
+- **Inventory → History Logs** (fabric whose stock reached zero): each fabric now shows its ₹/kg and ₹/m and has "₹ per kg / ₹ per metre → Update price". Saving fixes the cost of every order that used it with no price (uses `set_fabric_price`).
+- **Reports → Inventory & procurement → Stock and valuation** has a new **Price** column, so you can see which fabric has no price. (Value is stock × price, so used-up fabric always shows ₹0 there — that is correct; fabric that is in stock but ₹0, like "Mars – Maroon 21.9 kg", just has no price: edit it in Inventory → Fabric.)
