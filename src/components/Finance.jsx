@@ -627,24 +627,29 @@ function OrderProfitability() {
   const [laborByOrder, setLaborByOrder] = useState({});
   const [employeesById, setEmployeesById] = useState({});
   const [materialByOrder, setMaterialByOrder] = useState({});
+  const [usedByOrder, setUsedByOrder] = useState({}); // cost of what was actually used (fabric + trims at Inventory price + order expenses)
   const [costFor, setCostFor] = useState(null);
 
   const load = async () => {
     const [{ data: ord }, { data: finance }, { data: invoices }, { data: payments }, { data: labor }, { data: employees }, { data: linkedExpenditures }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status").order("order_date", { ascending: false }),
       supabase.from("order_finance").select("*"),
-      supabase.from("invoices").select("linked_order_id, amount").neq("invoice_type", "proforma").not("linked_order_id", "is", null),
+      supabase.from("invoices").select("linked_order_id, amount, taxable_value").neq("invoice_type", "proforma").not("linked_order_id", "is", null),
       supabase.from("order_payments").select("order_id, amount"),
       supabase.from("order_labor").select("*"),
       supabase.from("employees").select("id, base_salary"),
       supabase.from("expenditures").select("linked_order_id, amount").not("linked_order_id", "is", null).eq("category", "Raw Material"),
     ]);
     setOrders(ord || []);
+    const { data: used } = await supabase.rpc("orders_cost_summary"); // missing before migration_98 / not allowed → falls back to the old "as bought" figure
+    const ub = {};
+    (Array.isArray(used) ? used : []).forEach((u) => (ub[u.order_id] = u));
+    setUsedByOrder(ub);
     const fin = {};
     (finance || []).forEach((r) => (fin[r.order_id] = r));
     setFinanceByOrder(fin);
     const rev = {};
-    (invoices || []).forEach((i) => (rev[i.linked_order_id] = (rev[i.linked_order_id] || 0) + Number(i.amount || 0)));
+    (invoices || []).forEach((i) => (rev[i.linked_order_id] = (rev[i.linked_order_id] || 0) + Number(i.taxable_value ?? i.amount ?? 0))); // before GST — GST collected is not income
     setRevenueByOrder(rev);
     const adv = {};
     (payments || []).forEach((p) => (adv[p.order_id] = (adv[p.order_id] || 0) + Number(p.amount || 0)));
@@ -688,7 +693,12 @@ function OrderProfitability() {
     const laborRows = laborByOrder[o.id] || [];
     const autoLabor = laborRows.length > 0 ? computeLaborCost(laborRows, employeesById) : null;
     const laborCost = autoLabor ? autoLabor.laborCost : Number(fin.labor_cost || 0);
-    const autoMaterial = materialByOrder[o.id] || null;
+    const boughtMaterial = materialByOrder[o.id] || null; // Raw Material expenditures tagged to the order (what was bought)
+    const u = usedByOrder[o.id];
+    const usedMaterial = u ? Number(u.fabric) + Number(u.materials) + Number(u.other) : 0; // what was used, at Inventory prices
+    const autoMaterial = usedMaterial > 0 ? usedMaterial : boughtMaterial;
+    const materialBasis = usedMaterial > 0 ? "used" : boughtMaterial !== null ? "bought" : "manual";
+    const unpriced = u ? Number(u.unpriced) : 0;
     const materialCost = autoMaterial !== null ? autoMaterial : Number(fin.raw_material_cost || 0);
     // Revenue is the invoice's full (gross) amount — advance payments are a
     // partial payment toward that same amount, shown as a deduction on the
@@ -698,7 +708,7 @@ function OrderProfitability() {
     const totalCost = materialCost + laborCost + Number(fin.overhead_cost || 0);
     const profit = revenue - totalCost;
     const margin = revenue ? (profit / revenue) * 100 : null;
-    return { order: o, fin, autoLabor, laborCost, autoMaterial, materialCost, revenue, advancePending, totalCost, profit, margin };
+    return { order: o, fin, autoLabor, laborCost, autoMaterial, materialCost, materialBasis, boughtMaterial, unpriced, revenue, advancePending, totalCost, profit, margin };
   });
   const totals = rows.reduce(
     (acc, r) => ({
@@ -717,31 +727,36 @@ function OrderProfitability() {
         <StatCard label="Total profit" value={fmtMoney(totals.profit)} tone={totals.profit >= 0 ? "good" : "bad"} />
       </div>
       <p className="text-xs text-stone-400">
-        Revenue is each order's full invoiced amount (not increased by advance payments — see the Payments tab for those;
-        an advance is part of the invoiced amount, deducted on the invoice itself as a Balance Due). Raw material cost
-        auto-totals from Expenditures tagged to that order with category "Raw Material" specifically — other categories
-        linked to an order (e.g. a reimbursed sales expense) don't get counted here. Labor cost, manpower and days
+        Revenue is each order's invoiced amount before GST (GST collected belongs to the government, not to the order's income;
+        advance payments are part of the invoiced amount, see the Payments tab). Raw material cost is what the order actually
+        <b>used</b> — fabric cut and trims issued at the Inventory price, plus expenses tagged to the order — so buying extra
+        stock does not make an order look expensive; if nothing has been used yet it falls back to Raw Material expenditures
+        tagged to the order. Labor cost, manpower and days
         auto-calculate from staff assignments logged in the Orders tab (people icon). Where nothing is logged, you can
         type the numbers in manually instead.
       </p>
       <div className="grid gap-3">
-        {rows.map(({ order, fin, autoLabor, laborCost, autoMaterial, materialCost, revenue, advancePending, totalCost, profit, margin }) => (
+        {rows.map(({ order, fin, autoLabor, laborCost, autoMaterial, materialCost, materialBasis, boughtMaterial, unpriced, revenue, advancePending, totalCost, profit, margin }) => (
           <Card key={order.id} className="p-4">
             <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
               <div className="font-semibold text-sm flex items-center gap-2">{order.order_number} — {order.customer_name}
-                <button onClick={() => setCostFor({ order, revenue, bought: { material: materialCost, labor: laborCost, overhead: Number(fin.overhead_cost || 0), total: totalCost } })} className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-indigo-50 text-indigo-800 hover:bg-indigo-100">Actual cost</button>
+                <button onClick={() => setCostFor({ order, revenue, bought: { material: boughtMaterial ?? Number(fin.raw_material_cost || 0), labor: laborCost, overhead: Number(fin.overhead_cost || 0), total: (boughtMaterial ?? Number(fin.raw_material_cost || 0)) + laborCost + Number(fin.overhead_cost || 0) } })} className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-indigo-50 text-indigo-800 hover:bg-indigo-100">Actual cost</button>
               </div>
               <div className="text-sm">
-                <span className="text-stone-500">Revenue </span>
+                <span className="text-stone-500">Revenue (excl. GST) </span>
                 <span className="font-mono">{fmtMoney(revenue)}</span>
                 {advancePending > 0 && (
                   <span className="text-xs text-stone-400"> ({fmtMoney(advancePending)} advance received so far)</span>
                 )}
                 <span className="mx-2 text-stone-300">·</span>
                 <span className="text-stone-500">Profit </span>
-                <span className={`font-mono font-semibold ${profit >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
-                  {fmtMoney(profit)}{margin !== null && ` (${margin.toFixed(0)}%)`}
-                </span>
+                {totalCost <= 0 && revenue > 0 ? (
+                  <span className="text-amber-700 text-xs font-medium" data-testid="no-cost-note">not meaningful — no cost recorded yet</span>
+                ) : (
+                  <span className={`font-mono font-semibold ${profit >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+                    {fmtMoney(profit)}{margin !== null && ` (${margin.toFixed(0)}%)`}
+                  </span>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
@@ -749,8 +764,9 @@ function OrderProfitability() {
                 <input type="number" min="0" className={inputCls} defaultValue={fin.approved_estimate || ""} key={`ae-${order.id}`} placeholder="alerts if exceeded" onBlur={(e) => updateFinance(order.id, { approved_estimate: Number(e.target.value) || 0 })} />
               </Field>
               {autoMaterial !== null ? (
-                <Field label="Raw material (₹) — auto">
+                <Field label={`Raw material (₹) — auto, ${materialBasis}`}>
                   <div className="text-sm font-mono py-2 text-stone-600">{fmtMoney(autoMaterial)}</div>
+                  {unpriced > 0 && <div className="text-[10px] text-amber-700">{unpriced} line{unpriced === 1 ? "" : "s"} have no price — open Actual cost to fix</div>}
                 </Field>
               ) : (
                 <Field label="Raw material (₹)">

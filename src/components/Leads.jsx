@@ -207,6 +207,7 @@ export default function Leads({ profile }) {
                         </button>
                       ))}
                       {l.status === "Won" && <span className="text-xs text-emerald-700 font-medium">Order won</span>}
+                      <button onClick={stop(() => setModal(l))} data-testid="lead-edit" className="inline-flex items-center gap-1 text-xs font-medium border border-stone-300 text-stone-700 bg-white hover:bg-stone-50 rounded-lg px-2.5 py-1 whitespace-nowrap"><Pencil size={12} /> Edit details</button>
                     </div>
                   </td>
                   <td className="px-2 py-2.5 whitespace-nowrap text-right">
@@ -235,6 +236,7 @@ export default function Leads({ profile }) {
           profile={profile}
           manager={manager}
           onClose={() => setDetailId(null)}
+          onEdit={(l) => { setDetailId(null); setModal(l); }}
           onChanged={load}
         />
       )}
@@ -316,7 +318,7 @@ function LeadModal({ lead, salespeople, manager, isAdmin, myEmpId, onClose, onSa
   );
 }
 
-function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged }) {
+function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged, onEdit }) {
   const [activities, setActivities] = useState([]);
   const [orders, setOrders] = useState([]);
   const [adding, setAdding] = useState(false);
@@ -379,6 +381,7 @@ function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged })
         <span className="text-xs text-stone-500">{lead.lead_type} · Salesperson {sp}</span>
       </div>
       <div className="text-sm space-y-0.5 mb-3">
+        <button onClick={() => onEdit && onEdit(lead)} data-testid="lead-edit-details" className="float-right inline-flex items-center gap-1 text-xs font-medium border border-indigo-300 text-indigo-800 bg-indigo-50 hover:bg-indigo-100 rounded-lg px-2.5 py-1"><Pencil size={12} /> Edit details</button>
         {lead.contact_person && <div>{lead.contact_person}{lead.designation ? `, ${lead.designation}` : ""}</div>}
         {lead.phone && <div className="text-stone-600">📞 {lead.phone}{lead.email ? ` · ${lead.email}` : ""}</div>}
         {lead.address && <div className="text-stone-600">📍 {lead.address}</div>}

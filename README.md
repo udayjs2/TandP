@@ -1244,3 +1244,8 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 ## v142 — update the price of used-up (zero-stock) fabric (no migration; needs migration_97 from v141)
 - **Inventory → History Logs** (fabric whose stock reached zero): each fabric now shows its ₹/kg and ₹/m and has "₹ per kg / ₹ per metre → Update price". Saving fixes the cost of every order that used it with no price (uses `set_fabric_price`).
 - **Reports → Inventory & procurement → Stock and valuation** has a new **Price** column, so you can see which fabric has no price. (Value is stock × price, so used-up fabric always shows ₹0 there — that is correct; fabric that is in stock but ₹0, like "Mars – Maroon 21.9 kg", just has no price: edit it in Inventory → Fabric.)
+
+## v143 — Order Profitability fix + Lead editing (migration_98.sql)
+- **Order Profitability**: raw-material cost is now what the order actually *used* (fabric cut + trims issued at Inventory price + tagged expenses), the same figures as "Actual cost", via new RPC `orders_cost_summary()`. Falls back to Raw Material expenditures tagged to the order when nothing has been used. Revenue is now before GST. When no cost is recorded the card says "not meaningful — no cost recorded yet" instead of showing 100% profit. Un-priced lines are flagged.
+- **CRM → Leads**: clear "Edit details" button on every lead row and inside the lead window (contact person, designation, phone, email, address, notes, etc.). Lead creator can also edit (policy `leads_update`).
+- Run `supabase/migration_98.sql` after migration_97.
