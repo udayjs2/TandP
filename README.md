@@ -1265,3 +1265,11 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 - **Retail**: scanning a T&P Kids barcode shows the dress photo, size, price and stock, and adds the line. The photo is never saved on or printed on the invoice. Creating the invoice deducts the count (never below 0); cancelling the invoice puts it back. Both the T&P Kids page and Inventory update at once.
 - Photos are uploaded to a public Supabase Storage bucket `kids` (created by the migration). Edit rights: Admin, Finance, GM, PM, HR, Sales Manager; Sales and others can view.
 - Run `supabase/migration_100.sql` after migration_99.
+
+## v146 — Kids stock sheet loaded, tidy Inventory view, PDF/Excel download, commission in profit (migration_101.sql)
+- **Order Profitability**: the whole sales commission of an order (whoever paid it) now comes off its profit; the card says "Profit / Loss after commission". The "Paid from company money" card was removed from Finance → Investors (the Paid-from choice when paying a commission stays in the Commission screen).
+- **Inventory → T&P Kids**: one card per dress — name once, then three rows: Size, Count, Price (counts editable by Admin/HR).
+- **T&P Kids page + Inventory tab**: *PDF* and *Excel* download buttons (photo, name, size, count, price). Excel has a "Stock" sheet (photo merged beside each dress's sizes, with barcode) and a "Counts by size" sheet. The download follows the current search/category filter.
+- **Categories** (Party wear, Traditional, …) with filter chips on the page and a Category box when editing a dress.
+- **migration_101.sql** loads the updated 57-slide stock sheet once: counts of the original 20 dresses are set to the sheet, 34 further dresses are added (matched by name first, so nothing is duplicated). A marker row prevents a second run from resetting counts after sales. The free-text "Sample" slide is not loaded.
+- Run `supabase/migration_101.sql` after migration_100.

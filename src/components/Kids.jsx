@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Baby, Plus, Trash2, Printer, ImagePlus, Star, X, Search, Barcode } from "lucide-react";
+import { Baby, Plus, Trash2, Printer, ImagePlus, Star, X, Search, Barcode, Download } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, WideModal, Field, inputCls, Btn } from "./ui";
 import LabelPrintModal from "./LabelPrintModal";
 import BarcodeView from "./BarcodeView";
 import { NAVY, rs } from "./retail/common";
+import { exportKidsPdf, exportKidsXlsx } from "../lib/kidsExport";
 
 const BUCKET = "kids";
 // roles that may change the catalogue (everyone else with access just looks)
@@ -58,18 +59,38 @@ async function shrink(file, max = 1100) {
   } catch { return file; }
 }
 
+// PDF / Excel download of the stock (photo, name, sizes, counts, prices)
+function DownloadButtons({ items }) {
+  const [busy, setBusy] = useState("");
+  const run = async (kind) => {
+    if (!items.length) return alert("Nothing to download yet.");
+    setBusy(kind);
+    try { await (kind === "pdf" ? exportKidsPdf(items) : exportKidsXlsx(items)); }
+    catch (e) { alert(`Couldn't create the ${kind === "pdf" ? "PDF" : "Excel"} file: ${e.message}`); }
+    setBusy("");
+  };
+  return (
+    <div className="flex gap-2" data-testid="kids-downloads">
+      <Btn variant="ghost" onClick={() => run("pdf")} disabled={!!busy}><Download size={14} /> {busy === "pdf" ? "Preparing…" : "PDF"}</Btn>
+      <Btn variant="ghost" onClick={() => run("xlsx")} disabled={!!busy}><Download size={14} /> {busy === "xlsx" ? "Preparing…" : "Excel"}</Btn>
+    </div>
+  );
+}
+
 // ---------- the T&P Kids "web page" ----------
 export default function Kids({ profile }) {
   const canEdit = KIDS_MANAGERS.includes(profile?.role);
   const { items, err, loaded, reload } = useKids();
   const [q, setQ] = useState("");
   const [onlyStock, setOnlyStock] = useState(false);
+  const [cat, setCat] = useState("");
   const [openId, setOpenId] = useState(null);
   const [labels, setLabels] = useState(null);
   const open = items.find((d) => d.id === openId);
 
-  const shown = items.filter((d) => d.active !== false || canEdit).filter((d) => (!onlyStock || d.total > 0)
+  const shown = items.filter((d) => d.active !== false || canEdit).filter((d) => (!cat || (cat === "__none" ? !d.category : d.category === cat))).filter((d) => (!onlyStock || d.total > 0)
     && (!q.trim() || `${d.name} ${d.description || ""} ${d.sizes.map((s) => s.barcode).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const cats = [...new Set(items.map((d) => d.category).filter(Boolean))];
   const pieces = items.reduce((t, d) => t + d.total, 0);
   const value = items.reduce((t, d) => t + d.sizes.reduce((s, z) => s + (Number(z.qty) || 0) * priceOf(d, z), 0), 0);
 
@@ -108,9 +129,17 @@ export default function Kids({ profile }) {
         </div>
         <label className="text-sm flex items-center gap-1.5"><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> In stock only</label>
         <div className="flex-1" />
+        <DownloadButtons items={shown} />
         {canEdit && <Btn variant="ghost" onClick={printAll}><Printer size={14} /> Print all labels</Btn>}
         {canEdit && <span data-testid="kids-add"><Btn onClick={addDress}><Plus size={14} /> Add dress</Btn></span>}
       </div>
+      {cats.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid="kids-cats">
+          {[["", "All"], ...cats.map((c) => [c, c]), ["__none", "Other"]].map(([v, t]) => (
+            <button key={v} onClick={() => setCat(v)} className={`text-xs rounded-full px-3 py-1 border ${cat === v ? "text-white border-transparent" : "bg-white text-stone-600 border-stone-300 hover:bg-stone-50"}`} style={cat === v ? { background: NAVY } : undefined}>{t}</button>
+          ))}
+        </div>
+      )}
       {err && <p className="text-sm text-rose-600">{err}</p>}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
@@ -236,9 +265,10 @@ function DressModal({ dress: d, canEdit, reload, onClose, onLabels, onDeleted })
           {canEdit ? (
             <>
               <Field label="Dress name"><input className={inputCls} defaultValue={d.name} key={`n-${d.id}-${d.name}`} data-testid="kids-name" onBlur={(e) => e.target.value.trim() && e.target.value !== d.name && patchDress({ name: e.target.value.trim() })} /></Field>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <Field label="Price ₹ (before GST)"><input type="number" min="0" step="any" className={inputCls} defaultValue={d.price} key={`p-${d.id}-${d.price}`} data-testid="kids-price" onBlur={(e) => Number(e.target.value) !== Number(d.price) && patchDress({ price: Number(e.target.value) || 0 })} /></Field>
                 <Field label="GST %"><input type="number" min="0" step="any" className={inputCls} placeholder="Retail default" defaultValue={d.gst_rate ?? ""} key={`g-${d.id}-${d.gst_rate}`} onBlur={(e) => patchDress({ gst_rate: e.target.value === "" ? null : Number(e.target.value) })} /></Field>
+                <Field label="Category"><input className={inputCls} list="kids-cats" placeholder="e.g. Party wear" defaultValue={d.category || ""} key={`c-${d.id}-${d.category}`} onBlur={(e) => e.target.value.trim() !== (d.category || "") && patchDress({ category: e.target.value.trim() || null })} /><datalist id="kids-cats"><option value="Party wear" /><option value="Traditional" /><option value="Casual" /></datalist></Field>
                 <Field label="Show on page"><select className={inputCls} value={d.active === false ? "no" : "yes"} onChange={(e) => patchDress({ active: e.target.value === "yes" })}><option value="yes">Visible</option><option value="no">Hidden</option></select></Field>
               </div>
               <Field label="Description"><textarea rows={2} className={inputCls} defaultValue={d.description || ""} key={`d-${d.id}-${d.description}`} onBlur={(e) => e.target.value !== (d.description || "") && patchDress({ description: e.target.value || null })} /></Field>
@@ -309,7 +339,7 @@ export function KidsStock({ profile }) {
     const ch = supabase.channel("kids-log").on("postgres_changes", { event: "*", schema: "public", table: "kids_stock_log" }, loadLog).subscribe();
     return () => supabase.removeChannel(ch);
   }, [loadLog]);
-  const rows = items.flatMap((d) => d.sizes.map((s) => ({ d, s }))).filter(({ d, s }) => !q.trim() || `${d.name} ${s.size} ${s.barcode}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = items.filter((d) => !q.trim() || `${d.name} ${d.category || ""} ${d.sizes.map((x) => `${x.size} ${x.barcode}`).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()));
   const total = items.reduce((t, d) => t + d.total, 0);
   const setQty = async (s, v) => {
     const n = Math.max(0, Math.round(Number(v) || 0));
@@ -323,28 +353,47 @@ export function KidsStock({ profile }) {
     <div className="space-y-4" data-testid="kids-stock">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-lg font-semibold flex items-center gap-2"><Baby size={18} /> T&amp;P Kids stock <span className="text-sm font-normal text-stone-500">{total} pieces · {items.length} dresses</span></h2>
-        <input className={`${inputCls} max-w-xs`} placeholder="Search dress, size, barcode…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search kids stock" />
+        <div className="flex items-center gap-2 flex-wrap"><input className={`${inputCls} max-w-xs`} placeholder="Search dress, size, barcode…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search kids stock" /><DownloadButtons items={shown} /></div>
       </div>
       {err && <p className="text-sm text-rose-600">{err}</p>}
-      <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-stone-50 text-stone-500 text-xs uppercase"><tr><th className="px-3 py-2 text-left">Dress</th><th className="px-3 py-2 text-left">Size</th><th className="px-3 py-2 text-right">Count</th><th className="px-3 py-2 text-right">Price</th><th className="px-3 py-2 text-left">Barcode</th></tr></thead>
-          <tbody className="divide-y divide-stone-100">
-            {rows.map(({ d, s }) => (
-              <tr key={s.id} className="hover:bg-stone-50">
-                <td className="px-3 py-1.5"><div className="flex items-center gap-2">{d.cover && <img src={d.cover} alt="" className="w-7 h-9 object-cover rounded" />}<span className="font-medium">{d.name}</span></div></td>
-                <td className="px-3 py-1.5">{s.size}</td>
-                <td className="px-3 py-1.5 text-right">
-                  {canEdit ? <input type="number" min="0" className={`${inputCls} w-20 text-right`} defaultValue={s.qty} key={`${s.id}-${s.qty}`} aria-label={`Count ${d.name} ${s.size}`} onBlur={(e) => setQty(s, e.target.value)} /> : <span className={`font-mono ${Number(s.qty) === 0 ? "text-rose-600" : ""}`}>{s.qty}</span>}
-                </td>
-                <td className="px-3 py-1.5 text-right font-mono">{priceOf(d, s) > 0 ? rs(priceOf(d, s)) : "—"}</td>
-                <td className="px-3 py-1.5 font-mono text-xs text-stone-600">{s.barcode}</td>
-              </tr>
-            ))}
-            {rows.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-stone-400">No T&amp;P Kids stock yet.</td></tr>}
-          </tbody>
-        </table>
-      </Card>
+      <div className="grid xl:grid-cols-2 gap-3">
+        {shown.map((d) => (
+          <Card key={d.id} className="p-3" data-testid="kids-stock-dress">
+            <div className="flex items-center gap-3 mb-2">
+              {d.cover ? <img src={d.cover} alt="" className="w-10 h-14 object-cover rounded-md" /> : <div className="w-10 h-14 rounded-md bg-stone-100" />}
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold text-sm leading-tight">{d.name}</div>
+                <div className="text-[11px] text-stone-500">{d.category ? `${d.category} · ` : ""}{d.total} pieces</div>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="text-sm w-full border-collapse">
+                <tbody>
+                  <tr className="text-white" style={{ background: NAVY }}>
+                    <th className="text-left font-medium text-xs px-2 py-1 w-14">Size</th>
+                    {d.sizes.map((s) => <th key={s.id} className="font-medium text-xs px-2 py-1 text-center whitespace-nowrap">{s.size}</th>)}
+                  </tr>
+                  <tr className="border-b border-stone-100">
+                    <td className="text-xs text-stone-500 px-2 py-1">Count</td>
+                    {d.sizes.map((s) => (
+                      <td key={s.id} className="px-1 py-1 text-center">
+                        {canEdit
+                          ? <input type="number" min="0" className="w-14 text-center border border-stone-300 rounded px-1 py-0.5 text-sm" defaultValue={s.qty} key={`${s.id}-${s.qty}`} aria-label={`Count ${d.name} ${s.size}`} onBlur={(e) => setQty(s, e.target.value)} />
+                          : <span className={`font-mono ${Number(s.qty) === 0 ? "text-rose-500" : ""}`}>{s.qty}</span>}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="text-xs text-stone-500 px-2 py-1">Price</td>
+                    {d.sizes.map((s) => <td key={s.id} className="px-1 py-1 text-center font-mono text-xs">{priceOf(d, s) > 0 ? rs(priceOf(d, s)).replace(/\.00$/, "") : "—"}</td>)}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        ))}
+        {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm xl:col-span-2">No T&amp;P Kids stock yet.</Card>}
+      </div>
       <Card className="p-3">
         <h3 className="text-sm font-semibold mb-2">Recent stock movements</h3>
         <table className="w-full text-sm">

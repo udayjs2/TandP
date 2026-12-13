@@ -143,7 +143,6 @@ function Investors() {
   const [historyFor, setHistoryFor] = useState(null);
   const [q, setQ] = useState("");
   const [biz, setBiz] = useState({ revenue: 0, expenditure: 0 });
-  const [companyComm, setCompanyComm] = useState([]); // sales commissions paid from company money
 
   const load = async () => {
     const [{ data: inv }, { data: allInvestments }, { data: fundedExp }, { data: invRows }, { data: expRows }] = await Promise.all([
@@ -157,8 +156,6 @@ function Investors() {
       revenue: (invRows || []).reduce((t, r) => t + Number(r.amount || 0), 0),
       expenditure: (expRows || []).reduce((t, r) => t + Number(r.amount || 0), 0),
     });
-    const { data: cc } = await supabase.from("sales_commissions").select("*").eq("status", "Paid").eq("paid_from", "company").order("paid_at", { ascending: false });
-    setCompanyComm(cc || []);
     setInvestors(inv || []);
     const byInvestor = {};
     (allInvestments || []).forEach((r) => {
@@ -181,7 +178,6 @@ function Investors() {
       .on("postgres_changes", { event: "*", schema: "public", table: "investors" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "investments" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "expenditures" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sales_commissions" }, load)
       .subscribe();
     return () => supabase.removeChannel(ch);
   }, []);
@@ -263,23 +259,6 @@ function Investors() {
           <p className="text-[11px] text-stone-400 mt-2">Revenue {fmtMoney(biz.revenue)} − expenditure {fmtMoney(biz.expenditure)}. If investors agreed a fixed profit-sharing ratio different from the money put in, tell me and I'll use that ratio instead.</p>
         </Card>
       )}
-      <Card className="p-4" data-testid="company-money-paid">
-        <div className="flex items-start justify-between flex-wrap gap-2 mb-1">
-          <div>
-            <h3 className="font-semibold text-sm">Paid from company money</h3>
-            <p className="text-xs text-stone-500">Sales commission paid out of the company's own money (not an investor's, not deducted from an order's profit).</p>
-          </div>
-          <div className="text-right"><div className="text-[10px] uppercase text-stone-500">Total</div><div className="font-mono font-semibold">{fmtMoney(companyComm.reduce((t, r) => t + Number(r.amount || 0), 0))}</div></div>
-        </div>
-        {companyComm.length === 0 ? <p className="text-xs text-stone-400 py-2">No commission has been paid from company money yet.</p> : (
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-[11px] uppercase text-stone-500 border-b border-stone-200"><th className="py-1.5">Date</th><th>Order</th><th>Customer</th><th className="text-right">Amount</th></tr></thead>
-            <tbody>{companyComm.map((r) => (
-              <tr key={r.id} className="border-b border-stone-100"><td className="py-1.5">{(r.paid_at || "").slice(0, 10)}</td><td>{r.order_number || "—"}</td><td>{r.customer_name || "—"}</td><td className="text-right font-mono">{fmtMoney(r.amount)}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Card>
       <SearchBox value={q} onChange={setQ} placeholder="Search investor…" className="max-w-xl" />
       <div className="grid md:grid-cols-2 gap-3">
         {investors.filter((inv) => matchQ(q, inv)).map((inv) => {
@@ -741,7 +720,7 @@ function OrderProfitability() {
     const revenue = revenueByOrder[o.id] || 0;
     const advancePending = advanceByOrder[o.id] || 0;
     const comm = commByOrder[o.id] || { profit: 0, due: 0, company: 0, investor: 0 };
-    const commFromProfit = comm.profit + comm.due; // paid from the order profit, plus commission still to be paid
+    const commFromProfit = comm.profit + comm.due + comm.company + comm.investor; // the whole sales commission of the order, whoever funded it, comes off the order's profit
     const totalCost = materialCost + laborCost + Number(fin.overhead_cost || 0) + commFromProfit;
     const profit = revenue - totalCost;
     const margin = revenue ? (profit / revenue) * 100 : null;
@@ -761,14 +740,14 @@ function OrderProfitability() {
       <div className="grid grid-cols-3 gap-2">
         <StatCard label="Total revenue" value={fmtMoney(totals.revenue)} tone="good" />
         <StatCard label="Total cost" value={fmtMoney(totals.cost)} tone="warn" />
-        <StatCard label="Total profit" value={fmtMoney(totals.profit)} tone={totals.profit >= 0 ? "good" : "bad"} />
+        <StatCard label="Total profit (after commission)" value={fmtMoney(totals.profit)} tone={totals.profit >= 0 ? "good" : "bad"} />
       </div>
       <p className="text-xs text-stone-400">
         Revenue is each order's invoiced amount before GST (GST collected belongs to the government, not to the order's income;
         advance payments are part of the invoiced amount, see the Payments tab). Raw material cost is what the order actually
         <b>used</b> — fabric cut and trims issued at the Inventory price, plus expenses tagged to the order — so buying extra
         stock does not make an order look expensive; if nothing has been used yet it falls back to Raw Material expenditures
-        tagged to the order. The salesperson's <b>commission</b> is deducted from the order's profit when it is paid "from order profit" (or while it is still to be paid); commission paid from company money or by an investor is shown but not deducted. Labor cost, manpower and days
+        tagged to the order. The salesperson's <b>commission</b> is always deducted, so the profit or loss shown is <b>after commission</b> (whether it is paid from order profit, company money, an investor, or is still to be paid). Labor cost, manpower and days
         auto-calculate from staff assignments logged in the Orders tab (people icon). Where nothing is logged, you can
         type the numbers in manually instead.
       </p>
@@ -786,12 +765,12 @@ function OrderProfitability() {
                   <span className="text-xs text-stone-400"> ({fmtMoney(advancePending)} advance received so far)</span>
                 )}
                 <span className="mx-2 text-stone-300">·</span>
-                <span className="text-stone-500">Profit </span>
+                <span className="text-stone-500">{profit < 0 && totalCost > 0 ? "Loss" : "Profit"} after commission </span>
                 {totalCost <= 0 && revenue > 0 ? (
                   <span className="text-amber-700 text-xs font-medium" data-testid="no-cost-note">not meaningful — no cost recorded yet</span>
                 ) : (
                   <span className={`font-mono font-semibold ${profit >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
-                    {fmtMoney(profit)}{margin !== null && ` (${margin.toFixed(0)}%)`}
+                    {fmtMoney(Math.abs(profit))}{profit < 0 ? " loss" : ""}{margin !== null && ` (${margin.toFixed(0)}%)`}
                   </span>
                 )}
               </div>
@@ -848,8 +827,8 @@ function OrderProfitability() {
                 <span className="text-stone-500">Sales commission:</span>
                 {comm.profit > 0 && <span>paid from order profit <b className="font-mono">{fmtMoney(comm.profit)}</b></span>}
                 {comm.due > 0 && <span className="text-amber-700">to be paid (from profit) <b className="font-mono">{fmtMoney(comm.due)}</b></span>}
-                {comm.company > 0 && <span className="text-indigo-700">paid from company money <b className="font-mono">{fmtMoney(comm.company)}</b> <span className="text-stone-400">(not deducted here)</span></span>}
-                {comm.investor > 0 && <span className="text-stone-600">paid by investor <b className="font-mono">{fmtMoney(comm.investor)}</b> <span className="text-stone-400">(not deducted here)</span></span>}
+                {comm.company > 0 && <span className="text-indigo-700">paid from company money <b className="font-mono">{fmtMoney(comm.company)}</b></span>}
+                {comm.investor > 0 && <span className="text-stone-600">paid by investor <b className="font-mono">{fmtMoney(comm.investor)}</b></span>}
               </div>
             )}
           </Card>
