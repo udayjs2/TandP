@@ -8527,3 +8527,447 @@ drop policy if exists "leads_update" on sales_leads;
 create policy "leads_update" on sales_leads for update
   using (is_sales_manager() or salesperson_id = my_employee_id() or created_by = auth.uid())
   with check (is_sales_manager() or salesperson_id = my_employee_id() or created_by = auth.uid());
+-- migration_99.sql — v144: (1) commission funding source (order profit / company money / investor), (2) monthly machine service (25th → 1st) with a red alert.
+-- Run after migration_98.sql. Safe to run twice.
+
+-- ============ 1. Commission: where did the money come from? ============
+alter table sales_commissions add column if not exists paid_from text;
+alter table sales_commissions drop constraint if exists sales_commissions_paid_from_check;
+alter table sales_commissions add constraint sales_commissions_paid_from_check check (paid_from is null or paid_from in ('profit','company','investor'));
+-- commissions paid before this version: investor-funded ones are 'investor', the rest were paid from company funds
+update sales_commissions c set paid_from = case when exists (select 1 from expenditures e where e.commission_id = c.id and e.investor_id is not null) then 'investor' else 'company' end
+ where c.status = 'Paid' and c.paid_from is null;
+
+drop function if exists commission_set_status(uuid[], text, text, uuid);
+create or replace function commission_set_status(p_ids uuid[], p_status text, p_note text default null, p_investor uuid default null, p_source text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r record; n int := 0; who text; paid_on date := (now() at time zone 'Asia/Kolkata')::date; sp_name text; inv_name text; src text;
+begin
+  if not is_finance_admin() then return jsonb_build_object('ok', false, 'error', 'Only the admin can approve or pay commission.'); end if;
+  if p_status not in ('Pending','Approved','Paid') then return jsonb_build_object('ok', false, 'error', 'Unknown status.'); end if;
+  select name into who from profiles where id = auth.uid();
+  src := case when p_investor is not null then 'investor' when p_source in ('profit','company') then p_source else 'company' end;
+  if p_investor is not null then
+    select name into inv_name from investors where id = p_investor;
+    if inv_name is null then return jsonb_build_object('ok', false, 'error', 'Investor not found.'); end if;
+  end if;
+  for r in select * from sales_commissions where id = any(p_ids) for update loop
+    if r.status = 'Paid' then continue; end if;                       -- never pay twice / never undo a payment
+    if p_status = 'Approved' and r.status <> 'Pending' then continue; end if;
+    if p_status = 'Pending' and r.status <> 'Approved' then continue; end if;
+    if p_status = 'Approved' then
+      update sales_commissions set status = 'Approved', approved_by = who, approved_at = now(), note = coalesce(p_note, note) where id = r.id;
+    elsif p_status = 'Paid' then
+      update sales_commissions set status = 'Paid', paid_by = who, paid_at = now(), paid_from = src, note = coalesce(p_note, note),
+             approved_by = coalesce(approved_by, who), approved_at = coalesce(approved_at, now()) where id = r.id;
+      select name into sp_name from employees where id = r.salesperson_id;
+      insert into expenditures (category, item, vendor, amount, expense_date, notes, linked_order_id, commission_id, investor_id, created_by)
+      values ('Commission', 'Sales commission ' || coalesce(r.order_number, '') || ' - ' || coalesce(sp_name, 'salesperson'),
+              sp_name, r.amount, paid_on,
+              'Auto-posted when commission was marked paid (' || r.period_key || ') — ' ||
+                case src when 'investor' then 'paid by investor ' || inv_name when 'profit' then 'paid from the order profit' else 'paid from company money' end,
+              r.order_id, r.id, p_investor, auth.uid())
+      on conflict (commission_id) where commission_id is not null do nothing;
+    else
+      update sales_commissions set status = 'Pending', approved_by = null, approved_at = null where id = r.id;
+    end if;
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'count', n);
+end $$;
+grant execute on function commission_set_status(uuid[], text, text, uuid, text) to authenticated;
+
+-- Order Profitability: commission is shown on its own line, so keep it out of the "raw material / used" figure
+create or replace function orders_cost_summary() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_finance_admin() then raise exception 'Not allowed'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'order_id', o.id,
+      'fabric', coalesce((c->'totals'->>'fabric')::numeric, 0),
+      'materials', coalesce((c->'totals'->>'materials')::numeric, 0),
+      'other', greatest(coalesce((c->'totals'->>'other')::numeric, 0)
+                 - coalesce((select sum(e.amount) from expenditures e where e.linked_order_id = o.id and e.category = 'Commission'), 0), 0),
+      'unpriced', coalesce((c->>'unpriced_lines')::int, 0)))
+    from orders o cross join lateral (select order_actual_cost_internal(o.id)::jsonb as c) x(c)), '[]'::jsonb);
+end $$;
+grant execute on function orders_cost_summary() to authenticated;
+
+-- ============ 2. Monthly machine service ============
+create table if not exists machine_service_settings (id int primary key default 1 check (id = 1), since date not null default ((now() at time zone 'Asia/Kolkata')::date));
+insert into machine_service_settings (id) values (1) on conflict do nothing;
+alter table machine_service_settings enable row level security;
+drop policy if exists mss_read on machine_service_settings;
+create policy mss_read on machine_service_settings for select to authenticated using (true);
+
+create table if not exists machine_services (
+  id uuid primary key default gen_random_uuid(),
+  machine_id uuid not null references inventory_machines(id) on delete cascade,
+  service_month text not null,                 -- 'YYYY-MM' the service is for
+  serviced_count int not null default 0,       -- how many machines of this entry have been serviced
+  note text,
+  completed_by text,
+  completed_at timestamptz not null default now(),
+  unique (machine_id, service_month)
+);
+alter table machine_services enable row level security;
+drop policy if exists machine_services_read on machine_services;
+create policy machine_services_read on machine_services for select to authenticated using (true);
+
+-- where are we in the monthly cycle? window = 25th → 1st; overdue = last month not finished; upcoming = the rest of the month
+create or replace function machine_service_info() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare t date := (now() at time zone 'Asia/Kolkata')::date; d int := extract(day from (now() at time zone 'Asia/Kolkata'));
+        due text; dl date; st text; v_since date; tot int; done int; pend int; prev text; prev_pend int; prev_end date;
+begin
+  select ms.since into v_since from machine_service_settings ms where ms.id = 1;
+  select coalesce(sum(quantity), 0) into tot from inventory_machines;
+  if d >= 25 then
+    due := to_char(t, 'YYYY-MM'); dl := (date_trunc('month', t) + interval '1 month')::date; st := 'window';
+  elsif d = 1 then
+    due := to_char(t - 1, 'YYYY-MM'); dl := t; st := 'window';
+  else
+    prev := to_char((date_trunc('month', t) - interval '1 day')::date, 'YYYY-MM');
+    prev_end := (date_trunc('month', t) - interval '1 day')::date;
+    select coalesce(sum(m.quantity - least(m.quantity, coalesce(s.serviced_count, 0))), 0) into prev_pend
+      from inventory_machines m left join machine_services s on s.machine_id = m.id and s.service_month = prev;
+    if prev_pend > 0 and prev_end >= v_since then
+      due := prev; dl := date_trunc('month', t)::date; st := 'overdue';
+    else
+      due := to_char(t, 'YYYY-MM'); dl := (date_trunc('month', t) + interval '1 month')::date; st := 'upcoming';
+    end if;
+  end if;
+  select coalesce(sum(least(m.quantity, coalesce(s.serviced_count, 0))), 0) into done
+    from inventory_machines m left join machine_services s on s.machine_id = m.id and s.service_month = due;
+  pend := tot - done;
+  return jsonb_build_object('state', st, 'due_month', due, 'deadline', dl, 'days_left', (dl - t), 'days_to_window', greatest(25 - d, 0),
+    'total', tot, 'done', done, 'pending', pend, 'month_label', to_char(to_date(due || '-01', 'YYYY-MM-DD'), 'FMMonth YYYY'));
+end $$;
+grant execute on function machine_service_info() to authenticated;
+
+create or replace function machine_service_status() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare info jsonb := machine_service_info(); due text := info->>'due_month';
+begin
+  return info || jsonb_build_object('machines', coalesce((
+    select jsonb_agg(jsonb_build_object('machine_id', m.id, 'model', case when m.model = 'OTHER' then coalesce(nullif(m.model_other, ''), 'Other') else m.model end,
+             'machine_type', m.machine_type, 'quantity', m.quantity, 'condition', m.working_condition,
+             'serviced', least(m.quantity, coalesce(s.serviced_count, 0)), 'note', s.note, 'by', s.completed_by, 'at', s.completed_at)
+           order by (m.quantity - least(m.quantity, coalesce(s.serviced_count, 0))) desc, m.machine_type)
+      from inventory_machines m left join machine_services s on s.machine_id = m.id and s.service_month = due), '[]'::jsonb));
+end $$;
+grant execute on function machine_service_status() to authenticated;
+
+-- the mechanic (or anyone with Inventory access) marks a machine entry as serviced for the month being shown
+create or replace function machine_service_mark(p_machine uuid, p_count int default null, p_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); ok boolean; who text; due text := machine_service_info()->>'due_month'; q int; c int;
+begin
+  select (p.role in ('admin','hr','gm','pm','tl','cutting_master','finance')
+          or exists (select 1 from user_module_access a where a.user_id = p.id and 'inventory' = any(a.modules))
+          or exists (select 1 from employees e where e.id = p.employee_id and lower(e.role) = 'mechanic')), p.name
+    into ok, who from profiles p where p.id = uid;
+  if not coalesce(ok, false) then return jsonb_build_object('ok', false, 'error', 'Only the mechanic or Inventory users can mark a service.'); end if;
+  select quantity into q from inventory_machines where id = p_machine;
+  if q is null then return jsonb_build_object('ok', false, 'error', 'Machine not found.'); end if;
+  c := greatest(0, least(q, coalesce(p_count, q)));
+  if c = 0 then
+    delete from machine_services where machine_id = p_machine and service_month = due;
+  else
+    insert into machine_services (machine_id, service_month, serviced_count, note, completed_by)
+    values (p_machine, due, c, nullif(trim(coalesce(p_note, '')), ''), who)
+    on conflict (machine_id, service_month) do update set serviced_count = excluded.serviced_count, note = coalesce(excluded.note, machine_services.note), completed_by = excluded.completed_by, completed_at = now();
+    if c >= q then update inventory_machines set last_service_date = (now() at time zone 'Asia/Kolkata')::date where id = p_machine; end if;
+  end if;
+  return jsonb_build_object('ok', true, 'month', due);
+end $$;
+grant execute on function machine_service_mark(uuid, int, text) to authenticated;
+
+-- red alert on the Dashboard ticker (Admin / GM / PM): from the 25th until the 1st, and afterwards while last month's service is unfinished
+do $$
+declare d text;
+begin
+  select pg_get_functiondef('factory_alerts()'::regprocedure) into d;
+  if position('machine-service:' in d) = 0 then
+    if position('where c.actual > f.approved_estimate * (1 + s.cost_overrun_pct / 100.0)' in d) = 0 then raise exception 'factory_alerts has an unexpected shape'; end if;
+    d := replace(d, 'where c.actual > f.approved_estimate * (1 + s.cost_overrun_pct / 100.0)',
+$q$where c.actual > f.approved_estimate * (1 + s.cost_overrun_pct / 100.0)
+
+    -- 7. monthly machine service (25th -> 1st), red until every machine is serviced
+    union all
+    select 'machine-service:' || (x.i->>'due_month'), 'machine', 'critical', null,
+           case when x.i->>'state' = 'overdue'
+                then 'Machine service OVERDUE for ' || (x.i->>'month_label') || ': ' || (x.i->>'pending') || ' of ' || (x.i->>'total') || ' machine(s) still not serviced.'
+                else 'Machine service for ' || (x.i->>'month_label') || ': ' || (x.i->>'pending') || ' of ' || (x.i->>'total') || ' machine(s) not serviced yet — '
+                     || case when (x.i->>'days_left')::int <= 0 then 'LAST DAY (1st).' else (x.i->>'days_left') || ' day(s) left (deadline 1st).' end end
+    from (select machine_service_info() as i) x
+    where x.i->>'state' in ('window','overdue') and (x.i->>'pending')::int > 0$q$);
+    execute d;
+  end if;
+end $$;
+-- migration_100.sql — v145: T&P Kids — own kids-wear catalogue (images, sizes, counts, prices), per-size barcodes, stock in Inventory, sold through Retail.
+-- Run after migration_99.sql. Safe to run twice.
+
+create or replace function kids_user() returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role in ('admin','finance','gm','pm','hr','sales_manager','sales','cutting_master','tl'))
+$$;
+create or replace function kids_manager() returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role in ('admin','finance','gm','pm','hr','sales_manager'))
+$$;
+
+create sequence if not exists kids_dress_seq;
+create table if not exists kids_dresses (
+  id uuid primary key default gen_random_uuid(),
+  dress_no int not null unique default nextval('kids_dress_seq'),
+  name text not null,
+  description text,
+  price numeric not null default 0,            -- selling price before GST (a size can override it)
+  gst_rate numeric,                            -- null = use the Retail default GST %
+  active boolean not null default true,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+create table if not exists kids_dress_images (
+  id uuid primary key default gen_random_uuid(),
+  dress_id uuid not null references kids_dresses(id) on delete cascade,
+  url text not null,                           -- shown on the page (a /kids/... file or a public storage URL)
+  storage_path text,                           -- set when the file was uploaded to storage (so Delete removes it)
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists kids_dress_images_dress on kids_dress_images(dress_id, sort_order);
+create table if not exists kids_dress_sizes (
+  id uuid primary key default gen_random_uuid(),
+  dress_id uuid not null references kids_dresses(id) on delete cascade,
+  size text not null,
+  size_no int,
+  qty int not null default 0 check (qty >= 0),
+  price numeric,                               -- null = same as the dress price
+  barcode text unique,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now(),
+  unique (dress_id, size)
+);
+create table if not exists kids_stock_log (
+  id uuid primary key default gen_random_uuid(),
+  size_id uuid references kids_dress_sizes(id) on delete set null,
+  dress_name text, size text,
+  change int not null,
+  balance int,
+  reason text not null default 'edit',         -- initial | edit | sale | cancel
+  invoice_id uuid,
+  created_by uuid,
+  created_at timestamptz not null default now()
+);
+alter table retail_invoice_lines add column if not exists kids_size_id uuid references kids_dress_sizes(id) on delete set null;
+alter table retail_invoice_lines drop constraint if exists retail_invoice_lines_kind_check;
+alter table retail_invoice_lines add constraint retail_invoice_lines_kind_check check (kind in ('order_item','product','manual','kids'));
+
+-- barcode: KD + dress number + - + size number, e.g. KD005-3 (short, so it prints big enough to scan)
+create or replace function trg_kids_size_barcode() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare dn int;
+begin
+  if new.size_no is null then new.size_no := coalesce((select max(size_no) from kids_dress_sizes where dress_id = new.dress_id), 0) + 1; end if;
+  if new.barcode is null or btrim(new.barcode) = '' then
+    select dress_no into dn from kids_dresses where id = new.dress_id;
+    new.barcode := 'KD' || lpad(dn::text, 3, '0') || '-' || new.size_no;
+  end if;
+  new.barcode := upper(btrim(new.barcode));
+  return new;
+end $$;
+drop trigger if exists kids_size_barcode on kids_dress_sizes;
+create trigger kids_size_barcode before insert or update of barcode on kids_dress_sizes for each row execute function trg_kids_size_barcode();
+
+-- every change of a count is written to the stock log (reason comes from the caller, default 'edit')
+create or replace function trg_kids_size_log() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare nm text; why text := coalesce(nullif(current_setting('app.kids_reason', true), ''), 'edit'); inv uuid := nullif(current_setting('app.kids_invoice', true), '')::uuid;
+begin
+  select name into nm from kids_dresses where id = new.dress_id;
+  if tg_op = 'INSERT' then
+    if new.qty <> 0 then insert into kids_stock_log (size_id, dress_name, size, change, balance, reason, created_by) values (new.id, nm, new.size, new.qty, new.qty, case when why = 'edit' then 'initial' else why end, auth.uid()); end if;
+  elsif new.qty <> old.qty then
+    insert into kids_stock_log (size_id, dress_name, size, change, balance, reason, invoice_id, created_by) values (new.id, nm, new.size, new.qty - old.qty, new.qty, why, inv, auth.uid());
+  end if;
+  return null;
+end $$;
+drop trigger if exists kids_size_log on kids_dress_sizes;
+create trigger kids_size_log after insert or update of qty on kids_dress_sizes for each row execute function trg_kids_size_log();
+
+alter table kids_dresses enable row level security;
+alter table kids_dress_images enable row level security;
+alter table kids_dress_sizes enable row level security;
+alter table kids_stock_log enable row level security;
+do $$ declare t text; begin
+  foreach t in array array['kids_dresses','kids_dress_images','kids_dress_sizes'] loop
+    execute format('drop policy if exists %I on %I', t || '_read', t);
+    execute format('create policy %I on %I for select to authenticated using (kids_user())', t || '_read', t);
+    execute format('drop policy if exists %I on %I', t || '_write', t);
+    execute format('create policy %I on %I for all to authenticated using (kids_manager()) with check (kids_manager())', t || '_write', t);
+  end loop;
+end $$;
+drop policy if exists kids_stock_log_read on kids_stock_log;
+create policy kids_stock_log_read on kids_stock_log for select to authenticated using (kids_user());
+do $$ begin alter publication supabase_realtime add table kids_dresses; exception when others then null; end $$;
+do $$ begin alter publication supabase_realtime add table kids_dress_images; exception when others then null; end $$;
+do $$ begin alter publication supabase_realtime add table kids_dress_sizes; exception when others then null; end $$;
+
+-- storage bucket for uploaded dress photos (public read so the page and Retail can show them)
+do $$ begin
+  insert into storage.buckets (id, name, public) values ('kids', 'kids', true) on conflict (id) do update set public = true;
+exception when others then raise notice 'storage bucket kids not created: %', sqlerrm; end $$;
+do $$ begin
+  drop policy if exists kids_obj_insert on storage.objects;
+  create policy kids_obj_insert on storage.objects for insert to authenticated with check (bucket_id = 'kids' and kids_manager());
+  drop policy if exists kids_obj_update on storage.objects;
+  create policy kids_obj_update on storage.objects for update to authenticated using (bucket_id = 'kids' and kids_manager());
+  drop policy if exists kids_obj_delete on storage.objects;
+  create policy kids_obj_delete on storage.objects for delete to authenticated using (bucket_id = 'kids' and kids_manager());
+  drop policy if exists kids_obj_select on storage.objects;
+  create policy kids_obj_select on storage.objects for select using (bucket_id = 'kids');
+exception when others then raise notice 'storage policies for kids not created: %', sqlerrm; end $$;
+
+-- ===== selling from Retail =====
+-- takes qty off a size (never below 0) and logs it against the invoice
+create or replace function kids_sell(p_size uuid, p_qty numeric, p_invoice uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare cur int;
+begin
+  select qty into cur from kids_dress_sizes where id = p_size for update;
+  if cur is null then return; end if;
+  perform set_config('app.kids_reason', 'sale', true); perform set_config('app.kids_invoice', p_invoice::text, true);
+  update kids_dress_sizes set qty = greatest(0, qty - p_qty::int) where id = p_size;
+  perform set_config('app.kids_reason', '', true); perform set_config('app.kids_invoice', '', true);
+end $$;
+
+create or replace function kids_restore_invoice(p_invoice uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare l record;
+begin
+  perform set_config('app.kids_reason', 'cancel', true); perform set_config('app.kids_invoice', p_invoice::text, true);
+  for l in select kids_size_id, qty from retail_invoice_lines where invoice_id = p_invoice and kids_size_id is not null loop
+    update kids_dress_sizes set qty = qty + l.qty::int where id = l.kids_size_id;
+  end loop;
+  perform set_config('app.kids_reason', '', true); perform set_config('app.kids_invoice', '', true);
+end $$;
+
+-- scan_code: a T&P Kids barcode returns the dress, size, price, stock and photo
+do $$
+declare d text;
+begin
+  select pg_get_functiondef('scan_code(text)'::regprocedure) into d;
+  if position('kids_dress_sizes' in d) = 0 then
+    if position($m$  if not (stock_user() or is_finance_admin()) then return jsonb_build_object('kind', 'denied'); end if;$m$ in d) = 0 then raise exception 'scan_code has an unexpected shape'; end if;
+    d := replace(d, $m$  if not (stock_user() or is_finance_admin()) then return jsonb_build_object('kind', 'denied'); end if;$m$,
+$q$  if kids_user() or retail_user() or stock_user() or is_finance_admin() then
+    select jsonb_build_object('size_id', s.id, 'dress_id', k.id, 'name', k.name, 'size', s.size, 'barcode', s.barcode, 'qty', s.qty,
+             'price', coalesce(s.price, k.price), 'gst_rate', k.gst_rate,
+             'image_url', (select i.url from kids_dress_images i where i.dress_id = k.id order by i.sort_order, i.created_at limit 1))
+      into it from kids_dress_sizes s join kids_dresses k on k.id = s.dress_id where upper(s.barcode) = c;
+    if it is not null then return jsonb_build_object('kind', 'kids', 'kids', it); end if;
+  end if;
+  if not (stock_user() or is_finance_admin()) then return jsonb_build_object('kind', 'denied'); end if;$q$);
+    execute d;
+  end if;
+end $$;
+
+-- retail_create_invoice: kind 'kids' lines remember their size and take the count off T&P Kids stock
+drop function if exists retail_create_invoice(text, text, jsonb, text, numeric);
+create or replace function retail_create_invoice(p_customer text, p_phone text, p_lines jsonb, p_notes text default null, p_discount numeric default 0) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare l jsonb; inv retail_invoices%rowtype; q numeric; pr numeric; g numeric; sub numeric := 0; gst numeric := 0; n int := 0; who text; num text; lt numeric; cur numeric; pid uuid; ksid uuid;
+        dp numeric := least(100, greatest(0, coalesce(p_discount, 0))); disc numeric; gst_net numeric; tot numeric;
+begin
+  if not retail_user() then return jsonb_build_object('ok', false, 'error', 'Not allowed.'); end if;
+  if jsonb_typeof(coalesce(p_lines, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_lines, '[]'::jsonb)) = 0 then return jsonb_build_object('ok', false, 'error', 'Scan or add at least one item.'); end if;
+  select name into who from profiles where id = auth.uid();
+  num := 'RINV/' || to_char((now() at time zone 'Asia/Kolkata')::date, 'YYYY') || '/' || lpad(nextval('retail_inv_seq')::text, 5, '0');
+  insert into retail_invoices (number, customer_name, customer_phone, notes, created_by, created_by_name)
+  values (num, nullif(btrim(coalesce(p_customer, '')), ''), nullif(btrim(coalesce(p_phone, '')), ''), p_notes, auth.uid(), who) returning * into inv;
+  for l in select * from jsonb_array_elements(p_lines) loop
+    q := coalesce(nullif(l->>'qty', '')::numeric, 0); pr := coalesce(nullif(l->>'unit_price', '')::numeric, 0); g := coalesce(nullif(l->>'gst_rate', '')::numeric, 0);
+    if q <= 0 then continue; end if;
+    lt := round(q * pr, 2); sub := sub + lt; gst := gst + round(lt * g / 100, 2); n := n + 1;
+    pid := nullif(l->>'product_id', '')::uuid;
+    ksid := case when coalesce(l->>'kind', '') = 'kids' then nullif(l->>'kids_size_id', '')::uuid else null end;
+    insert into retail_invoice_lines (invoice_id, kind, order_id, item_description, size, product_id, kids_size_id, description, qty, unit_price, gst_rate, line_total)
+    values (inv.id, coalesce(nullif(l->>'kind', ''), 'manual'), nullif(l->>'order_id', '')::uuid, l->>'item_description', nullif(l->>'size', ''), pid, ksid, coalesce(nullif(l->>'description', ''), 'Item'), q, pr, g, lt);
+    if ksid is not null then
+      perform kids_sell(ksid, q, inv.id);
+    elsif coalesce(l->>'kind', '') = 'order_item' and nullif(l->>'order_id', '') is not null and coalesce(l->>'item_description', '') <> '' then
+      insert into finished_goods_log (order_id, item_description, kind, qty, source, note, size, created_by)
+      values ((l->>'order_id')::uuid, l->>'item_description', 'out', q, 'scan', 'retail:' || inv.id::text, nullif(l->>'size', ''), auth.uid());
+    elsif pid is not null then
+      select stock_qty into cur from own_products where id = pid for update;
+      if cur is not null then
+        update own_products set stock_qty = greatest(0, stock_qty - q) where id = pid;
+        insert into product_moves (product_id, qty, reason, invoice_id, note, created_by) values (pid, -q, 'sale', null, 'retail:' || inv.id::text, auth.uid());
+      end if;
+    end if;
+  end loop;
+  if n = 0 then raise exception 'No valid items.'; end if;
+  disc := round(sub * dp / 100, 2);
+  gst_net := round(gst * (1 - dp / 100), 2);
+  tot := sub - disc + gst_net;
+  update retail_invoices set subtotal = sub, discount_percent = dp, discount_amount = disc, gst_amount = gst_net, total = tot where id = inv.id;
+  return jsonb_build_object('ok', true, 'id', inv.id, 'number', num, 'total', tot);
+end $$;
+grant execute on function retail_create_invoice(text, text, jsonb, text, numeric) to authenticated;
+
+-- cancelling a retail invoice puts the T&P Kids pieces back
+do $$
+declare d text;
+begin
+  select pg_get_functiondef('retail_cancel(uuid)'::regprocedure) into d;
+  if position('kids_restore_invoice' in d) = 0 then
+    if position($m$  update retail_invoices set status = 'Cancelled' where id = p_id;$m$ in d) = 0 then raise exception 'retail_cancel has an unexpected shape'; end if;
+    d := replace(d, $m$  update retail_invoices set status = 'Cancelled' where id = p_id;$m$, $q$  perform kids_restore_invoice(p_id);
+  update retail_invoices set status = 'Cancelled' where id = p_id;$q$);
+    execute d;
+  end if;
+end $$;
+
+-- ===== first load: the 20 dresses and counts from the T&P Kids stock sheet (only when the catalogue is empty) =====
+do $$ begin
+  if not exists (select 1 from pg_type where typname = 'kids_seed_size') then create type kids_seed_size as (size text, qty int); end if;
+end $$;
+create or replace function kids_seed_dress(p_name text, p_desc text, p_img text, p_sizes kids_seed_size[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare did uuid; s kids_seed_size; i int := 0;
+begin
+  insert into kids_dresses (name, description, sort_order) values (p_name, nullif(p_desc, ''), (select coalesce(max(sort_order), 0) + 1 from kids_dresses)) returning id into did;
+  insert into kids_dress_images (dress_id, url) values (did, p_img);
+  foreach s in array p_sizes loop
+    i := i + 1;
+    insert into kids_dress_sizes (dress_id, size, qty, sort_order) values (did, s.size, s.qty, i);
+  end loop;
+end $$;
+do $$ begin
+  if not exists (select 1 from kids_dresses) then
+    perform kids_seed_dress('Red Floral Puff-Sleeve Frock', '', '/kids/dress-01.jpg', array[('1-2Y',1),('2-3Y',3),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',1),('7-8Y',1),('8-9Y',2)]::kids_seed_size[]);
+    perform kids_seed_dress('Lavender Paisley Pinafore Dress', '', '/kids/dress-02.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',1),('4-5Y',6),('5-6Y',5),('6-7Y',4),('7-8Y',3),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Purple Paisley Top & Pant Set', '', '/kids/dress-03.jpg', array[('1-2Y',0),('2-3Y',6),('3-4Y',4),('4-5Y',4),('5-6Y',3),('6-7Y',12),('7-8Y',4),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Pink Ruffle-Sleeve Frock', '', '/kids/dress-04.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Yellow Schiffli Dress', '', '/kids/dress-05.jpg', array[('1-2Y',7),('2-3Y',6),('3-4Y',7),('4-5Y',7),('5-6Y',4),('6-7Y',6),('7-8Y',3),('8-9Y',3)]::kids_seed_size[]);
+    perform kids_seed_dress('Red Printed Top & Pant Set', '', '/kids/dress-06.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',1),('5-6Y',4),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Pink Floral Full-Sleeve Dress', '', '/kids/dress-07.jpg', array[('1-2Y',0),('2-3Y',3),('3-4Y',4),('4-5Y',3),('5-6Y',2),('6-7Y',3),('7-8Y',1),('8-9Y',3)]::kids_seed_size[]);
+    perform kids_seed_dress('Pink Check Party Dress', '', '/kids/dress-08.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Blue Print Flutter-Sleeve Dress', '', '/kids/dress-09.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',1),('4-5Y',2),('5-6Y',0),('6-7Y',1),('7-8Y',3),('8-9Y',1)]::kids_seed_size[]);
+    perform kids_seed_dress('Grey Floral Tassel Dress', '', '/kids/dress-10.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',2),('7-8Y',3),('8-9Y',3)]::kids_seed_size[]);
+    perform kids_seed_dress('Floral Twirl Dress with Back Bow', '', '/kids/dress-11.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Blue Print Ruffle Dress', '', '/kids/dress-12.jpg', array[('1-2Y',3),('2-3Y',4),('3-4Y',0),('4-5Y',5),('5-6Y',5),('6-7Y',5),('7-8Y',5),('8-9Y',5)]::kids_seed_size[]);
+    perform kids_seed_dress('Navy Print Tiered Dress', '', '/kids/dress-13.jpg', array[('1-2Y',7),('2-3Y',10),('3-4Y',8),('4-5Y',10),('5-6Y',9),('6-7Y',10),('7-8Y',5),('8-9Y',9)]::kids_seed_size[]);
+    perform kids_seed_dress('Red Tiered Ruffle Frock', '', '/kids/dress-14.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Green Print Co-ord Set', 'Stock sheet note: 3-4Y has 1 extra top; 5-6Y and 6-7Y are each 1 top short.', '/kids/dress-15.jpg', array[('1-2Y',0),('2-3Y',10),('3-4Y',6),('4-5Y',3),('5-6Y',7),('6-7Y',7),('7-8Y',7),('8-9Y',4)]::kids_seed_size[]);
+    perform kids_seed_dress('Floral Top & Maroon Shorts Set', '', '/kids/dress-16.jpg', array[('1-2Y',0),('2-3Y',1),('3-4Y',0),('4-5Y',1),('5-6Y',1),('6-7Y',5),('7-8Y',3),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Floral Top & Red Shorts Set', '', '/kids/dress-17.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Green Floral Pinafore Dress', '', '/kids/dress-18.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',1),('8-9Y',0)]::kids_seed_size[]);
+    perform kids_seed_dress('Cream Floral Collar Dress', '', '/kids/dress-19.jpg', array[('1-2Y',0),('2-3Y',3),('3-4Y',6),('4-5Y',4),('5-6Y',4),('6-7Y',5),('7-8Y',6),('8-9Y',1)]::kids_seed_size[]);
+    perform kids_seed_dress('Navy Floral Flutter Dress', '', '/kids/dress-20.jpg', array[('1-2Y',0),('2-3Y',0),('3-4Y',0),('4-5Y',0),('5-6Y',0),('6-7Y',0),('7-8Y',0),('8-9Y',0)]::kids_seed_size[]);
+  end if;
+end $$;
+drop function if exists kids_seed_dress(text, text, text, kids_seed_size[]);

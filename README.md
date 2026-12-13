@@ -1249,3 +1249,19 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 - **Order Profitability**: raw-material cost is now what the order actually *used* (fabric cut + trims issued at Inventory price + tagged expenses), the same figures as "Actual cost", via new RPC `orders_cost_summary()`. Falls back to Raw Material expenditures tagged to the order when nothing has been used. Revenue is now before GST. When no cost is recorded the card says "not meaningful — no cost recorded yet" instead of showing 100% profit. Un-priced lines are flagged.
 - **CRM → Leads**: clear "Edit details" button on every lead row and inside the lead window (contact person, designation, phone, email, address, notes, etc.). Lead creator can also edit (policy `leads_update`).
 - Run `supabase/migration_98.sql` after migration_97.
+
+## v144 — Commission funding source, investor view, monthly machine service (migration_99.sql)
+- **Commission paid from**: when the Admin marks a commission paid, choose *Order profit*, *Company money* or *An investor*. Stored in `sales_commissions.paid_from` (existing paid commissions are back-filled: investor-funded → investor, others → company money) and written into the Finance → Expenditures note.
+- **Order Profitability**: each order card shows its sales commission split by source. Commission paid from order profit (and commission still to be paid) is deducted from the order's profit; company-money and investor-paid commission is shown but not deducted. Commission is no longer counted inside "raw material".
+- **Finance → Investors**: new "Paid from company money" card listing every commission paid from company money, with total.
+- **Monthly machine service** (Inventory → Machines): service window 25th → 1st with a day countdown. Red until all machines are serviced, "OVERDUE" after the 1st if still pending, green when complete. Service checklist: the mechanic marks each machine entry (or a count of machines, for entries with quantity > 1) "Service completed". The same red alert scrolls on the Dashboard ticker (Admin / GM / PM). First window: 25 Dec 2026 (earlier months are not chased).
+- Mechanic access: a login linked to an employee whose role is *Mechanic*, or anyone with Inventory access (Admin can grant the Inventory module in User Management).
+- Run `supabase/migration_99.sql` after migration_98.
+
+## v145 — T&P Kids module (migration_100.sql)
+- **New module "T&P Kids"** (a catalogue page): photo cards with price, sizes and counts; click a dress to edit its name, description, price, GST %, photos (upload / delete / make cover), and each size's name, count, price and barcode. Add / delete sizes and dresses. Print barcode labels (single size, one dress, or all). Seeded with the 20 dresses and counts from `TP_Kids_Stock.pptx` (prices are not in that file — set them).
+- **Barcodes**: one per dress-size, generated automatically (`KD005-3` = dress 5, size no. 3) — short so labels scan reliably.
+- **Inventory → T&P Kids**: the same stock as a table (Admin/HR can correct counts) plus a log of every movement (sold, cancelled, opening stock, count changed).
+- **Retail**: scanning a T&P Kids barcode shows the dress photo, size, price and stock, and adds the line. The photo is never saved on or printed on the invoice. Creating the invoice deducts the count (never below 0); cancelling the invoice puts it back. Both the T&P Kids page and Inventory update at once.
+- Photos are uploaded to a public Supabase Storage bucket `kids` (created by the migration). Edit rights: Admin, Finance, GM, PM, HR, Sales Manager; Sales and others can view.
+- Run `supabase/migration_100.sql` after migration_99.

@@ -2,13 +2,14 @@ import { loadHolidays } from "./lib/holidays";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
-  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler,
+  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby,
 } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
 import Header from "./components/Header";
 import Dashboard from "./components/Dashboard";
 import Retail from "./components/Retail";
+import Kids, { KidsStock } from "./components/Kids";
 import { ReceivedPopup } from "./components/ReceivedMaterials";
 import Employees from "./components/Employees";
 import Orders from "./components/Orders";
@@ -57,6 +58,7 @@ const TABS = [
   { id: "inventory", label: "Inventory & Procurement", icon: Boxes, roles: MODULE_ROLES.inventory },
   { id: "finance", label: "Finance & Accounts", icon: Landmark, roles: MODULE_ROLES.finance },
   { id: "retail", label: "Retail", icon: Store, roles: MODULE_ROLES.retail },
+  { id: "kids", label: "T&P Kids", icon: Baby, roles: MODULE_ROLES.kids },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, roles: MODULE_ROLES.approvals },
   { id: "reports", label: "Reports & Analytics", icon: LineChart, roles: MODULE_ROLES.reports },
   // AI Factory Manager menu hidden for now. To re-enable, uncomment the next line:
@@ -164,6 +166,7 @@ export default function App() {
   const inventoryTabs = [
     { id: "inventory", label: "Inventory", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master"], render: () => <Inventory profile={profile} /> },
     { id: "collar-cuffs", label: "Collar & Cuffs", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master"], render: () => <CollarCuffs profile={profile} /> },
+    { id: "kids-stock", label: "T&P Kids", icon: Baby, roles: ["admin", "hr", "gm", "pm", "cutting_master", "finance"], render: () => <KidsStock profile={profile} /> },
     { id: "finished-goods", label: "Finished Goods", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master", "tl", "finance"], render: () => <FinishedGoods /> },
     { id: "history-logs", label: "History Logs", icon: History, roles: ["admin", "hr", "gm", "pm"], render: () => <FabricHistory /> },
     { id: "purchase", label: "Purchase Requests", icon: ShoppingCart, roles: ["admin", "hr", "gm", "pm", "finance"], render: () => <PurchaseRequests profile={profile} /> },
@@ -199,6 +202,7 @@ export default function App() {
         {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Leave, cutting, purchase, dispatch and order-plan approvals waiting for you." tabs={[{ id: "approvals", label: "Approvals", icon: ClipboardCheck, render: () => <Approvals profile={profile} /> }]} />}
         {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} />}
         {activeTab === "retail" && <Retail profile={profile} />}
+        {activeTab === "kids" && <Kids profile={profile} />}
         {activeTab === "finance" && <Finance profile={profile} />}
         {activeTab === "reports" && <Reports profile={profile} />}
         {activeTab === "ai" && <AiManager profile={profile} />}

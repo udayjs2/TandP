@@ -325,6 +325,7 @@ export const MODULE_ROLES = {
   sales: ["admin", "sales", "sales_manager"],
   inventory: ["admin", "hr", "gm", "pm", "cutting_master", "finance", "tl"],
   retail: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales"],
+  kids: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales", "cutting_master", "tl"], // T&P Kids catalogue (Admin, Finance, GM, PM, HR, Sales Manager can edit it)
   approvals: ["admin", "gm", "pm"],
   finance: ["admin", "finance"],
   reports: ["admin", "quality_manager", "sales", "sales_manager", "finance"],
@@ -339,6 +340,7 @@ export const GRANTABLE_MODULES = [
   { id: "inventory", label: "Inventory & Procurement" },
   { id: "finance", label: "Finance & Accounts" },
   { id: "retail", label: "Retail" },
+  { id: "kids", label: "T&P Kids" },
   { id: "reports", label: "Reports & Analytics" },
   { id: "approvals", label: "Approvals" },
 ];

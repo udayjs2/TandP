@@ -33,6 +33,7 @@ export default function Commission({ profile }) {
   const [investors, setInvestors] = useState([]);
   const [payIds, setPayIds] = useState(null); // commission rows being marked paid
   const [payInv, setPayInv] = useState("");
+  const [paySrc, setPaySrc] = useState("profit"); // profit | company | investor
   const [ordRows, setOrdRows] = useState([]);
   const [paidBy, setPaidBy] = useState({}); // commission_id -> investor name
 
@@ -90,9 +91,9 @@ export default function Commission({ profile }) {
 
   const act = async (ids, status, investor) => {
     if (!ids.length) return;
-    if (status === "Paid" && payIds === null) { setPayInv(""); return setPayIds(ids); } // choose who paid first
+    if (status === "Paid" && payIds === null) { setPayInv(""); setPaySrc("profit"); return setPayIds(ids); } // choose who paid first
     setBusy(true);
-    const { data, error: err } = await supabase.rpc("commission_set_status", { p_ids: ids, p_status: status, p_note: null, p_investor: investor || null });
+    const { data, error: err } = await supabase.rpc("commission_set_status", { p_ids: ids, p_status: status, p_note: null, p_investor: investor || null, p_source: investor ? null : paySrc });
     setBusy(false);
     if (err || !data?.ok) return alert(err?.message || data?.error || "Couldn't update");
     setPayIds(null); setPayInv("");
@@ -144,12 +145,20 @@ export default function Commission({ profile }) {
         <Modal title="Mark commission as paid" onClose={() => setPayIds(null)}>
           <div className="space-y-3" data-testid="pay-modal">
             <p className="text-sm text-stone-600">{payIds.length} commission{payIds.length === 1 ? "" : "s"} · <b className="font-mono">{fmtMoney(rows.filter((r) => payIds.includes(r.id)).reduce((t, r) => t + Number(r.amount), 0))}</b>. This is posted to Finance → Expenditures and cannot be undone.</p>
-            <label className="block text-sm">Paid by (investor)
-              <select className={inputCls} value={payInv} onChange={(e) => setPayInv(e.target.value)} data-testid="pay-investor">
-                <option value="">None — company funds</option>
-                {investors.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </select>
-            </label>
+            <div className="text-sm space-y-1.5" data-testid="pay-source">
+              <div className="font-medium">Paid from</div>
+              {[["profit", "Order profit", "deducted from this order's profit"], ["company", "Company money", "shown under Finance → Investors as paid from company money"], ["investor", "An investor", "paid by the investor you choose"]].map(([v, t, d]) => (
+                <label key={v} className="flex items-start gap-2 cursor-pointer">
+                  <input type="radio" name="paysrc" className="mt-1" checked={(payInv ? "investor" : paySrc) === v} onChange={() => { setPaySrc(v); if (v !== "investor") setPayInv(""); else if (!payInv && investors[0]) setPayInv(investors[0].id); }} />
+                  <span><b>{t}</b> <span className="text-xs text-stone-500">— {d}</span></span>
+                </label>
+              ))}
+              {(paySrc === "investor" || payInv) && (
+                <select className={inputCls} value={payInv} onChange={(e) => setPayInv(e.target.value)} data-testid="pay-investor">
+                  {investors.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                </select>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <Btn variant="ghost" onClick={() => setPayIds(null)}>Cancel</Btn>
               <span data-testid="pay-confirm"><Btn disabled={busy} onClick={() => act(payIds, "Paid", payInv)}>Confirm paid</Btn></span>
@@ -221,7 +230,7 @@ export default function Commission({ profile }) {
                       <span>{r.order_number} <span className="text-xs text-stone-400">{r.customer_name} · order {fmtMoney(r.order_value)} × {r.rate_pct}%</span></span>
                       <span className="flex items-center gap-2">
                         <span className="font-mono">{fmtMoney(r.amount)}</span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${COMMISSION_COLORS[r.status]}`}>{r.status}{r.paid_at ? ` ${r.paid_at.slice(0, 10)}` : ""}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${COMMISSION_COLORS[r.status]}`}>{r.status}{r.paid_at ? ` ${r.paid_at.slice(0, 10)}` : ""}{r.status === "Paid" && r.paid_from ? ` · ${{ profit: "from profit", company: "company money", investor: "investor" }[r.paid_from]}` : ""}</span>
                         {r.status === "Paid" && paidBy[r.id] && <span className="text-[11px] text-stone-500">by {investors.find((i) => i.id === paidBy[r.id])?.name || "investor"}</span>}
                         {isAdmin && r.status === "Approved" && <button onClick={() => act([r.id], "Pending")} className="text-[11px] text-stone-400 hover:text-amber-700 underline">undo</button>}
                       </span>

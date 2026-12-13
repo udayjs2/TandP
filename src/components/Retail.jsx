@@ -155,6 +155,7 @@ function NewSale({ settings, profile, onDone }) {
   const [disc, setDisc] = useState("");
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [lastKid, setLastKid] = useState(null); // the T&P Kids dress just scanned (photo + price card; the photo is never printed)
   const dg = Number(settings.default_gst) || 0;
 
   const addLine = (l) => setLines((prev) => {
@@ -169,6 +170,13 @@ function NewSale({ settings, profile, onDone }) {
       addLine({ key: `o:${it.order_id}:${it.item_description}:${data.size || ""}`, kind: "order_item", order_id: it.order_id, item_description: it.item_description, size: data.size || null, description: `${it.item_description}${data.size ? ` — size ${data.size}` : ""}`, qty: 1, unit_price: it.unit_price || 0, gst_rate: dg, left: it.balance });
       if (!cust.name && it.customer_name) setCust((c) => ({ ...c, name: c.name || "" }));
       return setMsg({ bad: false, text: `Added ${it.item_description}${data.size ? ` · ${data.size}` : ""} (${it.order_number})${Number(it.balance) <= 0 ? " — ⚠ none left in finished-goods store" : ""}` });
+    }
+    if (data?.kind === "kids") {
+      const k = data.kids;
+      const gstR = k.gst_rate ?? dg;
+      addLine({ key: `k:${k.size_id}`, kind: "kids", kids_size_id: k.size_id, description: `${k.name} — size ${k.size}`, qty: 1, unit_price: k.price || 0, gst_rate: gstR, left: k.qty, image_url: k.image_url, barcode: k.barcode });
+      setLastKid({ ...k, gst_rate: gstR });
+      return setMsg({ bad: false, text: `Added ${k.name} · ${k.size}${Number(k.qty) <= 0 ? " — ⚠ none left in T&P Kids stock" : ""}${Number(k.price) <= 0 ? " — ⚠ price not set, enter the rate" : ""}` });
     }
     if (data?.kind === "product") {
       const p = data.product;
@@ -188,11 +196,11 @@ function NewSale({ settings, profile, onDone }) {
     if (!lines.length) return setMsg({ bad: true, text: "Scan at least one item first." });
     if (lines.some((l) => !l.description || !(Number(l.qty) > 0))) return setMsg({ bad: true, text: "Every line needs a description and quantity." });
     setBusy(true);
-    const payload = lines.map((l) => ({ kind: l.kind, order_id: l.order_id || null, item_description: l.item_description || null, size: l.size || null, product_id: l.product_id || null, description: l.description, qty: Number(l.qty), unit_price: Number(l.unit_price) || 0, gst_rate: Number(l.gst_rate) || 0 }));
+    const payload = lines.map((l) => ({ kind: l.kind, order_id: l.order_id || null, item_description: l.item_description || null, size: l.size || null, product_id: l.product_id || null, kids_size_id: l.kids_size_id || null, description: l.description, qty: Number(l.qty), unit_price: Number(l.unit_price) || 0, gst_rate: Number(l.gst_rate) || 0 }));
     const { data, error } = await supabase.rpc("retail_create_invoice", { p_customer: cust.name || null, p_phone: cust.phone || null, p_lines: payload, p_notes: notes || null, p_discount: dp });
     setBusy(false);
     if (error || !data?.ok) return setMsg({ bad: true, text: error?.message || data?.error || "Could not create invoice" });
-    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setDisc(""); setMsg(null);
+    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setDisc(""); setMsg(null); setLastKid(null);
     onDone({ id: data.id });
   };
 
@@ -203,6 +211,18 @@ function NewSale({ settings, profile, onDone }) {
         <p className="text-xs text-stone-500">Scan as many items as the customer is buying — scanning the same barcode again adds one more piece.</p>
         <ScanBox onScan={onScan} keepOpen />
         {msg && <p className={`text-sm ${msg.bad ? "text-rose-600" : "text-emerald-700"}`}>{msg.text}</p>}
+        {lastKid && (
+          <div className="flex gap-3 border border-indigo-200 bg-indigo-50/50 rounded-xl p-2.5" data-testid="kids-scan-card">
+            {lastKid.image_url ? <img src={lastKid.image_url} alt={lastKid.name} className="w-24 h-32 object-cover rounded-lg" /> : <div className="w-24 h-32 rounded-lg bg-stone-100" />}
+            <div className="text-sm space-y-0.5">
+              <div className="text-[10px] uppercase tracking-wide text-indigo-700 font-semibold">T&P Kids</div>
+              <div className="font-semibold">{lastKid.name}</div>
+              <div>Size <b>{lastKid.size}</b> <span className="text-stone-400 font-mono text-xs">{lastKid.barcode}</span></div>
+              <div>Price <b className="font-mono">{rs(lastKid.price)}</b> <span className="text-xs text-stone-500">+ {Number(lastKid.gst_rate) || 0}% GST</span></div>
+              <div className={Number(lastKid.qty) > 0 ? "text-emerald-700" : "text-rose-600"}>{Number(lastKid.qty) > 0 ? `${lastKid.qty} in stock` : "Out of stock"}</div>
+            </div>
+          </div>
+        )}
         <Btn variant="ghost" onClick={() => addLine({ kind: "manual", description: "", qty: 1, unit_price: 0, gst_rate: dg })}><Plus size={14} /> Add item manually</Btn>
       </Card>
       <Card className="p-3 space-y-3">
@@ -214,6 +234,7 @@ function NewSale({ settings, profile, onDone }) {
         <div className="space-y-2">{lines.map((l, i) => (
           <div key={i} className="border border-stone-200 rounded-lg p-2 text-sm" data-testid="retail-line">
             <div className="flex gap-2 items-start">
+              {l.image_url && <img src={l.image_url} alt="" className="w-10 h-14 object-cover rounded-md shrink-0" />}
               <input className={`${inputCls} flex-1`} value={l.description} onChange={(e) => upd(i, { description: e.target.value })} placeholder="Item" />
               <button aria-label="Remove line" onClick={() => setLines(lines.filter((_, k) => k !== i))} className="text-rose-500 p-1"><Trash2 size={16} /></button>
             </div>

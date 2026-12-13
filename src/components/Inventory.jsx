@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Pencil, Wrench, ArrowRightLeft, Undo2 } from "lucide-react";
+import { Plus, Trash2, Pencil, Wrench, ArrowRightLeft, Undo2, CheckCircle2, AlertTriangle, CalendarClock } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { fmtMoney } from "../lib/helpers";
@@ -131,6 +131,7 @@ export default function Inventory({ profile }) {
 
       {sub === "machines" && (
         <>
+          <MachineService machinesKey={rows.machines.length + ":" + rows.machines.reduce((t, m) => t + (Number(m.quantity) || 0), 0)} />
           <p className="text-xs text-stone-500">{totalMachines} machines across {rows.machines.length} entries</p>
           <SearchBox value={iq} onChange={setIq} placeholder="Search machine, brand, condition…" className="max-w-xl mb-3" />
           <Card className="overflow-x-auto">
@@ -639,5 +640,96 @@ function IssueModal({ item, orders, onClose, onDone }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+
+// Monthly machine service: due between the 25th and the 1st. Red until every machine is serviced; the mechanic marks each machine entry done.
+function MachineService({ machinesKey }) {
+  const [st, setSt] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [counts, setCounts] = useState({});
+  const load = async () => {
+    const { data, error } = await supabase.rpc("machine_service_status");
+    if (error) { console.error("machine_service_status:", error.message); return setSt({ missing: true }); }
+    setSt(data);
+  };
+  useEffect(() => {
+    load();
+    const ch = supabase.channel("machine-services").on("postgres_changes", { event: "*", schema: "public", table: "machine_services" }, load).subscribe();
+    return () => supabase.removeChannel(ch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [machinesKey]);
+  if (!st) return null;
+  if (st.missing) return <p className="text-xs text-amber-700">Monthly machine service needs migration_99.sql to be run.</p>;
+
+  const mark = async (m, count) => {
+    setBusy(true);
+    const { data, error } = await supabase.rpc("machine_service_mark", { p_machine: m.machine_id, p_count: count, p_note: null });
+    setBusy(false);
+    if (error || !data?.ok) return alert(error?.message || data?.error || "Couldn't save");
+    load();
+  };
+  const markAllPending = async () => {
+    if (!confirm(`Mark every machine as serviced for ${st.month_label}?`)) return;
+    setBusy(true);
+    for (const m of st.machines.filter((x) => x.serviced < x.quantity)) await supabase.rpc("machine_service_mark", { p_machine: m.machine_id, p_count: null, p_note: null });
+    setBusy(false);
+    load();
+  };
+
+  const done = st.pending === 0;
+  const hot = !done && (st.state === "window" || st.state === "overdue");
+  const tone = done ? "border-emerald-200 bg-emerald-50 text-emerald-900" : hot ? "border-red-300 bg-red-600 text-white" : "border-stone-200 bg-stone-50 text-stone-700";
+  const Icon = done ? CheckCircle2 : hot ? AlertTriangle : CalendarClock;
+  const dl = Number(st.days_left);
+  const headline = done
+    ? `${st.month_label} machine service complete — all ${st.total} machines serviced.`
+    : st.state === "overdue"
+      ? `OVERDUE: ${st.month_label} machine service not finished — ${st.pending} of ${st.total} machines still pending.`
+      : st.state === "window"
+        ? `Machine service due for ${st.month_label}: ${st.pending} of ${st.total} machines pending — ${dl <= 0 ? "LAST DAY (1st)" : `${dl} day${dl === 1 ? "" : "s"} left (deadline 1st)`}.`
+        : `${st.month_label} machine service: ${st.done} of ${st.total} done. Service window opens on the 25th (${st.days_to_window} day${st.days_to_window === 1 ? "" : "s"} to go).`;
+
+  return (
+    <div className={`rounded-lg border px-3 py-2.5 ${tone}`} data-testid="machine-service" data-state={done ? "done" : st.state}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 text-sm font-medium"><Icon size={16} className={hot ? "animate-pulse" : ""} /> {headline}</div>
+        <button onClick={() => setOpen(!open)} className={`text-xs underline font-medium ${hot ? "text-white" : ""}`}>{open ? "Hide machines" : "Service checklist"}</button>
+      </div>
+      {open && (
+        <div className="mt-2 rounded-md bg-white text-stone-800 p-2 space-y-1">
+          <div className="flex items-center justify-between text-xs text-stone-500 pb-1">
+            <span>Each machine entry must be serviced by the mechanic and marked complete.</span>
+            {!done && <button disabled={busy} onClick={markAllPending} className="text-indigo-700 font-medium hover:underline">Mark all serviced</button>}
+          </div>
+          {st.machines.map((m) => {
+            const full = m.serviced >= m.quantity;
+            const c = counts[m.machine_id] ?? (m.quantity - m.serviced);
+            return (
+              <div key={m.machine_id} className="flex items-center justify-between gap-2 text-sm border-t border-stone-100 pt-1">
+                <div>
+                  <span className="font-medium">{m.model}</span> {m.machine_type} <span className="text-xs text-stone-400">× {m.quantity}</span>
+                  {m.quantity > 1 && <span className="text-xs text-stone-500 ml-2">{m.serviced} of {m.quantity} serviced</span>}
+                  {full && m.by && <span className="text-xs text-emerald-700 ml-2">✓ {m.by}</span>}
+                </div>
+                {full ? (
+                  <button disabled={busy} onClick={() => mark(m, 0)} className="text-xs text-stone-400 hover:text-rose-600" title="Undo">Undo</button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    {m.quantity - m.serviced > 1 && (
+                      <input type="number" min="1" max={m.quantity - m.serviced} value={c} onChange={(e) => setCounts({ ...counts, [m.machine_id]: e.target.value })} className="w-14 border border-stone-300 rounded px-1.5 py-0.5 text-xs" aria-label="Machines serviced" />
+                    )}
+                    <button disabled={busy} data-testid="service-done" onClick={() => mark(m, Math.min(m.quantity, m.serviced + (Number(c) || 1)))} className="inline-flex items-center gap-1 text-xs font-medium rounded-lg px-2.5 py-1 bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"><CheckCircle2 size={12} /> Service completed</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {st.machines.length === 0 && <p className="text-xs text-stone-400">No machines added yet.</p>}
+        </div>
+      )}
+    </div>
   );
 }
