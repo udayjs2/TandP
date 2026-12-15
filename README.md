@@ -1288,3 +1288,6 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 - Retail now has **T&P Women** and **T&P Kids** tabs (the separate top-level "T&P Kids" module is gone). Each opens a navy storefront in the style of a fashion app: search bar, ALL / WOMEN / KIDS tabs, category circles (from each dress's category), rotating banners (New arrivals, Value picks, Few left) and a product grid with price, size chips, "Only n left" / "Sold out".
 - Women's catalogue uses the same tables as Kids (`kids_dresses.section = 'kids' | 'women'`): photos, sizes, counts, prices, barcodes (women's start with `WD`), Retail scan-and-bill and stock deduction all work the same. Inventory has a new **T&P Women** stock tab beside T&P Kids. PDF/Excel downloads are titled per section.
 - Managers (admin, finance, GM, PM, HR, sales manager) can Add dress / Labels / edit; others only browse.
+
+## v150 — Retail: one "Products" tab
+The T&P Women and T&P Kids tabs in Retail are replaced by a single **Products** tab placed after Configuration. It opens the same storefront page (ALL / WOMEN / KIDS tabs inside). No migration.

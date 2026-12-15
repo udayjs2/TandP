@@ -10,7 +10,7 @@ import { NAVY, rs } from "./common";
 const TABS = [["all", "ALL"], ["women", "WOMEN"], ["kids", "KIDS"]];
 const SOFT = "#eef0fa"; // pale navy tint under the header
 
-export default function Shop({ profile, section = "kids", onSection }) {
+export default function Shop({ profile, section = "all", onSection }) {
   const canEdit = KIDS_MANAGERS.includes(profile?.role);
   const { items: all, err, loaded, reload } = useKids("all");
   const [sec, setSec] = useState(section);
