@@ -18,12 +18,12 @@ const hourShort = (k) => k.split("-")[0].replace(/^0/, "");
 function TeamCard({ title, sub, lead, members, running, big, unit, extra, hourly, onAssign, emptyText = "No one marked present", testid, i }) {
   const max = hourly ? Math.max(1, ...hourly.map((x) => x.v)) : 1;
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 text-center" data-testid={testid}>
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 text-center overflow-hidden" data-testid={testid}>
       <div className="text-lg font-bold text-[#14204a]">{title}</div>
       <div className="text-xs font-semibold text-slate-500 -mt-0.5">{sub}</div>
       {lead && <div className="text-sm font-bold text-green-600" data-testid="lead-name">{lead}</div>}
       <div className="mt-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold text-white ${running ? "bg-green-600" : "bg-red-600"}`}><span className="w-1.5 h-1.5 rounded-full bg-white" />{running ? "RUNNING" : "STOPPED"}</span></div>
-      <div className="mt-3 text-4xl font-extrabold text-[#14204a]">{big}<span className="text-sm font-normal text-slate-500"> {unit}</span></div>
+      <div className="mt-3 text-3xl sm:text-3xl sm:text-4xl font-extrabold text-[#14204a]">{big}<span className="text-sm font-normal text-slate-500"> {unit}</span></div>
       {extra && <div className="text-xs text-slate-500 mt-1">{extra}</div>}
       {hourly && (
         <div className="mt-2 flex items-end gap-1 h-14" data-testid="hourly">
@@ -206,29 +206,29 @@ export default function FloorDisplay({ onBack, profile }) {
   const num = (n) => Math.round(n).toLocaleString("en-IN");
 
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-slate-800 p-4 md:p-8" data-testid="floor-monitor">
+    <div className="min-h-screen bg-[#f6f7f9] text-slate-800 p-3 pt-14 md:p-8 overflow-x-hidden" data-testid="floor-monitor">
       <button onClick={onBack} className="fixed top-3 left-3 z-10 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg p-2 shadow-sm" title="Back to app"><ArrowLeft size={18} /></button>
       <button onClick={toggleFullscreen} className="fixed top-3 right-3 z-10 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg p-2 shadow-sm" title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>{isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
 
-      {["admin", "gm", "pm"].includes(profile?.role) && <button onClick={celebrateNow} data-testid="celebrate-now" className="fixed top-3 right-14 z-10 bg-white border border-slate-200 hover:bg-amber-50 text-slate-600 rounded-lg px-2.5 py-1.5 text-xs shadow-sm" title="Preview the 6 PM appreciation now">🎉 Celebrate now</button>}
+      {["admin", "gm", "pm"].includes(profile?.role) && <button onClick={celebrateNow} data-testid="celebrate-now" className="fixed top-3 right-14 z-10 max-w-[40vw] truncate bg-white border border-slate-200 hover:bg-amber-50 text-slate-600 rounded-lg px-2.5 py-1.5 text-xs shadow-sm" title="Preview the 6 PM appreciation now">🎉 Celebrate now</button>}
       {!soundOn && <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 bg-amber-100 border border-amber-300 text-amber-900 text-xs rounded-full px-4 py-1.5 shadow" data-testid="sound-hint">🔊 Tap anywhere once to switch on sound for the 6 PM appreciation</div>}
       {cheer && <FloorCheer cheer={cheer} onClose={() => setCheer(null)} />}
       <div className="max-w-[1500px] mx-auto">
         <div className="flex items-end justify-between flex-wrap gap-2 mb-4">
           <div>
-            <h1 className="text-3xl md:text-4xl font-extrabold text-[#14204a]">Live Floor Monitor</h1>
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#14204a]">Live Floor Monitor</h1>
             <p className="text-sm text-slate-500 mt-1"><span data-testid="online">{d.online}/{d.total}</span> operators online · {businessName}</p>
           </div>
-          <div className="text-slate-500 font-mono text-sm">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} · {now.toLocaleTimeString("en-IN")}</div>
+          <div className="text-slate-500 font-mono text-xs sm:text-sm">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} · {now.toLocaleTimeString("en-IN")}</div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
-          <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5 content-start">
+        <div className="grid gap-3 md:gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+          <div className="grid gap-3 md:gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5 content-start [&>*]:min-w-0">
             {d.lines.map((l, i) => {
               const pct = l.target > 0 ? Math.min(100, Math.round((l.perHr / l.target) * 100)) : null;
               const bar = pct === null ? "#cbd5e1" : pct >= 90 ? "#16a34a" : pct >= 70 ? "#f59e0b" : "#ef4444";
               return (
-                <div key={l.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 text-center" data-line>
+                <div key={l.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 text-center overflow-hidden" data-line>
                   <div className="text-lg font-bold text-[#14204a]">L{i + 1}</div>
                   <div className="text-sm font-bold text-green-600 -mt-0.5 truncate" data-testid="lead-name">{l.lead}</div>
                   <div className="mt-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold text-white ${l.running ? "bg-green-600" : "bg-red-600"}`}><span className="w-1.5 h-1.5 rounded-full bg-white" />{l.running ? "RUNNING" : "STOPPED"}</span></div>
@@ -276,11 +276,11 @@ export default function FloorDisplay({ onBack, profile }) {
           </div>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mt-4 [&>*]:min-w-0">
           {[[Package, "Today", num(d.today), "pieces"], [CalendarDays, "Yesterday", num(d.yesterday), "pieces"], [TrendingUp, "MTD", num(d.mtd), "pieces"], [ShieldCheck, "QC pass rate", d.qc === null ? "—" : `${d.qc.toFixed(1)}%`, "this month"]].map(([Ic, label, val, unit]) => (
-            <div key={label} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex items-center gap-4">
+            <div key={label} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 flex items-center gap-2 sm:gap-4">
               <Ic size={34} strokeWidth={1.5} className="text-green-600 shrink-0" />
-              <div><div className="text-xs text-slate-500">{label}</div><div className="text-3xl font-extrabold text-green-600 leading-tight">{val}</div><div className="text-xs text-slate-500">{unit}</div></div>
+              <div><div className="text-xs text-slate-500">{label}</div><div className="text-2xl sm:text-3xl font-extrabold text-green-600 leading-tight">{val}</div><div className="text-xs text-slate-500">{unit}</div></div>
             </div>
           ))}
         </div>

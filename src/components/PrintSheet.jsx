@@ -30,10 +30,22 @@ const CSS = `
 }
 `;
 
+const MOBILE_CSS = `
+@media screen and (max-width: 700px) {
+  .print-portal { overflow-x: hidden !important; }
+  .print-page { max-width: 100% !important; width: 100% !important; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .print-page table { font-size: 12px; }
+  .print-page td, .print-page th { padding-left: 6px !important; padding-right: 6px !important; word-break: break-word; }
+  .print-page .print-pad { padding: 8px 8px 0 !important; }
+  .print-page [data-letterhead] img[data-invoice-logo] { position: static !important; transform: none !important; display: block; margin: 0 auto 6px; height: 44px !important; }
+  .print-page [data-letterhead] > div > div { padding: 0 !important; }
+}
+`;
+
 export default function PrintSheet({ children }) {
   return createPortal(
     <div className="print-portal fixed inset-0 bg-white text-stone-900 z-50 overflow-auto">
-      <style>{CSS}</style>
+      <style>{CSS}{MOBILE_CSS}</style>
       {children}
     </div>,
     document.body

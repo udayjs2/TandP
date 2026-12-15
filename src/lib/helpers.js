@@ -9,6 +9,8 @@ export const fmtMoney = (n) => {
 // hours of the IST day (e.g. 2 AM IST is still 8:30 PM the previous day in
 // UTC). Using an explicit timezone avoids that regardless of the device's
 // own clock/locale settings.
+// 2026-12-15 (or a full timestamp) -> 15-12-2026 (Indian style). Works on the text, so no timezone shift.
+export const fmtDMY = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${m[3]}-${m[2]}-${m[1]}` : d || ""; };
 export const todayStr = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 export const monthKey = (d = new Date()) =>

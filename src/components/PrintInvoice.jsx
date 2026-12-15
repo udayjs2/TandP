@@ -3,7 +3,7 @@ import { X, Receipt } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { Btn } from "./ui";
-import { fmtMoney, gstBreakup } from "../lib/helpers";
+import { fmtMoney, gstBreakup, fmtDMY } from "../lib/helpers";
 
 export default function PrintInvoice({ invoice, settings, onClose }) {
   const items = invoice.items?.length ? invoice.items : [{ description: "Invoice amount", quantity: 1, price: invoice.amount }];
@@ -39,7 +39,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
 
   return (
     <PrintSheet>
-      <div className="no-print sticky top-0 flex justify-end gap-2 bg-stone-100 border-b border-stone-200 p-2">
+      <div className="no-print sticky top-0 left-0 z-20 flex justify-end gap-2 bg-stone-100 border-b border-stone-200 p-2 w-full" style={{ maxWidth: "100vw" }}>
         <Btn variant="ghost" onClick={onClose}>
           <X size={14} /> Close preview
         </Btn>
@@ -61,7 +61,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
               <td className="border border-stone-800 px-3 py-1.5 font-semibold w-1/4 bg-stone-50">{isProforma ? "Proforma No." : "Invoice No."}</td>
               <td className="border border-stone-800 px-3 py-1.5 w-1/4">{invoice.invoice_number}</td>
               <td className="border border-stone-800 px-3 py-1.5 font-semibold w-1/4 bg-stone-50">Date</td>
-              <td className="border border-stone-800 px-3 py-1.5 w-1/4">{invoice.issue_date}</td>
+              <td className="border border-stone-800 px-3 py-1.5 w-1/4">{fmtDMY(invoice.issue_date)}</td>
             </tr>
           </tbody>
         </table>
@@ -81,7 +81,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
         </table>
 
         <div className="flex justify-between text-sm mb-3">
-          <span><span className="text-stone-500">Due date: </span>{invoice.due_date || "—"}</span>
+          <span><span className="text-stone-500">Due date: </span>{fmtDMY(invoice.due_date) || "—"}</span>
           <span><span className="text-stone-500">Status: </span>{invoice.status}</span>
         </div>
 
@@ -145,7 +145,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
               <thead><tr className="bg-stone-50"><th className="border border-stone-800 text-left py-1.5 px-2">Dispatch</th><th className="border border-stone-800 text-left py-1.5 px-2">Date</th><th className="border border-stone-800 text-left py-1.5 px-2">Item</th><th className="border border-stone-800 text-left py-1.5 px-2">Billed in</th><th className="border border-stone-800 text-right py-1.5 px-2">Qty</th></tr></thead>
               <tbody>
                 {deliveries.map((d, k) => (
-                  <tr key={k}><td className="border border-stone-800 py-1.5 px-2">{k + 1}</td><td className="border border-stone-800 py-1.5 px-2">{d.date}</td><td className="border border-stone-800 py-1.5 px-2">{d.item_description}</td><td className={`border border-stone-800 py-1.5 px-2 ${d.billedIn === "This invoice" ? "font-semibold" : ""}`}>{d.billedIn}</td><td className="border border-stone-800 text-right py-1.5 px-2">{d.quantity}</td></tr>
+                  <tr key={k}><td className="border border-stone-800 py-1.5 px-2">{k + 1}</td><td className="border border-stone-800 py-1.5 px-2">{fmtDMY(d.date)}</td><td className="border border-stone-800 py-1.5 px-2">{d.item_description}</td><td className={`border border-stone-800 py-1.5 px-2 ${d.billedIn === "This invoice" ? "font-semibold" : ""}`}>{d.billedIn}</td><td className="border border-stone-800 text-right py-1.5 px-2">{d.quantity}</td></tr>
                 ))}
                 <tr><td colSpan={4} className="border border-stone-800 text-right py-1.5 px-2 font-semibold">Total dispatched so far</td><td className="border border-stone-800 text-right py-1.5 px-2 font-semibold">{deliveries.reduce((t, d) => t + Number(d.quantity || 0), 0)}</td></tr>
               </tbody>
@@ -160,7 +160,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
               <thead><tr className="bg-stone-50"><th className="border border-stone-800 text-left py-1.5 px-2">Received as</th><th className="border border-stone-800 text-left py-1.5 px-2">Date</th><th className="border border-stone-800 text-left py-1.5 px-2">Mode</th><th className="border border-stone-800 text-right py-1.5 px-2">Amount (₹)</th></tr></thead>
               <tbody>
                 {pays.map((p, k) => (
-                  <tr key={k}><td className="border border-stone-800 py-1.5 px-2">{k === 0 ? "Advance" : `Payment ${k + 1}`}</td><td className="border border-stone-800 py-1.5 px-2">{p.payment_date}</td><td className="border border-stone-800 py-1.5 px-2">{p.mode}</td><td className="border border-stone-800 text-right py-1.5 px-2">{fmtMoney(p.amount)}</td></tr>
+                  <tr key={k}><td className="border border-stone-800 py-1.5 px-2">{k === 0 ? "Advance" : `Payment ${k + 1}`}</td><td className="border border-stone-800 py-1.5 px-2">{fmtDMY(p.payment_date)}</td><td className="border border-stone-800 py-1.5 px-2">{p.mode}</td><td className="border border-stone-800 text-right py-1.5 px-2">{fmtMoney(p.amount)}</td></tr>
                 ))}
                 <tr><td colSpan={3} className="border border-stone-800 text-right py-1.5 px-2 font-semibold">Total received</td><td className="border border-stone-800 text-right py-1.5 px-2 font-semibold">{fmtMoney(pays.reduce((t, p) => t + Number(p.amount || 0), 0))}</td></tr>
               </tbody>

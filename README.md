@@ -1291,3 +1291,8 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 
 ## v150 — Retail: one "Products" tab
 The T&P Women and T&P Kids tabs in Retail are replaced by a single **Products** tab placed after Configuration. It opens the same storefront page (ALL / WOMEN / KIDS tabs inside). No migration.
+
+## v151 — Indian date format + mobile fit
+- Order invoice print (Invoices → Print): issue date, due date, dispatch dates and payment dates now show as DD-MM-YYYY (new `fmtDMY` helper).
+- Print/preview sheets (invoices and other documents) now fit a phone screen: letterhead logo stacks above the name, tables shrink, the page can't push the Close/Print bar off-screen (the bar is pinned and stays visible).
+- Live Floor Monitor fits a phone: top padding clear of the Back/Fullscreen buttons, smaller numbers and padding, cards can't overflow sideways. No migration.
