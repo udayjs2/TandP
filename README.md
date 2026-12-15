@@ -1273,3 +1273,18 @@ Run `supabase/migration_91.sql` after migration_90.sql.
 - **Categories** (Party wear, Traditional, …) with filter chips on the page and a Category box when editing a dress.
 - **migration_101.sql** loads the updated 57-slide stock sheet once: counts of the original 20 dresses are set to the sheet, 34 further dresses are added (matched by name first, so nothing is duplicated). A marker row prevents a second run from resetting counts after sales. The free-text "Sample" slide is not loaded.
 - Run `supabase/migration_101.sql` after migration_100.
+
+## v147 — Shipped orders now show as dispatched on the customer tracking page (migration_102.sql)
+- Cause: the tracking page and the Deliveries box count only dispatch entries (`order_deliveries`). Changing an order's status to Shipped / Completed never created them, so ORD-0037 still showed "442 yet to dispatch".
+- Now, when an order is marked **Shipped**, every piece not yet logged is logged as dispatched that day (note "Logged automatically…"); the customer can then accept / reject it from the tracking link. Pieces already logged by hand or by a partial dispatch are not duplicated.
+- The migration also fixes orders that are already Shipped / Completed and have **no** dispatch entries at all. Orders that have some entries but not all are left alone (add the rest in Orders → Deliveries).
+- No app code change. Run `supabase/migration_102.sql` after migration_101.
+
+## v148 — Shipped reminder + 6 PM team appreciation (migration_103)
+- **Orders:** moving an order to *Shipped* now shows a note to update the delivery details in the Deliveries module first (only when logged pieces < ordered). Shipped/Completed orders that still have unlogged pieces show an amber "Update the delivery details" chip that opens Deliveries. The automatic dispatch logging trigger from v147 is removed (`migration_103.sql`); the one-time backfill of migration_102 stays.
+- **Live Floor Monitor, 6:00–6:30 PM IST, once a day:** full-screen "Team of the day" with confetti, applause sound and a spoken "Great work <lead> Team for stitching <n> dresses today". The team rotates by day through stitching, cutting, ironing, packaging, printing and kaja & button (only departments with output today); the appreciation wording changes daily. Number = that team's count today. Tap anywhere once on the monitor to allow sound (browser rule). Admin/GM/PM see a "🎉 Celebrate now" test button.
+
+## v149 — T&P Kids and T&P Women inside Retail, storefront design (migration_104)
+- Retail now has **T&P Women** and **T&P Kids** tabs (the separate top-level "T&P Kids" module is gone). Each opens a navy storefront in the style of a fashion app: search bar, ALL / WOMEN / KIDS tabs, category circles (from each dress's category), rotating banners (New arrivals, Value picks, Few left) and a product grid with price, size chips, "Only n left" / "Sold out".
+- Women's catalogue uses the same tables as Kids (`kids_dresses.section = 'kids' | 'women'`): photos, sizes, counts, prices, barcodes (women's start with `WD`), Retail scan-and-bill and stock deduction all work the same. Inventory has a new **T&P Women** stock tab beside T&P Kids. PDF/Excel downloads are titled per section.
+- Managers (admin, finance, GM, PM, HR, sales manager) can Add dress / Labels / edit; others only browse.

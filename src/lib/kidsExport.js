@@ -36,7 +36,7 @@ async function thumbs(items) {
   return out;
 }
 
-export async function exportKidsPdf(items) {
+export async function exportKidsPdf(items, title = "T&P Kids") {
   const { jsPDF } = await import("jspdf");
   const pics = await thumbs(items);
   const doc = new jsPDF({ unit: "pt", format: "a4" });
@@ -45,7 +45,7 @@ export async function exportKidsPdf(items) {
   const total = items.reduce((t, d) => t + d.total, 0);
   const head = () => {
     doc.setFillColor(...NAVY); doc.rect(0, 0, W, 54, "F");
-    doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text("T&P Kids - Stock", M, 34);
+    doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text(pdfSafe(`${title} - Stock`), M, 34);
     doc.setFont("helvetica", "normal"); doc.setFontSize(9);
     doc.text(pdfSafe(`${items.length} dresses | ${total} pieces | ${stamp()}`), W - M, 34, { align: "right" });
     doc.setTextColor(30);
@@ -92,10 +92,10 @@ export async function exportKidsPdf(items) {
   }
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(130); doc.text(`Page ${i} of ${pages}`, W / 2, H - 18, { align: "center" }); }
-  doc.save(`TP-Kids-Stock-${stamp()}.pdf`);
+  doc.save(`${title.replace(/[^A-Za-z0-9]+/g, "-")}-Stock-${stamp()}.pdf`);
 }
 
-export async function exportKidsXlsx(items) {
+export async function exportKidsXlsx(items, title = "T&P Kids") {
   const mod = await import("exceljs/dist/exceljs.min.js");
   const ExcelJS = mod.default || mod;
   const pics = await thumbs(items);
@@ -142,5 +142,5 @@ export async function exportKidsXlsx(items) {
   tr.font = { bold: true };
 
   const buf = await wb.xlsx.writeBuffer();
-  download(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `TP-Kids-Stock-${stamp()}.xlsx`);
+  download(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${title.replace(/[^A-Za-z0-9]+/g, "-")}-Stock-${stamp()}.xlsx`);
 }

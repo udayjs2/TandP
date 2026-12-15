@@ -156,9 +156,19 @@ export default function Orders({ profile }) {
       setRcaOrder({ order: ord, nextStatus: status }); // RCA first, then the status change
       return;
     }
+    if (ord && status === "Shipped" && ord.status !== "Shipped") {
+      const sent = unsentPieces(ord);
+      if (sent.left > 0 && !window.confirm(`Note: update the delivery details first.\n\nOnly ${sent.sent} of ${sent.ordered} pieces are logged in Deliveries for ${ord.order_number}. The customer's tracking page shows only what is logged there.\n\nOK = mark Shipped now, then log the deliveries.\nCancel = stay here (open Deliveries from the order's menu).`)) return;
+    }
     const { error } = await supabase.from("orders").update({ status }).eq("id", id);
     if (error) alert(error.message);
     load();
+  };
+  // pieces ordered vs pieces logged in the Deliveries module
+  const unsentPieces = (o) => {
+    const ordered = (o.items || []).reduce((t, it) => t + (Number(it.quantity) || 0), 0);
+    const sent = (deliveriesByOrder[o.id] || []).reduce((t, d) => t + (Number(d.quantity) || 0), 0);
+    return { ordered, sent, left: Math.max(0, ordered - sent) };
   };
 
   // Shipped orders stay in Active (in transit) until the customer has received them -> Completed
@@ -351,6 +361,11 @@ export default function Orders({ profile }) {
                             return <option key={s} value={s} disabled={!!why}>{s}{why ? ` (${why})` : ""}</option>;
                           })}
                         </select>
+                        {["Shipped", "Completed"].includes(o.status) && unsentPieces(o).left > 0 && (
+                          <button onClick={() => setDeliveryOrder(o)} data-testid="update-deliveries-note" className="mt-1.5 block text-left text-[10px] leading-tight font-medium rounded px-2 py-1 bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200" title="Open Deliveries">
+                            ⚠ Update the delivery details — {unsentPieces(o).sent} of {unsentPieces(o).ordered} pieces logged
+                          </button>
+                        )}
                         {o.status === "Shipped" && (
                           <div className="flex gap-1 mt-1.5 flex-wrap">
                             <button onClick={() => { if (window.confirm(`Mark ${o.order_number} as delivered to the customer? It will move to Completed.`)) setStatus(o.id, "Completed"); }} className="text-[10px] font-medium rounded px-2 py-0.5 bg-emerald-600 text-white hover:bg-emerald-700">Mark delivered</button>

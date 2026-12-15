@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2, ArrowLeft, Package, CalendarDays, TrendingUp, ShieldCheck } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { monthKey, todayStr, HOUR_SLOTS } from "../lib/helpers";
 import { NON_LINE_ROLES, NON_STITCHING_ROLES, STAGE_ALLOCATORS } from "../lib/orgRoles";
 import StageCrewModal from "./StageCrew";
+import FloorCheer, { pickCheer, unlockAudio } from "./FloorCheer";
 
 const SHIFT_START = 9, SHIFT_HOURS = 9; // 9 AM – 6 PM IST
 const COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#ef4444", "#14b8a6"];
@@ -57,6 +58,9 @@ export default function FloorDisplay({ onBack, profile }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [now, setNow] = useState(new Date());
   const [crewStage, setCrewStage] = useState(null);
+  const [cheer, setCheer] = useState(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const dRef = useRef(null);
 
   const load = async () => {
     const today = todayStr(), yday = addDays(today, -1), mk = monthKey();
@@ -146,7 +150,15 @@ export default function FloorDisplay({ onBack, profile }) {
     const cutLast = (cut.data || []).filter((c) => c.status !== "Rejected").map((c) => c.created_at).filter(Boolean).sort().pop();
     const cutting = { members: peopleOf((e) => e.role === "Cutting Master" || e.role === "Cutter"), lead: (employees.find((e) => e.role === "Cutting Master") || {}).name, total: cutTotal, running: !!cutLast && Date.now() - new Date(cutLast).getTime() < 2 * 3600 * 1000 };
     setBusinessName(settings.data?.business_name || "T&P Textiles");
-    setD({ lines: lineList, online: present.size, total: employees.length, today: sumQ((p) => p.date === today), yesterday: sumQ((p) => p.date === yday), mtd: sumQ(() => true), qc, events: events.slice(0, 8), cutting, stages, top: top.data || [] });
+    // best team per department, for the 6 PM appreciation
+    const firstName = (arr) => (arr || []).find((m) => !m.away)?.name;
+    const topLine = lineList.slice().sort((a, b) => b.pieces - a.pieces)[0];
+    const cheerCands = [
+      topLine && { dept: "stitching", lead: topLine.lead, count: topLine.pieces },
+      { dept: "cutting", lead: cutting.lead || firstName(cutting.members), count: cutting.total },
+      ...stages.map((st) => ({ dept: { "Ironing": "ironing", "Packaging": "packaging", "Printing": "printing", "Kaja & Button": "kaja" }[st.stage], lead: firstName(st.members), count: st.total })),
+    ].filter(Boolean);
+    setD({ cheerCands, lines: lineList, online: present.size, total: employees.length, today: sumQ((p) => p.date === today), yesterday: sumQ((p) => p.date === yday), mtd: sumQ(() => true), qc, events: events.slice(0, 8), cutting, stages, top: top.data || [] });
   };
 
   useEffect(() => {
@@ -162,6 +174,30 @@ export default function FloorDisplay({ onBack, profile }) {
     document.addEventListener("fullscreenchange", handler);
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
+  // 6 PM (IST): appreciate one team, once a day — only if the monitor is open between 6:00 and 6:30 PM
+  useEffect(() => { dRef.current = d; }, [d]);
+  useEffect(() => {
+    const check = () => {
+      const { h, m } = istParts();
+      const day = todayStr();
+      if (h !== 18 || m >= 30 || !dRef.current) return;
+      try { if (localStorage.getItem("tp-cheer-day") === day) return; } catch { /* no storage: may repeat on reload */ }
+      const c = pickCheer(dRef.current.cheerCands || [], day);
+      try { localStorage.setItem("tp-cheer-day", day); } catch { /* ignore */ }
+      if (c) setCheer(c);
+    };
+    check();
+    const t = setInterval(check, 15000);
+    return () => clearInterval(t);
+  }, []);
+  // browsers only allow sound after a click/tap: unlock on the first one
+  useEffect(() => {
+    const on = () => { unlockAudio(); setSoundOn(true); };
+    window.addEventListener("pointerdown", on, { once: true });
+    window.addEventListener("keydown", on, { once: true });
+    return () => { window.removeEventListener("pointerdown", on); window.removeEventListener("keydown", on); };
+  }, []);
+  const celebrateNow = () => { unlockAudio(); setSoundOn(true); const c = pickCheer(d?.cheerCands || [], todayStr()); if (c) setCheer(c); else alert("No team has output yet today to appreciate."); };
   const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 
   if (!d) return <div className="min-h-screen bg-stone-50 flex items-center justify-center text-stone-400">Loading…</div>;
@@ -174,6 +210,9 @@ export default function FloorDisplay({ onBack, profile }) {
       <button onClick={onBack} className="fixed top-3 left-3 z-10 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg p-2 shadow-sm" title="Back to app"><ArrowLeft size={18} /></button>
       <button onClick={toggleFullscreen} className="fixed top-3 right-3 z-10 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg p-2 shadow-sm" title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>{isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
 
+      {["admin", "gm", "pm"].includes(profile?.role) && <button onClick={celebrateNow} data-testid="celebrate-now" className="fixed top-3 right-14 z-10 bg-white border border-slate-200 hover:bg-amber-50 text-slate-600 rounded-lg px-2.5 py-1.5 text-xs shadow-sm" title="Preview the 6 PM appreciation now">🎉 Celebrate now</button>}
+      {!soundOn && <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 bg-amber-100 border border-amber-300 text-amber-900 text-xs rounded-full px-4 py-1.5 shadow" data-testid="sound-hint">🔊 Tap anywhere once to switch on sound for the 6 PM appreciation</div>}
+      {cheer && <FloorCheer cheer={cheer} onClose={() => setCheer(null)} />}
       <div className="max-w-[1500px] mx-auto">
         <div className="flex items-end justify-between flex-wrap gap-2 mb-4">
           <div>

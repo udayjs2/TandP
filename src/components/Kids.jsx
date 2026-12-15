@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Baby, Plus, Trash2, Printer, ImagePlus, Star, X, Search, Barcode, Download } from "lucide-react";
+import { Baby, Sparkles, Plus, Trash2, Printer, ImagePlus, Star, X, Search, Barcode, Download } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, WideModal, Field, inputCls, Btn } from "./ui";
 import LabelPrintModal from "./LabelPrintModal";
@@ -10,10 +10,14 @@ import { exportKidsPdf, exportKidsXlsx } from "../lib/kidsExport";
 const BUCKET = "kids";
 // roles that may change the catalogue (everyone else with access just looks)
 export const KIDS_MANAGERS = ["admin", "finance", "gm", "pm", "hr", "sales_manager"];
+export const SECTIONS = {
+  kids: { label: "T&P Kids", icon: Baby, sizes: ["1-2Y", "2-3Y", "3-4Y", "4-5Y", "5-6Y", "6-7Y", "7-8Y", "8-9Y", "9-10Y", "10-11Y", "11-12Y"], sizeHint: "9-10Y" },
+  women: { label: "T&P Women", icon: Sparkles, sizes: ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"], sizeHint: "XL" },
+};
 const SIZE_SUGGEST = ["1-2Y", "2-3Y", "3-4Y", "4-5Y", "5-6Y", "6-7Y", "7-8Y", "8-9Y", "9-10Y", "10-11Y", "11-12Y"];
 
 // ---------- data ----------
-export function useKids() {
+export function useKids(section) {
   const [dresses, setDresses] = useState([]);
   const [images, setImages] = useState([]);
   const [sizes, setSizes] = useState([]);
@@ -36,15 +40,15 @@ export function useKids() {
     ch.subscribe();
     return () => supabase.removeChannel(ch);
   }, [load]);
-  const items = useMemo(() => dresses.map((d) => {
+  const items = useMemo(() => dresses.filter((d) => !section || section === "all" || (d.section || "kids") === section).map((d) => {
     const imgs = images.filter((x) => x.dress_id === d.id);
     const sz = sizes.filter((x) => x.dress_id === d.id);
     return { ...d, imgs, sizes: sz, cover: imgs[0]?.url || null, total: sz.reduce((t, x) => t + (Number(x.qty) || 0), 0) };
-  }), [dresses, images, sizes]);
+  }), [dresses, images, sizes, section]);
   return { items, err, loaded, reload: load };
 }
 
-const priceOf = (d, s) => Number(s?.price ?? d.price) || 0;
+export const priceOf = (d, s) => Number(s?.price ?? d.price) || 0;
 
 // downscale a photo before uploading so storage and the page stay light
 async function shrink(file, max = 1100) {
@@ -60,12 +64,12 @@ async function shrink(file, max = 1100) {
 }
 
 // PDF / Excel download of the stock (photo, name, sizes, counts, prices)
-function DownloadButtons({ items }) {
+export function DownloadButtons({ items, title }) {
   const [busy, setBusy] = useState("");
   const run = async (kind) => {
     if (!items.length) return alert("Nothing to download yet.");
     setBusy(kind);
-    try { await (kind === "pdf" ? exportKidsPdf(items) : exportKidsXlsx(items)); }
+    try { await (kind === "pdf" ? exportKidsPdf(items, title) : exportKidsXlsx(items, title)); }
     catch (e) { alert(`Couldn't create the ${kind === "pdf" ? "PDF" : "Excel"} file: ${e.message}`); }
     setBusy("");
   };
@@ -77,104 +81,8 @@ function DownloadButtons({ items }) {
   );
 }
 
-// ---------- the T&P Kids "web page" ----------
-export default function Kids({ profile }) {
-  const canEdit = KIDS_MANAGERS.includes(profile?.role);
-  const { items, err, loaded, reload } = useKids();
-  const [q, setQ] = useState("");
-  const [onlyStock, setOnlyStock] = useState(false);
-  const [cat, setCat] = useState("");
-  const [openId, setOpenId] = useState(null);
-  const [labels, setLabels] = useState(null);
-  const open = items.find((d) => d.id === openId);
-
-  const shown = items.filter((d) => d.active !== false || canEdit).filter((d) => (!cat || (cat === "__none" ? !d.category : d.category === cat))).filter((d) => (!onlyStock || d.total > 0)
-    && (!q.trim() || `${d.name} ${d.description || ""} ${d.sizes.map((s) => s.barcode).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())));
-  const cats = [...new Set(items.map((d) => d.category).filter(Boolean))];
-  const pieces = items.reduce((t, d) => t + d.total, 0);
-  const value = items.reduce((t, d) => t + d.sizes.reduce((s, z) => s + (Number(z.qty) || 0) * priceOf(d, z), 0), 0);
-
-  const addDress = async () => {
-    const name = prompt("Name of the new dress");
-    if (!name || !name.trim()) return;
-    const { data, error } = await supabase.from("kids_dresses").insert({ name: name.trim(), sort_order: items.length + 1 }).select().single();
-    if (error) return alert(error.message);
-    const rows = SIZE_SUGGEST.slice(0, 8).map((s, i) => ({ dress_id: data.id, size: s, qty: 0, sort_order: i + 1 }));
-    const r = await supabase.from("kids_dress_sizes").insert(rows);
-    if (r.error) alert(r.error.message);
-    await reload();
-    setOpenId(data.id);
-  };
-
-  const printAll = () => setLabels(items.flatMap((d) => d.sizes.filter((s) => s.barcode).map((s) => ({ code: s.barcode, title: `${d.name} · ${s.size}`, sub: rs(priceOf(d, s)), copies: Math.max(0, Number(s.qty) || 0) }))).filter((l) => l.copies > 0));
-
-  return (
-    <div className="space-y-4" data-testid="kids-page">
-      <div className="rounded-2xl text-white px-5 py-6 flex flex-wrap items-center justify-between gap-4" style={{ background: `linear-gradient(135deg, ${NAVY}, #3d54b5)` }}>
-        <div>
-          <div className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Baby size={26} /> T&amp;P Kids</div>
-          <p className="text-sm text-white/80 mt-1">Our own kids' wear — photos, sizes, counts and prices. Scan a label in Retail to sell; the count drops here and in Inventory.</p>
-        </div>
-        <div className="flex gap-3 text-center">
-          <div className="bg-white/10 rounded-xl px-4 py-2"><div className="text-xl font-semibold font-mono" data-testid="kids-dress-count">{items.length}</div><div className="text-[11px] uppercase tracking-wide text-white/70">Dresses</div></div>
-          <div className="bg-white/10 rounded-xl px-4 py-2"><div className="text-xl font-semibold font-mono" data-testid="kids-piece-count">{pieces}</div><div className="text-[11px] uppercase tracking-wide text-white/70">In stock</div></div>
-          {canEdit && <div className="bg-white/10 rounded-xl px-4 py-2"><div className="text-xl font-semibold font-mono">{rs(value)}</div><div className="text-[11px] uppercase tracking-wide text-white/70">Stock value</div></div>}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
-          <input className={`${inputCls} pl-9`} placeholder="Search dress or barcode…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search dresses" />
-        </div>
-        <label className="text-sm flex items-center gap-1.5"><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> In stock only</label>
-        <div className="flex-1" />
-        <DownloadButtons items={shown} />
-        {canEdit && <Btn variant="ghost" onClick={printAll}><Printer size={14} /> Print all labels</Btn>}
-        {canEdit && <span data-testid="kids-add"><Btn onClick={addDress}><Plus size={14} /> Add dress</Btn></span>}
-      </div>
-      {cats.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" data-testid="kids-cats">
-          {[["", "All"], ...cats.map((c) => [c, c]), ["__none", "Other"]].map(([v, t]) => (
-            <button key={v} onClick={() => setCat(v)} className={`text-xs rounded-full px-3 py-1 border ${cat === v ? "text-white border-transparent" : "bg-white text-stone-600 border-stone-300 hover:bg-stone-50"}`} style={cat === v ? { background: NAVY } : undefined}>{t}</button>
-          ))}
-        </div>
-      )}
-      {err && <p className="text-sm text-rose-600">{err}</p>}
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-        {shown.map((d) => (
-          <button key={d.id} onClick={() => setOpenId(d.id)} data-testid="kids-card" className={`text-left bg-white border border-stone-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition ${d.active === false ? "opacity-60" : ""}`}>
-            <div className="aspect-[3/4] bg-stone-100 relative">
-              {d.cover ? <img src={d.cover} alt={d.name} loading="lazy" className="w-full h-full object-cover" /> : <div className="w-full h-full grid place-items-center text-stone-300"><Baby size={40} /></div>}
-              {d.total === 0 && <span className="absolute top-2 left-2 text-[10px] font-semibold bg-rose-600 text-white rounded px-1.5 py-0.5">OUT OF STOCK</span>}
-              {d.active === false && <span className="absolute top-2 right-2 text-[10px] font-semibold bg-stone-700 text-white rounded px-1.5 py-0.5">HIDDEN</span>}
-            </div>
-            <div className="p-2.5">
-              <div className="text-sm font-semibold leading-tight line-clamp-2">{d.name}</div>
-              <div className="flex items-baseline justify-between mt-1">
-                <span className="font-mono text-sm" style={{ color: NAVY }}>{d.price > 0 ? rs(d.price) : <span className="text-amber-700 text-xs">price not set</span>}</span>
-                <span className="text-[11px] text-stone-500">{d.total} left</span>
-              </div>
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {d.sizes.map((s) => (
-                  <span key={s.id} className={`text-[10px] rounded px-1 py-0.5 border ${Number(s.qty) > 0 ? "border-indigo-200 bg-indigo-50 text-indigo-900" : "border-stone-200 text-stone-300 line-through"}`}>{s.size}{Number(s.qty) > 0 ? `·${s.qty}` : ""}</span>
-                ))}
-              </div>
-            </div>
-          </button>
-        ))}
-        {loaded && shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm col-span-full">{items.length === 0 ? "No dresses yet." : "Nothing matches."}</Card>}
-      </div>
-
-      {open && <DressModal dress={open} canEdit={canEdit} reload={reload} onClose={() => setOpenId(null)} onLabels={setLabels} onDeleted={() => setOpenId(null)} />}
-      {labels && <LabelPrintModal lines={labels} onClose={() => setLabels(null)} />}
-    </div>
-  );
-}
-
 // ---------- one dress: photos, details, sizes / counts / prices / barcodes ----------
-function DressModal({ dress: d, canEdit, reload, onClose, onLabels, onDeleted }) {
+export function DressModal({ dress: d, canEdit, reload, onClose, onLabels, onDeleted }) {
   const [busy, setBusy] = useState(false);
   const [big, setBig] = useState(d.cover);
   useEffect(() => { if (!d.imgs.find((i) => i.url === big)) setBig(d.cover); }, [d.imgs, d.cover]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,7 +118,8 @@ function DressModal({ dress: d, canEdit, reload, onClose, onLabels, onDeleted })
   };
   const addSize = async () => {
     const used = new Set(d.sizes.map((s) => s.size));
-    const name = prompt("New size (e.g. 9-10Y)", SIZE_SUGGEST.find((s) => !used.has(s)) || "");
+    const sug = SECTIONS[d.section || "kids"];
+    const name = prompt(`New size (e.g. ${sug.sizeHint})`, sug.sizes.find((s) => !used.has(s)) || "");
     if (!name || !name.trim()) return;
     const { error } = await supabase.from("kids_dress_sizes").insert({ dress_id: d.id, size: name.trim(), qty: 0, sort_order: d.sizes.length + 1 });
     if (error) return alert(error.code === "23505" ? "That size already exists for this dress." : error.message);
@@ -325,9 +234,10 @@ function DressModal({ dress: d, canEdit, reload, onClose, onLabels, onDeleted })
 }
 
 // ---------- Inventory → T&P Kids: the same stock as a table, plus the movement log ----------
-export function KidsStock({ profile }) {
+export function KidsStock({ profile, section = "kids" }) {
+  const SEC = SECTIONS[section];
   const canEdit = ["admin", "hr"].includes(profile?.role);
-  const { items, err, reload } = useKids();
+  const { items, err, reload } = useKids(section);
   const [q, setQ] = useState("");
   const [log, setLog] = useState([]);
   const loadLog = useCallback(async () => {
@@ -352,8 +262,8 @@ export function KidsStock({ profile }) {
   return (
     <div className="space-y-4" data-testid="kids-stock">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h2 className="text-lg font-semibold flex items-center gap-2"><Baby size={18} /> T&amp;P Kids stock <span className="text-sm font-normal text-stone-500">{total} pieces · {items.length} dresses</span></h2>
-        <div className="flex items-center gap-2 flex-wrap"><input className={`${inputCls} max-w-xs`} placeholder="Search dress, size, barcode…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search kids stock" /><DownloadButtons items={shown} /></div>
+        <h2 className="text-lg font-semibold flex items-center gap-2"><SEC.icon size={18} /> {SEC.label} stock <span className="text-sm font-normal text-stone-500">{total} pieces · {items.length} dresses</span></h2>
+        <div className="flex items-center gap-2 flex-wrap"><input className={`${inputCls} max-w-xs`} placeholder="Search dress, size, barcode…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search kids stock" /><DownloadButtons items={shown} title={SEC.label} /></div>
       </div>
       {err && <p className="text-sm text-rose-600">{err}</p>}
       <div className="grid xl:grid-cols-2 gap-3">
@@ -392,7 +302,7 @@ export function KidsStock({ profile }) {
             </div>
           </Card>
         ))}
-        {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm xl:col-span-2">No T&amp;P Kids stock yet.</Card>}
+        {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm xl:col-span-2">No {SEC.label} stock yet.</Card>}
       </div>
       <Card className="p-3">
         <h3 className="text-sm font-semibold mb-2">Recent stock movements</h3>

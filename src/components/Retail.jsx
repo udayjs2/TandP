@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Store, LayoutDashboard, ScanLine, FileText, Users, BarChart3, Settings, Trash2, Plus, Printer, CheckCircle2, Ban, ChevronRight } from "lucide-react";
+import { Store, LayoutDashboard, ScanLine, FileText, Users, BarChart3, Settings, Trash2, Plus, Printer, CheckCircle2, Ban, ChevronRight, Baby, Sparkles } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { fetchAll } from "../lib/fetchAll";
 import { todayStr } from "../lib/helpers";
@@ -7,11 +7,14 @@ import { Card, StatCard, Btn, Field, inputCls, Modal, SearchBox, matchQ } from "
 import ScanBox from "./ScanBox";
 import RetailInvoicePrint from "./retail/RetailInvoicePrint";
 import RetailReport from "./reports/RetailReport";
+import Shop from "./retail/Shop";
 import { NAVY, rs, dmy, UpiQr, STATUS_LABEL, STATUS_CLS } from "./retail/common";
 
 const NAV = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "sale", label: "New sale", icon: ScanLine },
+  { id: "women", label: "T&P Women", icon: Sparkles },
+  { id: "kids", label: "T&P Kids", icon: Baby },
   { id: "invoices", label: "Invoices", icon: FileText },
   { id: "customers", label: "Customers", icon: Users },
   { id: "reporting", label: "Reporting", icon: BarChart3 },
@@ -58,6 +61,7 @@ export default function Retail({ profile }) {
           {err && <p className="text-sm text-rose-600 mb-3">{err}</p>}
           {tab === "dashboard" && <RetailDashboard invoices={invoices} onOpen={setOpen} go={setTab} />}
           {tab === "sale" && <NewSale settings={settings} profile={profile} onDone={(inv) => { load(); setOpen(inv); setTab("invoices"); }} />}
+          {(tab === "women" || tab === "kids") && <Shop profile={profile} section={tab} onSection={setTab} />}
           {tab === "invoices" && <InvoiceList invoices={invoices} onOpen={setOpen} />}
           {tab === "customers" && <Customers invoices={invoices} />}
           {tab === "reporting" && <RetailReport />}
