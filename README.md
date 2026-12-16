@@ -1296,3 +1296,9 @@ The T&P Women and T&P Kids tabs in Retail are replaced by a single **Products** 
 - Order invoice print (Invoices → Print): issue date, due date, dispatch dates and payment dates now show as DD-MM-YYYY (new `fmtDMY` helper).
 - Print/preview sheets (invoices and other documents) now fit a phone screen: letterhead logo stacks above the name, tables shrink, the page can't push the Close/Print bar off-screen (the bar is pinned and stays visible).
 - Live Floor Monitor fits a phone: top padding clear of the Back/Fullscreen buttons, smaller numbers and padding, cards can't overflow sideways. No migration.
+
+## v152 — Live Floor Monitor shows the correct per-line numbers (no migration)
+The monitor used to spread all unattributed pieces equally across every line ("shared"), so each line showed ~21 even when the order progress was 50 / 9 / 0. Each Team Lead line now takes its pieces from the same source as Dashboard → "Team Leaders — today's work" (the PM's accepted assignments, pieces credited by `assignment_outputs`), the target is that Team Lead's assigned target (÷ 9 h), and RUNNING/STOPPED follows recent order progress on that Team Lead's orders. Only pieces on orders with no Team Lead are shared. If there is no plan for today, the old behaviour is used. The 6 PM "team of the day" uses these corrected numbers.
+
+## v153 — Star of the Month on the Live Floor Monitor (no migration)
+Above "Recent Events" the monitor shows an animated **Star of the Month** card (rainbow stars, confetti, congratulations, Team Lead name and every team member) for the whole current month. The winner is the Team Lead whose team produced the most pieces **last month** (the PM's accepted assignments, pieces credited by `assignment_outputs`, same numbers as the Dashboard). It switches automatically on the 1st; nothing is shown if last month has no output. Members = employees currently reporting to that Team Lead.

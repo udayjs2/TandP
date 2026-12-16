@@ -4,6 +4,9 @@ import { supabase } from "../supabaseClient";
 import { monthKey, todayStr, HOUR_SLOTS } from "../lib/helpers";
 import { NON_LINE_ROLES, NON_STITCHING_ROLES, STAGE_ALLOCATORS } from "../lib/orgRoles";
 import StageCrewModal from "./StageCrew";
+import { fetchOutputs } from "../lib/assignments";
+import { fetchAll } from "../lib/fetchAll";
+import StarOfMonth from "./StarOfMonth";
 import FloorCheer, { pickCheer, unlockAudio } from "./FloorCheer";
 
 const SHIFT_START = 9, SHIFT_HOURS = 9; // 9 AM – 6 PM IST
@@ -61,15 +64,17 @@ export default function FloorDisplay({ onBack, profile }) {
   const [cheer, setCheer] = useState(null);
   const [soundOn, setSoundOn] = useState(false);
   const dRef = useRef(null);
+  const [star, setStar] = useState(null);
+  const starKey = useRef("");
 
   const load = async () => {
     const today = todayStr(), yday = addDays(today, -1), mk = monthKey();
-    const [emps, att, ops, orders, prog, insp, dels, settings, top, cut, stg, crewRows] = await Promise.all([
+    const [emps, att, ops, orders, prog, insp, dels, settings, top, cut, stg, crewRows, asg, asgOut] = await Promise.all([
       supabase.from("employees").select("id, name, role, status, reporting_manager_id"),
       supabase.from("attendance").select("employee_id, status").eq("date", today),
       supabase.from("operation_output").select("employee_id, quantity, operation, order_id, created_at").eq("work_date", today).order("created_at", { ascending: false }),
       supabase.from("orders").select("id, status, daily_target, order_number"),
-      supabase.from("order_progress").select("quantity, date, created_at").gte("date", `${mk}-01`).lte("date", today),
+      supabase.from("order_progress").select("quantity, date, created_at, order_id").gte("date", `${mk}-01`).lte("date", today),
       supabase.from("quality_inspections").select("decision, order_id, created_at, inspected_by_name").gte("created_at", `${mk}-01`),
       supabase.from("order_deliveries").select("order_id, quantity, created_at").eq("date", today),
       supabase.from("settings").select("business_name").eq("id", 1).maybeSingle(),
@@ -77,7 +82,33 @@ export default function FloorDisplay({ onBack, profile }) {
       supabase.from("cutting_entries").select("sizes, status, submitted_by, order_id, created_at").eq("cut_date", today),
       supabase.from("stage_output").select("stage, quantity, hour_slot, created_at").eq("date", today),
       supabase.from("stage_crew").select("stage, employee_id").eq("work_date", today),
+      // same source as Dashboard → "Team Leaders — today's work": the PM's accepted assignments, with pieces credited by the database
+      supabase.from("order_assignments").select("id, order_id, tl_employee_id, target_qty").eq("work_date", today).eq("pm_status", "Accepted"),
+      fetchOutputs(supabase, today),
     ]);
+    // Star of the Month: the Team Lead whose team produced the most last month (assignments credited by the database), shown for the whole current month
+    const [cy, cm] = mk.split("-").map(Number);
+    const pm = cm === 1 ? 12 : cm - 1, py = cm === 1 ? cy - 1 : cy;
+    const pFrom = `${py}-${String(pm).padStart(2, "0")}-01`;
+    const pTo = `${py}-${String(pm).padStart(2, "0")}-${String(new Date(py, pm, 0).getDate()).padStart(2, "0")}`;
+    const empsForStar = (emps.data || []).filter((e) => (e.status || "Active") === "Active");
+    if (starKey.current !== mk && empsForStar.length) {
+      try {
+        const [asgs, outs] = await Promise.all([
+          fetchAll(() => supabase.from("order_assignments").select("id, tl_employee_id").eq("pm_status", "Accepted").gte("work_date", pFrom).lte("work_date", pTo).order("id")),
+          fetchOutputs(supabase, pFrom, pTo),
+        ]);
+        const per = {};
+        asgs.forEach((a) => { if (a.tl_employee_id) per[a.tl_employee_id] = (per[a.tl_employee_id] || 0) + (outs[a.id] || 0); });
+        const best = Object.entries(per).filter(([id]) => empsForStar.some((e) => e.id === id)).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))[0];
+        starKey.current = mk;
+        if (best && best[1] > 0) {
+          const lead = empsForStar.find((e) => e.id === best[0]);
+          const members = empsForStar.filter((e) => e.reporting_manager_id === lead.id).map((e) => e.name).sort((a, b) => a.localeCompare(b));
+          setStar({ lead: lead.name, members, pieces: best[1], monthLabel: new Date(py, pm - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) });
+        } else setStar(null);
+      } catch { /* keep the previous value; try again on the next refresh */ }
+    }
     const employees = (emps.data || []).filter((e) => (e.status || "Active") === "Active");
     const byId = Object.fromEntries(employees.map((e) => [e.id, e]));
     const present = new Set((att.data || []).filter((a) => a.status === "Present" || a.status === "Half Day").map((a) => a.employee_id));
@@ -95,23 +126,32 @@ export default function FloorDisplay({ onBack, profile }) {
     const lineList = Object.entries(groups).filter(([mid]) => byId[mid] && !NON_LINE_ROLES.includes(byId[mid].role)).map(([mid, members]) => {
       const ids = new Set(members.map((x) => x.id));
       const mine = opRows.filter((o) => ids.has(o.employee_id));
-      const pieces = mine.reduce((s, o) => s + Number(o.quantity || 0), 0);
-      const last = mine[0]?.created_at;
+      const opPieces = mine.reduce((s, o) => s + Number(o.quantity || 0), 0);
+      const myAsg = (asg.data || []).filter((x) => x.tl_employee_id === mid);
+      const asgPieces = myAsg.reduce((t, x) => t + (asgOut[x.id] || 0), 0);
+      const asgTarget = myAsg.reduce((t, x) => t + Number(x.target_qty || 0), 0);
+      const pieces = asgPieces > 0 ? asgPieces : opPieces; // what the order progress credits to this Team Lead (matches the Dashboard)
+      const myOrders = new Set(myAsg.map((x) => x.order_id));
+      const lastProg = (prog.data || []).filter((p) => p.date === todayStr() && myOrders.has(p.order_id)).map((p) => p.created_at).filter(Boolean).sort().pop();
+      const last = [mine[0]?.created_at, lastProg].filter(Boolean).sort().pop();
       const running = !!last && Date.now() - new Date(last).getTime() < 2 * 3600 * 1000;
-      return { id: mid, lead: byId[mid].name, members, pieces, perHr: pieces / hours, running, last };
+      return { id: mid, lead: byId[mid].name, members, asgTarget, pieces, perHr: pieces / hours, running, last };
     }).sort((a, b) => a.lead.localeCompare(b.lead)).slice(0, 20);
     // Pieces entered per order/hour (Orders → hourly production) are not tied to an operator. Whatever isn't attributed
     // to a person via Production → Output is shared across the running lines by head-count, and marked "shared".
     const prodRows = prog.data || [];
     const todayRows = prodRows.filter((p) => p.date === today);
     const todayTotal = todayRows.reduce((s, p) => s + Number(p.quantity || 0), 0);
+    const lineIds = new Set(lineList.map((l) => l.id));
+    const noLine = (asg.data || []).filter((x) => !lineIds.has(x.tl_employee_id)).reduce((t, x) => t + (asgOut[x.id] || 0), 0); // assignments with no Team Lead
+    const anyAsg = (asg.data || []).length > 0;
     const attributed = lineList.reduce((s, l) => s + l.pieces, 0);
-    const spare = Math.max(0, todayTotal - attributed);
+    const spare = anyAsg ? noLine : Math.max(0, todayTotal - attributed); // no plan today → old behaviour: share unattributed pieces
     const heads = lineList.reduce((s, l) => s + l.members.length, 0);
     const lastOrderLog = todayRows.map((p) => p.created_at).filter(Boolean).sort().pop();
     const orderRunning = !!lastOrderLog && Date.now() - new Date(lastOrderLog).getTime() < 2 * 3600 * 1000;
     if (spare > 0 && heads > 0) lineList.forEach((l) => { l.shared = Math.round(spare * l.members.length / heads); l.pieces += l.shared; l.perHr = l.pieces / hours; l.running = l.running || orderRunning; });
-    lineList.forEach((l) => { l.target = dailyTarget > 0 && lineList.length ? dailyTarget / lineList.length / SHIFT_HOURS : 0; });
+    lineList.forEach((l) => { l.target = l.asgTarget > 0 ? l.asgTarget / SHIFT_HOURS : dailyTarget > 0 && lineList.length ? dailyTarget / lineList.length / SHIFT_HOURS : 0; }); // the PM's target for that Team Lead's orders, else the shared daily target
     const prod = prog.data || [];
     const sumQ = (f) => prod.filter(f).reduce((s, p) => s + Number(p.quantity || 0), 0);
     const inspMonth = insp.data || [];
@@ -257,7 +297,9 @@ export default function FloorDisplay({ onBack, profile }) {
             {d.lines.length === 0 && <div className="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">No Team Lead lines yet. Add employees with the role Team Lead and set their team members’ Reports to.</div>}
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 self-start">
+          <div className="self-start space-y-4 min-w-0">
+          <StarOfMonth star={star} />
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
             <div className="font-bold text-[#14204a] mb-3">Recent Events</div>
             <ul className="space-y-3">
               {d.events.map((e, i) => (
@@ -265,6 +307,7 @@ export default function FloorDisplay({ onBack, profile }) {
               ))}
               {d.events.length === 0 && <li className="text-xs text-slate-400">Nothing logged yet today.</li>}
             </ul>
+          </div>
           </div>
         </div>
 
