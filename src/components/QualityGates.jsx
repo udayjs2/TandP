@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardCheck, Printer, Send, CheckCircle2, AlertTriangle, X, History, Flag } from "lucide-react";
+import { ClipboardCheck, Printer, Send, CheckCircle2, AlertTriangle, X, History, Flag, Undo2 } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, Field, inputCls, Btn, SearchBox, matchQ, WideModal } from "./ui";
+import { Card, Field, inputCls, Btn, SearchBox, matchQ, WideModal, Modal } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg } from "./GarmentArt";
 import { toPlain, totalOf } from "./SizePlan";
@@ -41,6 +41,53 @@ function useGateData() {
   return { ...d, load };
 }
 const flowOf = (flows, id) => flows[id] || { first_piece_status: "Not requested", pm_review_status: "Not submitted", gate2_status: "Not started", tl_completed: {} };
+// ---- move a quality stage back (admin / GM / PM): from the current stage down to "first-piece check not requested yet"
+const MOVE_STAGES = [
+  { key: "gate2", rank: 4, text: "Gate 2 — waiting for the quality team again" },
+  { key: "pm_review", rank: 3, text: "Production Manager review — pending again" },
+  { key: "tl_completion", rank: 2, text: "Team lead — submit the finished quantity again" },
+  { key: "first_piece", rank: 1, text: "Gate 1 — first piece waiting for the quality team again" },
+  { key: "request", rank: 0, text: "Start — first-piece check not requested yet" },
+];
+const stageRank = (f) => (f.gate2_status === "Approved" ? 5 : f.pm_review_status === "Approved" ? 4 : ["Pending", "Rejected"].includes(f.pm_review_status) ? 3 : f.first_piece_status === "Approved" ? 2 : ["Pending", "Rejected"].includes(f.first_piece_status) ? 1 : 0);
+function MoveBackButton({ order, flow, profile, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!PM_ROLES.includes(profile?.role)) return null;
+  const cur = stageRank(flow);
+  const options = MOVE_STAGES.filter((m) => m.rank < cur);
+  if (!options.length) return null;
+  const go = async () => {
+    setBusy(true);
+    const { data, error } = await supabase.rpc("quality_move_back", { p_order: order.id, p_target: target, p_reason: reason });
+    setBusy(false);
+    if (error || data?.ok === false) return alert(`${error?.message || data?.error}${error ? " (run migration_106.sql if the function is missing)" : ""}`);
+    setOpen(false); setTarget(""); setReason(""); onDone?.();
+  };
+  return (
+    <>
+      <span data-testid={`move-back-${order.id}`}><Btn variant="ghost" onClick={() => { setTarget(options[0].key); setOpen(true); }}><Undo2 size={13} /> Move stage back</Btn></span>
+      {open && (
+        <Modal title={`Move back — ${label(order)}`} onClose={() => setOpen(false)}>
+          <div className="space-y-3 text-sm">
+            <p className="text-xs text-stone-500">Choose the stage this order should go back to. Everything after it is reset (earlier inspection reports are kept as history), and the final inspection result is cleared. Not possible once the order is Shipped.</p>
+            <div className="space-y-1.5">
+              {options.map((m) => (
+                <label key={m.key} className={`flex items-start gap-2 border rounded-lg px-3 py-2 cursor-pointer ${target === m.key ? "border-indigo-400 bg-indigo-50" : "border-stone-200"}`}>
+                  <input type="radio" name="mb" checked={target === m.key} onChange={() => setTarget(m.key)} className="mt-1" /> <span>{m.text}</span>
+                </label>
+              ))}
+            </div>
+            <Field label="Reason (required)"><textarea className={inputCls} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is it being moved back?" /></Field>
+            <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={() => setOpen(false)}>Cancel</Btn><Btn onClick={go} disabled={busy || !target || !reason.trim()}>{busy ? "Moving…" : "Move back"}</Btn></div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
 const label = (o) => `${o.order_number} — ${o.customer_name}`;
 
 // ---------------------------------------------------------------------------------------------------- tab: production flow (team lead / PM)
@@ -77,6 +124,7 @@ export function ProductionFlow({ profile }) {
                 {TL_ROLES.includes(role) && ["Not requested", "Rejected"].includes(g1) && <Btn onClick={() => request(o)}><Flag size={13} /> {g1 === "Rejected" ? "First piece corrected — request re-check" : "Request first-piece check"}</Btn>}
                 {TL_ROLES.includes(role) && g1 === "Approved" && ["Not submitted", "Rejected"].includes(pm) && <Btn onClick={() => setTlOrder(o)}><Send size={13} /> Submit completed quantity</Btn>}
                 {PM_ROLES.includes(role) && pm === "Pending" && <Btn onClick={() => setReviewOrder(o)}><ClipboardCheck size={13} /> Review completed quantity</Btn>}
+                <MoveBackButton order={o} flow={f} profile={profile} onDone={load} />
               </div>
             </div>
             <div className="flex gap-2 flex-wrap">
@@ -188,6 +236,7 @@ export function GateList({ gate, profile }) {
                 {canInspect && stat(o) === "Pending" && <Btn onClick={() => setForm(o)}><ClipboardCheck size={13} /> {gate === "G1" ? "Inspect first piece" : "Start Gate 2 checklist"}</Btn>}
                 <span data-testid={`print-blank-${o.id}`}><Btn variant="ghost" onClick={() => setReport({ order: o, history: blankSheets(o, gate, plans.filter((p) => p.order_id === o.id), flowOf(flows, o.id)) })}><Printer size={13} /> {gate === "G1" ? "Print first-piece sheet" : "Print checklist sheet"}</Btn></span>
                 {last && <Btn variant="ghost" onClick={() => setReport({ order: o, check: last })}><Printer size={13} /> Print last check</Btn>}
+                <MoveBackButton order={o} flow={f} profile={profile} onDone={load} />
                 {mine(o).length > 1 && <Btn variant="ghost" onClick={() => setReport({ order: o, history: mine(o) })}><History size={13} /> History ({mine(o).length})</Btn>}
               </div>
             </div>

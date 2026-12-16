@@ -1302,3 +1302,9 @@ The monitor used to spread all unattributed pieces equally across every line ("s
 
 ## v153 — Star of the Month on the Live Floor Monitor (no migration)
 Above "Recent Events" the monitor shows an animated **Star of the Month** card (rainbow stars, confetti, congratulations, Team Lead name and every team member) for the whole current month. The winner is the Team Lead whose team produced the most pieces **last month** (the PM's accepted assignments, pieces credited by `assignment_outputs`, same numbers as the Dashboard). It switches automatically on the 1st; nothing is shown if last month has no output. Members = employees currently reporting to that Team Lead.
+
+## v154 — Order Profitability uses the Actual-cost labour (migration_105)
+The profit card ignored the labour in the Actual cost window (it showed Labor ₹0 for ORD-0037 although Actual cost has ₹19,371), so its profit was too high. Labour now comes from the same calculation (`orders_cost_summary()` returns `manpower`), the order-labour list is loaded in pages (no 1000-row cut-off), and the card shows its cost breakdown: materials & order expenses + labour + overhead + sales commission. Input boxes (overhead, labour, estimate…) also refresh when saved values load — they used to show 0 while a saved value (e.g. overhead ₹2,500) was still being counted.
+
+## v155 — Move a quality stage back (migration_106)
+Admin, GM and the Production Manager get a **Move stage back** button on each order in Quality → Production flow, Gate 1 and Gate 2. They pick an earlier stage (Gate 2 pending → PM review pending → team lead resubmits → Gate 1 pending → back to "first-piece check not requested") and must give a reason. Everything after that stage is reset, the final inspection result is cleared, old inspection reports stay as history, and each move is logged in `quality_flow_log`. Not possible once the order is Shipped/Completed.

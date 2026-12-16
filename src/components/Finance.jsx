@@ -1,3 +1,4 @@
+import { fetchAll } from "../lib/fetchAll";
 import { notifyReceived } from "../lib/push";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, TrendingUp, LayoutDashboard, Banknote, CreditCard, Receipt, ShoppingCart, Check, X, Truck, FileText, PackageCheck } from "lucide-react";
@@ -637,7 +638,7 @@ function OrderProfitability() {
       supabase.from("order_finance").select("*"),
       supabase.from("invoices").select("linked_order_id, amount, taxable_value").neq("invoice_type", "proforma").not("linked_order_id", "is", null),
       supabase.from("order_payments").select("order_id, amount"),
-      supabase.from("order_labor").select("*"),
+      fetchAll(() => supabase.from("order_labor").select("*").order("id")).then((d) => ({ data: d })), // more than 1000 rows would otherwise be cut off
       supabase.from("employees").select("id, base_salary"),
       supabase.from("expenditures").select("linked_order_id, amount").not("linked_order_id", "is", null).eq("category", "Raw Material"),
     ]);
@@ -705,10 +706,13 @@ function OrderProfitability() {
   const rows = orders.map((o) => {
     const fin = financeByOrder[o.id] || { raw_material_cost: 0, labor_cost: 0, overhead_cost: 0, manpower_count: 0, man_days: 0 };
     const laborRows = laborByOrder[o.id] || [];
-    const autoLabor = laborRows.length > 0 ? computeLaborCost(laborRows, employeesById) : null;
+    const u = usedByOrder[o.id];
+    const rawLabor = laborRows.length > 0 ? computeLaborCost(laborRows, employeesById) : null;
+    // labour = the same figure the Actual cost window shows (a person on several orders the same day is split between them)
+    const rpcLabor = u && Number(u.manpower) > 0 ? Number(u.manpower) : null;
+    const autoLabor = rpcLabor !== null ? { manpowerCount: rawLabor ? rawLabor.manpowerCount : new Set(laborRows.map((r) => r.employee_id)).size, manDays: rawLabor ? rawLabor.manDays : laborRows.length, laborCost: rpcLabor } : rawLabor;
     const laborCost = autoLabor ? autoLabor.laborCost : Number(fin.labor_cost || 0);
     const boughtMaterial = materialByOrder[o.id] || null; // Raw Material expenditures tagged to the order (what was bought)
-    const u = usedByOrder[o.id];
     const usedMaterial = u ? Number(u.fabric) + Number(u.materials) + Number(u.other) : 0; // what was used, at Inventory prices
     const autoMaterial = usedMaterial > 0 ? usedMaterial : boughtMaterial;
     const materialBasis = usedMaterial > 0 ? "used" : boughtMaterial !== null ? "bought" : "manual";
@@ -777,7 +781,7 @@ function OrderProfitability() {
             </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
               <Field label="Approved cost estimate (₹)">
-                <input type="number" min="0" className={inputCls} defaultValue={fin.approved_estimate || ""} key={`ae-${order.id}`} placeholder="alerts if exceeded" onBlur={(e) => updateFinance(order.id, { approved_estimate: Number(e.target.value) || 0 })} />
+                <input type="number" min="0" className={inputCls} defaultValue={fin.approved_estimate || ""} key={`ae-${order.id}-${fin.approved_estimate}`} placeholder="alerts if exceeded" onBlur={(e) => updateFinance(order.id, { approved_estimate: Number(e.target.value) || 0 })} />
               </Field>
               {autoMaterial !== null ? (
                 <Field label={`Raw material (₹) — auto, ${materialBasis}`}>
@@ -786,7 +790,7 @@ function OrderProfitability() {
                 </Field>
               ) : (
                 <Field label="Raw material (₹)">
-                  <input type="number" min="0" className={inputCls} defaultValue={fin.raw_material_cost} key={`rm-${order.id}`} onBlur={(e) => updateFinance(order.id, { raw_material_cost: Number(e.target.value) || 0 })} />
+                  <input type="number" min="0" className={inputCls} defaultValue={fin.raw_material_cost} key={`rm-${order.id}-${fin.raw_material_cost}`} onBlur={(e) => updateFinance(order.id, { raw_material_cost: Number(e.target.value) || 0 })} />
                 </Field>
               )}
               {autoLabor ? (
@@ -795,7 +799,7 @@ function OrderProfitability() {
                     <div className="text-sm font-mono py-2 text-stone-600">{fmtMoney(autoLabor.laborCost)}</div>
                   </Field>
                   <Field label="Overhead (₹)">
-                    <input type="number" min="0" className={inputCls} defaultValue={fin.overhead_cost} key={`oh-${order.id}`} onBlur={(e) => updateFinance(order.id, { overhead_cost: Number(e.target.value) || 0 })} />
+                    <input type="number" min="0" className={inputCls} defaultValue={fin.overhead_cost} key={`oh-${order.id}-${fin.overhead_cost}`} onBlur={(e) => updateFinance(order.id, { overhead_cost: Number(e.target.value) || 0 })} />
                   </Field>
                   <Field label="Manpower — auto">
                     <div className="text-sm font-mono py-2 text-stone-600">{autoLabor.manpowerCount}</div>
@@ -807,21 +811,21 @@ function OrderProfitability() {
               ) : (
                 <>
                   <Field label="Labor (₹)">
-                    <input type="number" min="0" className={inputCls} defaultValue={fin.labor_cost} key={`lc-${order.id}`} onBlur={(e) => updateFinance(order.id, { labor_cost: Number(e.target.value) || 0 })} />
+                    <input type="number" min="0" className={inputCls} defaultValue={fin.labor_cost} key={`lc-${order.id}-${fin.labor_cost}`} onBlur={(e) => updateFinance(order.id, { labor_cost: Number(e.target.value) || 0 })} />
                   </Field>
                   <Field label="Overhead (₹)">
-                    <input type="number" min="0" className={inputCls} defaultValue={fin.overhead_cost} key={`oh-${order.id}`} onBlur={(e) => updateFinance(order.id, { overhead_cost: Number(e.target.value) || 0 })} />
+                    <input type="number" min="0" className={inputCls} defaultValue={fin.overhead_cost} key={`oh-${order.id}-${fin.overhead_cost}`} onBlur={(e) => updateFinance(order.id, { overhead_cost: Number(e.target.value) || 0 })} />
                   </Field>
                   <Field label="Manpower (people)">
-                    <input type="number" min="0" className={inputCls} defaultValue={fin.manpower_count} key={`mp-${order.id}`} onBlur={(e) => updateFinance(order.id, { manpower_count: Number(e.target.value) || 0 })} />
+                    <input type="number" min="0" className={inputCls} defaultValue={fin.manpower_count} key={`mp-${order.id}-${fin.manpower_count}`} onBlur={(e) => updateFinance(order.id, { manpower_count: Number(e.target.value) || 0 })} />
                   </Field>
                   <Field label="Days">
-                    <input type="number" min="0" className={inputCls} defaultValue={fin.man_days} key={`md-${order.id}`} onBlur={(e) => updateFinance(order.id, { man_days: Number(e.target.value) || 0 })} />
+                    <input type="number" min="0" className={inputCls} defaultValue={fin.man_days} key={`md-${order.id}-${fin.man_days}`} onBlur={(e) => updateFinance(order.id, { man_days: Number(e.target.value) || 0 })} />
                   </Field>
                 </>
               )}
             </div>
-            <div className="text-xs text-stone-400 mt-2">Total cost: {fmtMoney(totalCost)}{commFromProfit > 0 && <> (incl. {fmtMoney(commFromProfit)} sales commission)</>}</div>
+            <div className="text-xs text-stone-400 mt-2" data-testid="cost-breakdown">Total cost: <b className="text-stone-600">{fmtMoney(totalCost)}</b> = materials &amp; order expenses {fmtMoney(materialCost)} + labour {fmtMoney(laborCost)}{Number(fin.overhead_cost || 0) > 0 && <> + overhead {fmtMoney(Number(fin.overhead_cost))}</>}{commFromProfit > 0 && <> + sales commission {fmtMoney(commFromProfit)}</>}</div>
             {(comm.profit + comm.due + comm.company + comm.investor) > 0 && (
               <div className="text-xs mt-1 flex flex-wrap gap-x-4 gap-y-0.5" data-testid="order-commission">
                 <span className="text-stone-500">Sales commission:</span>
