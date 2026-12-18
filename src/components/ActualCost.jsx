@@ -122,7 +122,7 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
             <div className="bg-stone-50 px-3 py-1.5 text-xs font-semibold uppercase text-stone-600">Cost per piece</div>
             <table className="w-full text-sm">
               <tbody className="divide-y divide-stone-100">
-                {[["Fabric used in cutting", t.fabric, fabricMetric], ["Thread, elastic & trims", t.materials], ["Other expenses (transport, printing, packing…)", t.other], ["Labour", t.manpower]].map(([label, v, sub]) => (
+                {[["Fabric used in cutting", t.fabric, fabricMetric], ["Thread, elastic & trims", t.materials], ["Other expenses (transport, printing, packing…)", t.other], ["Labour (incl. cutting team)", t.manpower, num(t.cutting) > 0 ? `of which cutting team ${fmtMoney(num(t.cutting))}` : null]].map(([label, v, sub]) => (
                   <tr key={label}><td className="px-3 py-1.5">{label}{sub && <div className="text-[11px] text-stone-400">{sub}</div>}</td><td className="px-3 py-1.5 text-right font-mono text-stone-500">{fmtMoney(v)}</td><td className="px-3 py-1.5 text-right font-mono w-28">{pp(v)}</td></tr>
                 ))}
                 <tr className="font-semibold bg-stone-50"><td className="px-3 py-1.5">Total</td><td className="px-3 py-1.5 text-right font-mono">{fmtMoney(t.total)}</td><td className="px-3 py-1.5 text-right font-mono">{pp(t.total)}</td></tr>
@@ -179,12 +179,15 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
             ))}
           </Section>
 
-          <Section title="Manpower" total={t.manpower} empty={data.crew.length === 0 ? "No people allocated to this order yet." : null}>
+          <Section title="Manpower" total={t.manpower} empty={data.crew.length === 0 && !(data.cutting_team || []).length ? "No people allocated to this order yet." : null}>
             {Object.values(data.crew.reduce((m, c) => { (m[c.name] = m[c.name] || { name: c.name, days: 0, cost: 0 }); m[c.name].days += 1; m[c.name].cost += num(c.cost); return m; }, {})).map((c) => (
               <Row key={c.name} left={c.name} sub={`${c.days} day${c.days === 1 ? "" : "s"}`} right={fmtMoney(c.cost)} />
             ))}
+            {(data.cutting_team || []).length > 0 && (
+              <Row key="cutting-team" left="Cutting team (Cutting Master + cutters)" sub={`${data.cutting_team.length} cutting day${data.cutting_team.length === 1 ? "" : "s"} · share of the team's daily wages by pieces cut`} right={fmtMoney(num(t.cutting))} />
+            )}
           </Section>
-          <p className="text-[11px] text-stone-400 -mt-2 mb-3">Manpower = each person's daily wage (base salary ÷ days in month), shared across the orders they were allocated to that day.</p>
+          <p className="text-[11px] text-stone-400 -mt-2 mb-3">Manpower = each person's daily wage (base salary ÷ days in month), shared across the orders they were allocated to that day. The cutting team's wages for each cutting day (anyone marked absent is left out) are shared between the orders cut that day in proportion to the pieces cut.</p>
 
           {data.stock_purchases.length > 0 && (
             <p className="text-[11px] text-stone-400 mb-3">

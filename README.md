@@ -1308,3 +1308,24 @@ The profit card ignored the labour in the Actual cost window (it showed Labor �
 
 ## v155 — Move a quality stage back (migration_106)
 Admin, GM and the Production Manager get a **Move stage back** button on each order in Quality → Production flow, Gate 1 and Gate 2. They pick an earlier stage (Gate 2 pending → PM review pending → team lead resubmits → Gate 1 pending → back to "first-piece check not requested") and must give a reason. Everything after that stage is reset, the final inspection result is cleared, old inspection reports stay as history, and each move is logged in `quality_flow_log`. Not possible once the order is Shipped/Completed.
+
+## v156 — Gate 1 first-piece checks are specific to each garment (no migration)
+The first-piece inspection no longer asks pant questions for every non-T-shirt item. Each item gets its own checklist and size-chart rows: **T-shirt, Pant, Shorts, Skirt** (also "Skit"), **Shirt, Coat / jacket, Dress / kurta / chudidhar** and a short generic list for anything else. The "length before / after attaching stripes" boxes appear only for pant, shorts and skirt and are labelled with the garment name. Blank first-piece sheets follow the same lists. New checks print in English on Telugu reports until Telugu wording is added (Telugu needs a reader's review).
+
+## v157 — Cutting team in actual cost, fabric statement, price estimate (run `supabase/migration_107.sql`)
+- **Actual cost** now includes the cutting team: for each day cutting was done on the order, the day's salary of Active Cutting Masters / Cutters (base salary ÷ days in month, absent staff left out) is shared across orders by the pieces cut for each. Shown under Labour and in the Manpower section.
+- **Reports → Fabric Yield & Forecast**: choose an order, or tick several fabrics, to get a customer fabric statement — purchased, used, dresses made, left, more dresses possible, plus fabric received.
+- **CRM & Sales → Price Estimate**: garment (T-shirt / pant / skirt) + fabric + plain / design / sublimation + quantity → price per dress. Cost = fabric (rate × fabric per piece) + transportation + electricity + elastic (pant, skirt) or collar & cuffs (T-shirt) + stitching + ₹70 for design or sublimation. Minimum price = cost + 30% profit (markup on cost). Quote price = minimum + 20% bargaining cushion. Final price can be edited per line (warning below the minimum). Save and print. GST not included.
+- **Inventory & Procurement → Estimate Rates**: typed fabric rates (else Inventory price, else latest purchase rate) and all cost items / percentages. Stitching cost per piece starts at ₹0 — enter it.
+
+## v158 — Merge small fabric leftovers (run `supabase/migration_108.sql`)
+- Inventory → Fabric shows a "Merge small leftovers" box when two or more active entries have the same fabric type and colour, and each has under 10 kg and under 10 m left (e.g. Mars Sky blue RNR 4 kg + Mars Sky blue Yeruru 3 kg).
+- Anyone with Inventory access can press "Ask for approval to merge". Admin, HR, GM or PM then Approve & merge, or Reject (with an optional note).
+- On approval the oldest entry is kept with the quantities added together (4 + 3 = 7 kg), suppliers joined ("RNR / Yeruru"), price per kg / metre weighted by quantity, a note of the merge. Orders' fabric usage, cutting and purchase history of the other entries are moved to the kept entry; the other entries are removed.
+- If stock changed after the request (an entry used up, or now 10 kg / 10 m or more) the approval is refused; reject and ask again.
+- Entries are matched on fabric type + colour (ignoring capital letters and spaces). If the type name itself contains the vendor (e.g. "Mars Sky blue RNR" typed as one name), they will not match until the names are made the same.
+
+## v159 — 6 PM appreciation made more reliable (no migration)
+- The "Team of the day" celebration used to play only if the Live Floor Monitor was open between 6:00 and 6:30 PM. It now plays once a day on the first check from 6:00 PM onwards (so opening the monitor at 7 PM still shows it).
+- After 6 PM a "🏆 Today's appreciation: <lead> Team — tap to replay" chip shows under the title for everyone.
+- The "🎉 Celebrate now" button (Admin / GM / PM) is unchanged.

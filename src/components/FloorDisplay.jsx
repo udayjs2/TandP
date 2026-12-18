@@ -214,13 +214,13 @@ export default function FloorDisplay({ onBack, profile }) {
     document.addEventListener("fullscreenchange", handler);
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
-  // 6 PM (IST): appreciate one team, once a day — only if the monitor is open between 6:00 and 6:30 PM
+  // 6 PM (IST) onwards: appreciate one team, once a day on this screen (plays as soon as the monitor is open after 6 PM)
   useEffect(() => { dRef.current = d; }, [d]);
   useEffect(() => {
     const check = () => {
-      const { h, m } = istParts();
+      const { h } = istParts();
       const day = todayStr();
-      if (h !== 18 || m >= 30 || !dRef.current) return;
+      if (h < 18 || !dRef.current) return; // 6 PM onwards (also catches up if the monitor was opened late)
       try { if (localStorage.getItem("tp-cheer-day") === day) return; } catch { /* no storage: may repeat on reload */ }
       const c = pickCheer(dRef.current.cheerCands || [], day);
       try { localStorage.setItem("tp-cheer-day", day); } catch { /* ignore */ }
@@ -258,6 +258,7 @@ export default function FloorDisplay({ onBack, profile }) {
           <div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#14204a]">Live Floor Monitor</h1>
             <p className="text-sm text-slate-500 mt-1"><span data-testid="online">{d.online}/{d.total}</span> operators online · {businessName}</p>
+            {h >= 18 && (() => { const pc = pickCheer(d.cheerCands || [], todayStr()); return pc ? <button onClick={celebrateNow} data-testid="cheer-chip" className="mt-2 inline-flex items-center gap-1.5 bg-amber-100 border border-amber-300 text-amber-900 rounded-full px-3 py-1 text-xs font-semibold hover:bg-amber-200">🏆 Today's appreciation: {pc.lead} Team ({pc.doing}) — tap to replay</button> : null; })()}
           </div>
           <div className="text-slate-500 font-mono text-xs sm:text-sm">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} · {now.toLocaleTimeString("en-IN")}</div>
         </div>

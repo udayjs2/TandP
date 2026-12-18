@@ -8,7 +8,7 @@ import { toPlain, totalOf } from "./SizePlan";
 import { sortSizes } from "../lib/measurements";
 import { itemSizes } from "../lib/garments";
 import { CHECK_TE, SECTION_TE, UI_TE } from "../lib/gateTelugu";
-import { kindOf, checklistKind, KIND_LABEL, g1Checks, defaultChart, DEFAULT_TOL, G2_SECTIONS, G2_CHECKS, SEVERITY, aqlPlan } from "../lib/orderSpec";
+import { kindOf, checklistKind, hasLengthCheck, G1_TYPE_LABEL, KIND_LABEL, g1Checks, defaultChart, DEFAULT_TOL, G2_SECTIONS, G2_CHECKS, SEVERITY, aqlPlan } from "../lib/orderSpec";
 
 const QC_ROLES = ["admin", "quality_manager", "qc", "pm"];
 const TL_ROLES = ["admin", "hr", "gm", "pm", "tl"];
@@ -325,7 +325,7 @@ const blankSheets = (order, gate, plans, flow) => {
       const sizes = sizesOfItem(order, plans, it.description);
       return (sizes.length ? sizes : [""]).map((sz, k) => ({ ...base, id: `blank-G1-${n}-${k}`, item_description: it.description, size: sz,
         checks: g1Checks(checklistKind(it.description)).map((c) => ({ key: c.key, label: c.label, result: "" })),
-        measurements: chartRows(kind, sz).map((r) => ({ point: r.point, chart: r.chart, tol: r.tol, actual: [] })) }));
+        measurements: chartRows(checklistKind(it.description), sz).map((r) => ({ point: r.point, chart: r.chart, tol: r.tol, actual: [] })) }));
     });
   }
   const lot = totalOf(flow?.tl_completed) || (order.items || []).reduce((t, i) => t + (Number(i.quantity) || 0), 0);
@@ -354,11 +354,13 @@ function Gate1Modal({ order, spec, plans, done = [], onClose, onSaved }) {
   const [comments, setComments] = useState("");
   const [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setRows(chartRows(kind, sz)); }, [kind, sz]);
+  useEffect(() => { setRows(chartRows(ckind, sz)); }, [ckind, sz]);
   useEffect(() => { setAnswers({}); }, [ckind]);
   const ms = measureSummary(rows);
   const lenDiff = lenBefore !== "" && lenAfter !== "" ? Number(lenBefore) - Number(lenAfter) : null;
-  const auto = { size_chart: ms, length_after: ckind !== "tshirt" && lenDiff != null ? (Math.abs(lenDiff) <= 0.5 ? "Pass" : "Fail") : null };
+  const lenKey = (defs.find((c) => c.key.startsWith("length_after")) || {}).key; // pant / shorts / skirt only
+  const noun = G1_TYPE_LABEL[ckind] || "Garment";
+  const auto = { size_chart: ms, ...(lenKey ? { [lenKey]: lenDiff != null ? (Math.abs(lenDiff) <= 0.5 ? "Pass" : "Fail") : null } : {}) };
   const res = (k) => auto[k] || answers[k]?.result || "";
   const failed = defs.filter((c) => res(c.key) === "Fail");
   const unanswered = defs.filter((c) => !res(c.key));
@@ -369,7 +371,7 @@ function Gate1Modal({ order, spec, plans, done = [], onClose, onSaved }) {
     if (decision === "Rejected" && !comments.trim()) return alert("Write the reason for rejecting in the comments box.");
     if (decision === "Approved" && !canApprove) return;
     setBusy(true);
-    const checks = defs.map((c) => ({ key: c.key, label: c.label, result: res(c.key), note: answers[c.key]?.note || (c.key === "length_after" && lenDiff != null ? `Before stripes ${lenBefore} cm, after ${lenAfter} cm (difference ${lenDiff.toFixed(1)} cm)` : "") }));
+    const checks = defs.map((c) => ({ key: c.key, label: c.label, result: res(c.key), note: answers[c.key]?.note || (c.key.startsWith("length_after") && lenDiff != null ? `Before stripes ${lenBefore} cm, after ${lenAfter} cm (difference ${lenDiff.toFixed(1)} cm)` : "") }));
     const { data, error } = await supabase.rpc("submit_gate_check", { p_order: order.id, p_gate: "G1", p_item: itemDesc, p_size: sz, p_decision: decision, p_checks: checks, p_measurements: packMeasure(itemDesc, sz, rows), p_aql: {}, p_comments: comments, p_photos: photos });
     setBusy(false);
     if (error || data?.ok === false) return alert(error?.message || data?.error);
@@ -403,11 +405,11 @@ function Gate1Modal({ order, spec, plans, done = [], onClose, onSaved }) {
 
       <div className="text-xs font-semibold uppercase text-stone-500 mb-1">Size chart vs actual measurement</div>
       <MeasureTable rows={rows} setRows={setRows} cols={1} />
-      {ckind !== "tshirt" && (
+      {hasLengthCheck(ckind) && (
         <div className="grid grid-cols-3 gap-3 mt-2 items-end">
-          <Field label="Pant length BEFORE attaching stripes (cm)"><input className={inputCls} inputMode="decimal" value={lenBefore} onChange={(e) => setLenBefore(e.target.value)} aria-label="Length before stripes" /></Field>
-          <Field label="Pant length AFTER attaching stripes (cm)"><input className={inputCls} inputMode="decimal" value={lenAfter} onChange={(e) => setLenAfter(e.target.value)} aria-label="Length after stripes" /></Field>
-          <p className={`text-xs mb-3 ${lenDiff == null ? "text-stone-400" : Math.abs(lenDiff) <= 0.5 ? "text-emerald-700" : "text-rose-700"}`}>{lenDiff == null ? "Enter both lengths" : Math.abs(lenDiff) <= 0.5 ? `Same length (difference ${lenDiff.toFixed(1)} cm)` : `Pant became ${lenDiff > 0 ? "shorter" : "longer"} by ${Math.abs(lenDiff).toFixed(1)} cm after the stripes`}</p>
+          <Field label={`${noun} length BEFORE attaching stripes (cm)`}><input className={inputCls} inputMode="decimal" value={lenBefore} onChange={(e) => setLenBefore(e.target.value)} aria-label="Length before stripes" /></Field>
+          <Field label={`${noun} length AFTER attaching stripes (cm)`}><input className={inputCls} inputMode="decimal" value={lenAfter} onChange={(e) => setLenAfter(e.target.value)} aria-label="Length after stripes" /></Field>
+          <p className={`text-xs mb-3 ${lenDiff == null ? "text-stone-400" : Math.abs(lenDiff) <= 0.5 ? "text-emerald-700" : "text-rose-700"}`}>{lenDiff == null ? "Enter both lengths" : Math.abs(lenDiff) <= 0.5 ? `Same length (difference ${lenDiff.toFixed(1)} cm)` : `${noun} became ${lenDiff > 0 ? "shorter" : "longer"} by ${Math.abs(lenDiff).toFixed(1)} cm after the stripes`}</p>
         </div>
       )}
 

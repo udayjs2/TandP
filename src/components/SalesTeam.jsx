@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Upload, X, Check, Users2, Wallet, Store, Target, PackageSearch, BadgeIndianRupee } from "lucide-react";
+import { Upload, X, Check, Users2, Wallet, Store, Target, PackageSearch, BadgeIndianRupee, Calculator } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, Modal } from "./ui";
 import { fmtMoney, monthKey, todayStr, EXPENSE_CATEGORIES, TRANSPORT_MODES, EXPENSE_STATUS_COLORS } from "../lib/helpers";
@@ -10,6 +10,7 @@ import ModuleShell from "./ModuleShell";
 import Leads from "./Leads";
 import SalesOrders from "./SalesOrders";
 import Commission from "./Commission";
+import PriceEstimate from "./PriceEstimate";
 
 export default function SalesTeam({ profile }) {
   const role = profile?.role;
@@ -19,6 +20,7 @@ export default function SalesTeam({ profile }) {
     ...(isAdmin || isSales ? [{ id: "leads", label: "Leads", icon: Target, render: () => <Leads profile={profile} /> }] : []),
     ...(["admin", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "orders", label: "Sales Orders", icon: PackageSearch, render: () => <SalesOrders profile={profile} /> }] : []),
     ...(["admin", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "commission", label: "Commission", icon: BadgeIndianRupee, render: () => <Commission profile={profile} /> }] : []),
+    ...(["admin", "finance", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "estimate", label: "Price Estimate", icon: Calculator, render: () => <PriceEstimate profile={profile} /> }] : []),
     ...(isAdmin ? [{ id: "targets", label: "Targets & Expenses", icon: Wallet, render: () => <AdminSalesTeam /> }] : []),
     { id: "customers", label: "Customers", icon: Users2, render: () => <CustomerManagement profile={profile} /> },
     ...(isAdmin || isSales ? [{ id: "vendors", label: "Vendors", icon: Store, render: () => <Vendors profile={profile} /> }] : []),

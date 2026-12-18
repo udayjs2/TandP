@@ -3,6 +3,7 @@ import { Plus, Trash2, Pencil, Wrench, ArrowRightLeft, Undo2, CheckCircle2, Aler
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { fmtMoney } from "../lib/helpers";
+import FabricMerge from "./FabricMerge";
 
 const MODELS = ["JUKI", "ZOJE", "JIN", "JACK", "KANSAI", "OTHER"];
 const CONDITIONS = ["Working", "Needs service", "Under repair", "Not working"];
@@ -179,6 +180,7 @@ export default function Inventory({ profile }) {
 
       {sub === "fabric" && (
         <>
+          <FabricMerge profile={profile} onChanged={load} />
           {(() => {
             const colors = [...new Set(activeFabric.map((f) => (f.color || "").trim()).filter(Boolean))].sort();
             const suppliers = [...new Set(activeFabric.map((f) => (f.supplier || "").trim()).filter(Boolean))].sort();

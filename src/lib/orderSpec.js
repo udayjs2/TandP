@@ -372,17 +372,73 @@ const G1_PANT = [
   { key: "waist", label: "Waist, elastic / zip and button", hint: "Zip runs smoothly, button firm, elastic stretches back." },
   { key: "pockets", label: "Pockets and bartacks", hint: "Symmetrical pockets, bartacks at stress points." },
 ];
-// which first-piece checklist an item gets: bottoms (shorts, skirt, pyjama…) use the pant questions, tops (shirt, kurta, frock…) the T-shirt ones;
-// anything else gets ALL the questions (T-shirt + pant + common) so none is missed — mark the ones that do not apply as N/A.
+// ---- which first-piece checklist an item gets: one specific list per garment type, so a skirt is never asked about pant details.
+export const G1_TYPE_LABEL = { tshirt: "T-shirt", pant: "Pant", short: "Shorts", skirt: "Skirt", shirt: "Shirt", coat: "Coat / jacket", dress: "Dress / kurta / chudidhar", other: "Garment" };
 export const checklistKind = (desc) => {
-  const k = kindOf(desc);
-  if (k !== "other") return k;
   const d = String(desc || "").toLowerCase();
-  if (/short|skirt|bermuda|pyjama|pajama|lower|slack|jeans|capri|legging|skort|pinafore/.test(d)) return "pant";
-  if (/shirt|top\b|kurta|blouse|frock|dress|jacket|coat|chudi|safari|vest/.test(d)) return "tshirt";
+  if (/short|bermuda|capri/.test(d)) return "short";
+  if (/skirt|skort|skit|pinafore/.test(d)) return "skirt";
+  if (/pant|trouser|track|jogger|bottom|pyjama|pajama|lower|slack|jeans|legging/.test(d)) return "pant";
+  if (/t[-\s]?shirt|\btee\b|polo|\bvest\b/.test(d)) return "tshirt";
+  if (/shirt|safari|blouse/.test(d)) return "shirt";
+  if (/coat|blazer|jacket|waistcoat/.test(d)) return "coat";
+  if (/frock|dress|kurta|chudi|churi|salwar|kameez|punjabi|gown|\btop\b|saree|lehenga|langa/.test(d)) return "dress";
   return "other";
 };
-export const g1Checks = (kind) => [...(kind === "tshirt" ? G1_TSHIRT : kind === "pant" ? G1_PANT : [...G1_TSHIRT, ...G1_PANT]), ...G1_COMMON];
+export const hasLengthCheck = (type) => ["pant", "short", "skirt"].includes(type); // length before / after attaching stripes
+const G1_SHORT = [
+  { key: "stripe_colour", label: "Stripes attached are the same colour as the image", hint: "Colour, number of lines and width as per image." },
+  { key: "stripe_attach", label: "Stripe / piping attachment: straight, even, no puckering", hint: "Runs straight from waist to hem on both legs; no twisting." },
+  { key: "length_after_short", label: "Shorts length after attaching stripes is still the same", hint: "Measure the length before and after stripes (table below); shortening beyond tolerance fails." },
+  { key: "waist", label: "Waist, elastic / zip and button", hint: "Zip runs smoothly, button firm, elastic stretches back." },
+  { key: "pockets", label: "Pockets and bartacks", hint: "Symmetrical pockets, bartacks at stress points." },
+  { key: "short_hem", label: "Leg opening hem is even and the same on both legs", hint: "Equal width and hem depth." },
+];
+const G1_SKIRT = [
+  { key: "skirt_trim", label: "Stripes / lace / border attached: same colour and position as the image, straight and even", hint: "Compare with the approved image; no puckering where it is attached." },
+  { key: "length_after_skirt", label: "Skirt length after attaching stripes / border is still the same", hint: "Measure the length before and after (table below); shortening beyond tolerance fails." },
+  { key: "skirt_waist", label: "Waistband, elastic / zip / hook and button", hint: "Zip runs smoothly, hook and button firm, elastic stretches back, waistband flat." },
+  { key: "skirt_flare", label: "Pleats / gathers / flare are even and as per the sample", hint: "Equal pleat depth and spacing; gathers spread evenly; no twisting." },
+  { key: "skirt_hem", label: "Hem is even all round; length is the same at front, back and sides", hint: "Measure at several points; hem is straight and secure." },
+  { key: "skirt_lining", label: "Lining / inner layer (if any) is attached properly and does not hang below the hem", hint: "Mark N/A if the skirt has no lining." },
+  { key: "skirt_pocket", label: "Pockets (if any) and bartacks at stress points", hint: "Mark N/A if there are no pockets." },
+];
+const G1_SHIRT = [
+  { key: "shirt_collar", label: "Collar and collar band: shape, equal points, lies flat", hint: "Stand height correct; no twisting or bubbles." },
+  { key: "shirt_placket", label: "Front placket straight; buttons firm, holes clean, spacing equal", hint: "Button and buttonhole line straight; correct number of buttons." },
+  { key: "shirt_sleeve", label: "Sleeves: equal length; sleeve hem / cuff and sleeve placket neat", hint: "Compare left and right; cuff width equal." },
+  { key: "shirt_pocket", label: "Pocket(s): placement, size and symmetry", hint: "Pocket mouth reinforced; at the correct height." },
+  { key: "shirt_yoke", label: "Yoke, shoulder seam and armhole are flat and symmetrical", hint: "No puckering at the armhole or yoke." },
+  { key: "shirt_hem", label: "Bottom hem even; shirt-tail curve symmetrical", hint: "Same on both sides." },
+  { key: "shirt_pattern", label: "Stripes / checks / print are matched across placket, pocket and sleeves (if any)", hint: "Mark N/A for plain fabric." },
+];
+const G1_COAT = [
+  { key: "coat_collar", label: "Collar / lapel: roll, shape and symmetry", hint: "Notch and gorge line neat; collar lies flat on the neck." },
+  { key: "coat_shoulder", label: "Shoulder, shoulder pad and armhole: fit and symmetry", hint: "No dimples; both shoulders the same." },
+  { key: "coat_lining", label: "Lining is sewn properly — not tight, no twisting", hint: "Inner pocket and label in place." },
+  { key: "coat_closure", label: "Front buttons / zip, buttonholes and button position", hint: "Overlap correct; buttons firm." },
+  { key: "coat_pocket", label: "Pockets and flaps: position, symmetry and straight edges", hint: "Both sides at the same height." },
+  { key: "coat_sleeve", label: "Sleeve length equal; cuff, vent and cuff buttons neat", hint: "Back vent hangs flat." },
+  { key: "coat_press", label: "Pressing: lapels and edges flat; no shine, bubbles or fusing marks", hint: "Check lapel edge and collar." },
+];
+const G1_DRESS = [
+  { key: "dress_neck", label: "Neckline / collar: shape and finishing, lies flat", hint: "Facing or binding is even; no stretching." },
+  { key: "dress_sleeve", label: "Sleeves and armholes: shape, length, symmetry and finishing", hint: "Compare left and right." },
+  { key: "dress_fit", label: "Bodice, yoke / waist seam, darts or gathers are even and as per the sample", hint: "Gathers evenly spread; waist seam level." },
+  { key: "dress_closure", label: "Zip / placket / buttons / hooks work smoothly and are firmly attached", hint: "Opening lies flat when closed." },
+  { key: "dress_hem", label: "Hem and overall length are even all round and as per the size chart", hint: "Measure at several points." },
+  { key: "dress_trim", label: "Print, embroidery, lace, piping or border: position, colour and quality as per the image", hint: "Mark N/A if none." },
+  { key: "dress_lining", label: "Lining / inner layer (if any) is attached properly", hint: "Mark N/A if there is none." },
+  { key: "dress_set", label: "Matching pieces (bottom / dupatta / top) are the correct colour, size and count", hint: "Mark N/A for a single piece." },
+];
+const G1_OTHER = [
+  { key: "other_style", label: "Style, design and details match the approved image / sample", hint: "Compare with the approved image." },
+  { key: "other_closure", label: "Closures and trims (buttons, zips, elastic, hooks) work and are firmly attached", hint: "Mark N/A if there are none." },
+  { key: "other_hem", label: "Hems, edges and overall length are even and as per the size chart", hint: "Measure at several points." },
+  { key: "other_symmetry", label: "Left–right symmetry; no puckering or twisting", hint: "Sleeves, legs, pockets and panels." },
+];
+const G1_BY_TYPE = { tshirt: G1_TSHIRT, pant: G1_PANT, short: G1_SHORT, skirt: G1_SKIRT, shirt: G1_SHIRT, coat: G1_COAT, dress: G1_DRESS, other: G1_OTHER };
+export const g1Checks = (type) => [...(G1_BY_TYPE[type] || G1_OTHER), ...G1_COMMON];
 
 // size chart rows (defaults come from the pattern formulas — the quality person types the company's chart over them)
 export function defaultChart(kind, size) {
@@ -390,6 +446,14 @@ export function defaultChart(kind, size) {
   const r = (x) => Math.round(x * 2) / 2;
   if (kind === "tshirt" && n) { const d = teeDims(n); return [["Chest (full)", r(d.chest)], ["Body length", r(d.length)], ["Sleeve length", r(d.sleeve)], ["Shoulder", r(0.26 * d.chest + 6)]]; }
   if (kind === "pant" && n) { const d = pantDims(n); return [["Waist (relaxed)", r(d.waist)], ["Hip", r(d.hip)], ["Outseam length", r(d.outseam)], ["Inseam", r(d.inseam)]]; }
+  const BLANK = {
+    short: ["Waist (relaxed)", "Hip", "Outseam length", "Inseam"],
+    skirt: ["Waist (relaxed)", "Hip", "Skirt length", "Hem sweep"],
+    shirt: ["Chest (full)", "Body length", "Sleeve length", "Shoulder"],
+    coat: ["Chest (full)", "Body length", "Sleeve length", "Shoulder"],
+    dress: ["Chest / bust", "Waist", "Dress length", "Shoulder", "Sleeve length"],
+  };
+  if (BLANK[kind]) return BLANK[kind].map((x) => [x, ""]); // no formula for these: the quality person types the company's size chart
   return [["Length", ""], ["Width", ""]];
 }
 export const DEFAULT_TOL = 1.0; // ± cm

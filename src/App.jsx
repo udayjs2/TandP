@@ -29,6 +29,7 @@ import LeaveRequests from "./components/LeaveRequests";
 import ResetPassword from "./components/ResetPassword";
 import Inventory from "./components/Inventory";
 import CollarCuffs from "./components/CollarCuffs";
+import EstimateRates from "./components/EstimateRates";
 import FinishedGoods from "./components/FinishedGoods";
 import FabricHistory from "./components/FabricHistory";
 import Approvals from "./components/Approvals";
@@ -167,6 +168,7 @@ export default function App() {
     { id: "collar-cuffs", label: "Collar & Cuffs", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master"], render: () => <CollarCuffs profile={profile} /> },
     { id: "kids-stock", label: "T&P Kids", icon: Baby, roles: ["admin", "hr", "gm", "pm", "cutting_master", "finance"], render: () => <KidsStock profile={profile} section="kids" /> },
     { id: "women-stock", label: "T&P Women", icon: Baby, roles: ["admin", "hr", "gm", "pm", "cutting_master", "finance"], render: () => <KidsStock profile={profile} section="women" /> },
+    { id: "estimate-rates", label: "Estimate Rates", icon: Boxes, roles: ["admin", "finance", "gm", "pm"], render: () => <EstimateRates profile={profile} /> },
     { id: "finished-goods", label: "Finished Goods", icon: Boxes, roles: ["admin", "hr", "gm", "pm", "cutting_master", "tl", "finance"], render: () => <FinishedGoods /> },
     { id: "history-logs", label: "History Logs", icon: History, roles: ["admin", "hr", "gm", "pm"], render: () => <FabricHistory /> },
     { id: "purchase", label: "Purchase Requests", icon: ShoppingCart, roles: ["admin", "hr", "gm", "pm", "finance"], render: () => <PurchaseRequests profile={profile} /> },
