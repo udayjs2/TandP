@@ -1329,3 +1329,9 @@ The first-piece inspection no longer asks pant questions for every non-T-shirt i
 - The "Team of the day" celebration used to play only if the Live Floor Monitor was open between 6:00 and 6:30 PM. It now plays once a day on the first check from 6:00 PM onwards (so opening the monitor at 7 PM still shows it).
 - After 6 PM a "🏆 Today's appreciation: <lead> Team — tap to replay" chip shows under the title for everyone.
 - The "🎉 Celebrate now" button (Admin / GM / PM) is unchanged.
+
+## v160 — Price estimate: accessories, starting costs, fabric per piece from past cutting (run `supabase/migration_109.sql`)
+- New cost item **Accessories** (₹ per piece). Starting values filled where still 0: stitching ₹80 (T-shirt, pant, skirt), electricity ₹10, transport ₹10, accessories ₹10. All editable in Inventory & Procurement → Estimate Rates.
+- **Fabric per piece** now comes from what past cutting really used: kg (or metres) used for that fabric ÷ pieces cut with it, for the same garment type (shorts count as pant). Rejected cutting is left out. If that fabric was never cut for that garment, the default from the settings is used. The estimate line says which one was used.
+- **Pieces per kg / metre**: on each estimate line type e.g. 4 (4 T-shirts from 1 kg) and fabric per piece becomes 1 ÷ 4 = 0.25 kg. The default fabric per piece in Estimate Rates can also be entered as pieces per kg or per metre.
+- Order of use: pieces per kg typed on the line → fabric per piece typed on the line → past cutting → settings default.

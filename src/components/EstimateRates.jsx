@@ -6,7 +6,7 @@ import { fmtMoney } from "../lib/helpers";
 
 // Inventory & Procurement → Estimate Rates: the fabric rates and cost items the CRM price estimate uses.
 const COST_FIELDS = [
-  ["transport", "Transportation (₹ per piece)"], ["electricity", "Electricity (₹ per piece)"], ["elastic", "Elastic (₹ per pant / skirt)"], ["collar_cuff", "Collar & cuffs (₹ per T-shirt)"],
+  ["transport", "Transportation (₹ per piece)"], ["electricity", "Electricity (₹ per piece)"], ["accessories", "Accessories (₹ per piece)"], ["elastic", "Elastic (₹ per pant / skirt)"], ["collar_cuff", "Collar & cuffs (₹ per T-shirt)"],
   ["design_extra", "Design (₹ extra per piece)"], ["sublimation_extra", "Sublimation print (₹ extra per piece)"],
   ["labour_tshirt", "Stitching — T-shirt (₹ per piece)"], ["labour_pant", "Stitching — pant (₹ per piece)"], ["labour_skirt", "Stitching — skirt (₹ per piece)"],
   ["kg_tshirt", "Fabric per T-shirt (kg)"], ["kg_pant", "Fabric per pant (kg)"], ["kg_skirt", "Fabric per skirt (kg)"],
@@ -86,9 +86,18 @@ export default function EstimateRates({ profile }) {
       <Card className="p-4">
         <div className="font-semibold mb-2">Cost items &amp; margins</div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-4">
-          {COST_FIELDS.map(([k, l]) => <Field key={k} label={l}><input className={inputCls} inputMode="decimal" value={s[k] ?? ""} disabled={!canEdit} onChange={(e) => setS({ ...s, [k]: e.target.value })} data-testid={`set-${k}`} /></Field>)}
+          {COST_FIELDS.map(([k, l]) => /^(kg|m)_/.test(k) ? (
+            <Field key={k} label={l}>
+              <div className="flex items-center gap-1.5">
+                <input className={inputCls} inputMode="decimal" value={s[k] ?? ""} disabled={!canEdit} onChange={(e) => setS({ ...s, [k]: e.target.value })} data-testid={`set-${k}`} />
+                <span className="text-[11px] text-stone-400 shrink-0">or</span>
+                <input className={inputCls + " w-20"} inputMode="decimal" disabled={!canEdit} placeholder="pcs" value={Number(s[k]) > 0 ? Math.round((1 / Number(s[k])) * 100) / 100 : ""} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, [k]: v > 0 ? Math.round((1 / v) * 10000) / 10000 : "" }); }} aria-label={`Pieces per ${k.startsWith("kg") ? "kg" : "metre"} for ${k.slice(k.indexOf("_") + 1)}`} data-testid={`pcs-${k}`} />
+                <span className="text-[11px] text-stone-400 shrink-0">pcs per {k.startsWith("kg") ? "kg" : "m"}</span>
+              </div>
+            </Field>
+          ) : <Field key={k} label={l}><input className={inputCls} inputMode="decimal" value={s[k] ?? ""} disabled={!canEdit} onChange={(e) => setS({ ...s, [k]: e.target.value })} data-testid={`set-${k}`} /></Field>)}
         </div>
-        <p className="text-[11px] text-stone-500 mb-2">Stitching cost per piece starts at ₹0 — enter it, otherwise estimates leave labour out. Example: cost ₹200 → with {Number(s.profit_pct) || 0}% profit minimum {fmtMoney(Math.ceil(200 * (1 + (Number(s.profit_pct) || 0) / 100)))} → quote {fmtMoney(Math.ceil(200 * (1 + (Number(s.profit_pct) || 0) / 100) * (1 + (Number(s.bargain_pct) || 0) / 100)))}.</p>
+        <p className="text-[11px] text-stone-500 mb-2">Fabric per piece here is only the fallback: when a fabric has been cut before, the estimate uses what that cutting really used per piece. Example: cost ₹200 → with {Number(s.profit_pct) || 0}% profit minimum {fmtMoney(Math.ceil(200 * (1 + (Number(s.profit_pct) || 0) / 100)))} → quote {fmtMoney(Math.ceil(200 * (1 + (Number(s.profit_pct) || 0) / 100) * (1 + (Number(s.bargain_pct) || 0) / 100)))}.</p>
         {canEdit && <Btn onClick={saveSettings}><Save size={14} /> Save cost settings</Btn>}
       </Card>
     </div>

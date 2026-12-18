@@ -4,14 +4,15 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { fmtMoney } from "../lib/helpers";
-import { GARMENTS, FINISHES, estimateLine } from "../lib/estimate";
+import { GARMENTS, FINISHES, estimateLine, buildHistory } from "../lib/estimate";
 
 // CRM & Sales → Price Estimate: pick garment, fabric, plain / design / sublimation and quantity → price per dress.
-const blank = () => ({ garment: "tshirt", fabricKey: "", finish: "plain", qty: "", fabricQty: "", final: "" });
-const LBL = { fabric: "Fabric", transport: "Transportation", electricity: "Electricity", elastic: "Elastic", collar_cuff: "Collar & cuffs", stitching: "Stitching", finish: "Design / print" };
+const blank = () => ({ garment: "tshirt", fabricKey: "", finish: "plain", qty: "", fabricQty: "", perUnit: "", final: "" });
+const LBL = { fabric: "Fabric", transport: "Transportation", electricity: "Electricity", accessories: "Accessories", elastic: "Elastic", collar_cuff: "Collar & cuffs", stitching: "Stitching", finish: "Design / print" };
 
 export default function PriceEstimate({ profile }) {
   const [data, setData] = useState(null);
+  const [hist, setHist] = useState(null);
   const [err, setErr] = useState("");
   const [customer, setCustomer] = useState("");
   const [note, setNote] = useState("");
@@ -26,6 +27,7 @@ export default function PriceEstimate({ profile }) {
     (async () => {
       const { data: d, error } = await supabase.rpc("estimate_data");
       if (error) setErr(`${error.message} (run migration_107.sql)`); else setData(d);
+      const { data: hr } = await supabase.rpc("estimate_history"); setHist(buildHistory(hr || []));
       const { data: b } = await supabase.from("settings").select("*").eq("id", 1).maybeSingle(); setBiz(b || {});
     })();
     loadSaved();
@@ -34,11 +36,11 @@ export default function PriceEstimate({ profile }) {
   const fabrics = data?.fabrics || [];
   const calc = useMemo(() => lines.map((l) => {
     const fab = fabrics.find((f) => f.key === l.fabricKey);
-    const e = estimateLine(data?.settings, fab, l);
+    const e = estimateLine(data?.settings, fab, l, hist);
     const price = l.final !== "" && Number(l.final) > 0 ? Number(l.final) : e.quote;
     const qty = Number(l.qty) || 0;
     return { ...e, fab, price, qty, total: price * qty, below: price < e.minimum };
-  }), [lines, fabrics, data]);
+  }), [lines, fabrics, data, hist]);
   const grand = calc.reduce((t, c) => t + c.total, 0);
   const set = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const s = data?.settings || {};
@@ -74,18 +76,20 @@ export default function PriceEstimate({ profile }) {
             const c = calc[i];
             return (
               <div key={i} className="border border-stone-200 rounded-xl p-3 space-y-2" data-testid="est-line">
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-x-3">
+                <div className="grid grid-cols-2 lg:grid-cols-6 gap-x-3">
                   <Field label="Garment"><select className={inputCls} value={l.garment} onChange={(e) => set(i, { garment: e.target.value, fabricQty: "" })} aria-label="Garment">{GARMENTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
                   <Field label="Fabric type"><select className={inputCls} value={l.fabricKey} onChange={(e) => set(i, { fabricKey: e.target.value })} aria-label="Fabric type"><option value="">Select…</option>{fabrics.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.rate > 0 ? `${fmtMoney(f.rate)}/${f.unit}` : "no rate"}</option>)}</select></Field>
                   <Field label="Finish"><select className={inputCls} value={l.finish} onChange={(e) => set(i, { finish: e.target.value })} aria-label="Finish">{FINISHES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
                   <Field label="Quantity"><input className={inputCls} inputMode="numeric" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label="Quantity" /></Field>
-                  <Field label={`Fabric per piece (${c.unit})`}><input className={inputCls} inputMode="decimal" value={l.fabricQty} onChange={(e) => set(i, { fabricQty: e.target.value })} placeholder={String(c.perPiece || "")} aria-label="Fabric per piece" /></Field>
+                  <Field label={`Fabric per piece (${c.unit})`}><input className={inputCls} inputMode="decimal" value={l.fabricQty} onChange={(e) => set(i, { fabricQty: e.target.value, perUnit: "" })} placeholder={String(Math.round(c.perPiece * 1000) / 1000 || "")} aria-label="Fabric per piece" /></Field>
+                  <Field label={`Pieces per 1 ${c.unit}`}><input className={inputCls} inputMode="decimal" value={l.perUnit} onChange={(e) => set(i, { perUnit: e.target.value, fabricQty: "" })} placeholder={c.perPiece > 0 ? String(Math.round((1 / c.perPiece) * 100) / 100) : ""} aria-label="Pieces per kg" data-testid="est-perunit" /></Field>
                 </div>
                 {l.fabricKey && (
                   <div className="grid lg:grid-cols-[1fr_auto] gap-3 items-start">
                     <div className="text-[11px] text-stone-500 flex flex-wrap gap-x-3 gap-y-0.5">
                       {Object.entries(c.parts).filter(([, v]) => v > 0).map(([k, v]) => <span key={k}>{LBL[k]} {fmtMoney(Math.round(v * 100) / 100)}</span>)}
                       <b className="text-stone-700">Cost {fmtMoney(Math.round(c.cost * 100) / 100)}</b>
+                      <span className="text-stone-400" data-testid="est-source">fabric per piece {Math.round(c.perPiece * 1000) / 1000} {c.unit} ({c.source === "past cutting" ? `from past cutting: ${c.past.pieces} pieces cut` : c.source === "default" ? "default from settings — no past cutting of this fabric" : c.source})</span>
                       {c.missingRate && <span className="text-rose-600">this fabric has no rate yet</span>}
                     </div>
                     <div className="flex items-end gap-3 flex-wrap">
@@ -110,7 +114,7 @@ export default function PriceEstimate({ profile }) {
           <Btn onClick={save}><Save size={14} /> Save estimate</Btn>
         </div>
         {msg && <p className="text-xs text-indigo-700 mt-1">{msg}</p>}
-        <p className="text-[11px] text-stone-400 mt-2">Cost = fabric (rate × fabric per piece) + transportation + electricity + elastic (pant / skirt) or collar &amp; cuffs (T-shirt) + stitching + design / sublimation extra. Minimum = cost + {s.profit_pct}% profit. Quote = minimum + {s.bargain_pct}% so there is room to bargain; if the customer pushes, come down towards the minimum, not below it.</p>
+        <p className="text-[11px] text-stone-400 mt-2">Cost = fabric (rate × fabric per piece) + transportation + electricity + accessories + elastic (pant / skirt) or collar &amp; cuffs (T-shirt) + stitching + design / sublimation extra. Minimum = cost + {s.profit_pct}% profit. Quote = minimum + {s.bargain_pct}% so there is room to bargain; if the customer pushes, come down towards the minimum, not below it.</p>
       </Card>
       <Card className="p-4">
         <div className="font-semibold mb-2 flex items-center gap-1.5"><Calculator size={15} /> Saved estimates</div>
