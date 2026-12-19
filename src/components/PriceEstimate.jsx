@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, Save, Printer, X, Calculator } from "lucide-react";
+import { Plus, Trash2, Save, Printer, X, Calculator, Pencil } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { fmtMoney } from "../lib/helpers";
 import { GARMENTS, FINISHES, estimateLine, buildHistory } from "../lib/estimate";
+import EstimateFabrics from "./EstimateFabrics";
 
 // CRM & Sales → Price Estimate: pick garment, fabric, plain / design / sublimation and quantity → price per dress.
-const blank = () => ({ garment: "tshirt", fabricKey: "", finish: "plain", qty: "", fabricQty: "", perUnit: "", final: "" });
-const LBL = { fabric: "Fabric", transport: "Transportation", electricity: "Electricity", accessories: "Accessories", elastic: "Elastic", collar_cuff: "Collar & cuffs", stitching: "Stitching", finish: "Design / print" };
+const blank = () => ({ garment: "tshirt", fabricKey: "", color: "", finish: "plain", qty: "", fabricQty: "", perUnit: "", final: "" });
+const LBL = { fabric: "Fabric", stitching: "Stitching", printing: "Printing", elastic: "Elastic", drawcord: "Drawcord", collar_cuff: "Collar & cuff", accessories: "Accessories", electricity: "Power bill", transport: "Transport", finish: "Design / sublimation extra" };
 
 export default function PriceEstimate({ profile }) {
   const [data, setData] = useState(null);
@@ -21,12 +22,14 @@ export default function PriceEstimate({ profile }) {
   const [print, setPrint] = useState(null);
   const [biz, setBiz] = useState({});
   const [msg, setMsg] = useState("");
+  const [editId, setEditId] = useState(null);
+  const [openFab, setOpenFab] = useState(false);
 
   const loadSaved = async () => { const { data: r } = await supabase.from("price_estimates").select("*").order("created_at", { ascending: false }).limit(30); setSaved(r || []); };
+  const loadData = async () => { const { data: d, error } = await supabase.rpc("estimate_data"); if (error) setErr(`${error.message} (run migration_107.sql – migration_110.sql)`); else { setErr(""); setData(d); } };
   useEffect(() => {
     (async () => {
-      const { data: d, error } = await supabase.rpc("estimate_data");
-      if (error) setErr(`${error.message} (run migration_107.sql)`); else setData(d);
+      await loadData();
       const { data: hr } = await supabase.rpc("estimate_history"); setHist(buildHistory(hr || []));
       const { data: b } = await supabase.from("settings").select("*").eq("id", 1).maybeSingle(); setBiz(b || {});
     })();
@@ -45,27 +48,49 @@ export default function PriceEstimate({ profile }) {
   const set = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const s = data?.settings || {};
 
+  const lineNo = (i) => `Line ${i + 1}`;
   const save = async () => {
-    const ok = lines.map((l, i) => ({ l, c: calc[i] })).filter(({ l, c }) => l.fabricKey && c.qty > 0);
-    if (!ok.length) return alert("Add at least one line with a fabric and a quantity.");
+    setMsg("");
+    // a line with nothing filled in is ignored; a half-filled line stops the save so nothing is dropped silently
+    const used = lines.map((l, i) => ({ l, c: calc[i], i })).filter(({ l }) => l.fabricKey || Number(l.qty) > 0);
+    const bad = used.find(({ l, c }) => !l.fabricKey || !(c.qty > 0));
+    if (!used.length) return setMsg("Add at least one line with a fabric and a quantity.");
+    if (bad) return setMsg(`${lineNo(bad.i)} is incomplete — choose the fabric and enter the quantity, or remove that line.`);
     const payload = { customer: customer.trim() || null, note: note.trim() || null, created_by_name: profile?.name || null,
-      lines: ok.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label, unit: c.unit, rate: c.rate, fabric_per_piece: c.perPiece, parts: c.parts, cost: c.cost, minimum: c.minimum, quote: c.quote, price: c.price, qty: c.qty, total: c.total })),
-      totals: { total: grand, pieces: ok.reduce((t, { c }) => t + c.qty, 0) } };
-    const { error } = await supabase.from("price_estimates").insert(payload);
-    setMsg(error ? error.message : "Estimate saved."); if (!error) loadSaved();
+      lines: used.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label, color: l.color || null, unit: c.unit, rate: c.rate, fabric_per_piece: c.perPiece, parts: c.parts, cost: c.cost, minimum: c.minimum, quote: c.quote, price: c.price, qty: c.qty, total: c.total,
+        input: { garment: l.garment, fabricKey: l.fabricKey, color: l.color, finish: l.finish, qty: l.qty, fabricQty: l.fabricQty, perUnit: l.perUnit, final: l.final } })),
+      totals: { total: used.reduce((t, { c }) => t + c.total, 0), pieces: used.reduce((t, { c }) => t + c.qty, 0), items: used.length } };
+    const { error } = editId ? await supabase.from("price_estimates").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", editId) : await supabase.from("price_estimates").insert(payload);
+    if (error) return setMsg(error.message);
+    setMsg(`${editId ? "Estimate updated" : "Estimate saved"} with ${used.length} item${used.length > 1 ? "s" : ""} — total ${fmtMoney(payload.totals.total)}.`);
+    setEditId(null); setCustomer(""); setNote(""); setLines([blank()]); loadSaved();
+  };
+  const startEdit = (e) => {
+    const ls = (e.lines || []).map((l) => {
+      if (l.input) return { ...blank(), ...l.input };
+      const f = fabrics.find((x) => x.label === l.fabric);
+      return { ...blank(), garment: l.garment, finish: l.finish, qty: String(l.qty || ""), fabricKey: f?.key || "", final: String(l.price || "") };
+    });
+    setEditId(e.id); setCustomer(e.customer || ""); setNote(e.note || ""); setLines(ls.length ? ls : [blank()]); setMsg(`Editing the estimate for ${e.customer || "—"} — change it and press Update.`);
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+  };
+  const cancelEdit = () => { setEditId(null); setCustomer(""); setNote(""); setLines([blank()]); setMsg(""); };
+  const delSaved = async (e) => {
+    if (!confirm(`Delete the estimate for ${e.customer || "—"} (${fmtMoney(e.totals?.total)})?`)) return;
+    const { error } = await supabase.from("price_estimates").delete().eq("id", e.id);
+    setMsg(error ? error.message : "Estimate deleted."); if (!error) { if (editId === e.id) cancelEdit(); loadSaved(); }
   };
   const gname = (g) => (GARMENTS.find((x) => x[0] === g) || [])[1] || g;
   const fname = (f) => (FINISHES.find((x) => x[0] === f) || [])[1] || f;
   const printCurrent = () => {
     const rows = lines.map((l, i) => ({ l, c: calc[i] })).filter(({ l, c }) => l.fabricKey && c.qty > 0);
     if (!rows.length) return alert("Add at least one line with a fabric and a quantity.");
-    setPrint({ customer, note, date: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-"), lines: rows.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label, price: c.price, qty: c.qty, total: c.total })), total: grand });
+    setPrint({ customer, note, date: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-"), lines: rows.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label + (l.color ? ` — ${l.color}` : ""), price: c.price, qty: c.qty, total: c.total })), total: grand });
   };
 
   return (
     <div className="space-y-4" data-testid="price-estimate">
       {err && <p className="text-sm text-rose-600">{err}</p>}
-      {data && !(Number(s.labour_tshirt) || Number(s.labour_pant) || Number(s.labour_skirt)) && <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">Stitching cost per piece is ₹0 in the cost settings (Inventory &amp; Procurement → Estimate Rates), so these prices leave labour out.</p>}
       <Card className="p-4">
         <div className="grid sm:grid-cols-2 gap-x-4">
           <Field label="Customer / enquiry"><input className={inputCls} value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Customer name" /></Field>
@@ -76,9 +101,10 @@ export default function PriceEstimate({ profile }) {
             const c = calc[i];
             return (
               <div key={i} className="border border-stone-200 rounded-xl p-3 space-y-2" data-testid="est-line">
-                <div className="grid grid-cols-2 lg:grid-cols-6 gap-x-3">
+                <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-x-3">
                   <Field label="Garment"><select className={inputCls} value={l.garment} onChange={(e) => set(i, { garment: e.target.value, fabricQty: "" })} aria-label="Garment">{GARMENTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-                  <Field label="Fabric type"><select className={inputCls} value={l.fabricKey} onChange={(e) => set(i, { fabricKey: e.target.value })} aria-label="Fabric type"><option value="">Select…</option>{fabrics.map((f) => <option key={f.key} value={f.key}>{f.label} — {f.rate > 0 ? `${fmtMoney(f.rate)}/${f.unit}` : "no rate"}</option>)}</select></Field>
+                  <Field label="Fabric type"><select className={inputCls} value={l.fabricKey} onChange={(e) => set(i, { fabricKey: e.target.value, color: "" })} aria-label="Fabric type"><option value="">Select…</option>{fabrics.map((f) => <option key={f.key} value={f.key}>{f.label}{f.piece_cost?.[l.garment] > 0 ? ` — ${fmtMoney(f.piece_cost[l.garment])}/piece` : f.rate > 0 ? ` — ${fmtMoney(f.rate)}/${f.unit}` : f.piece_cost ? "" : " — no rate"}</option>)}</select></Field>
+                  {(c.fab?.colors || []).length > 0 && <Field label="Colour"><select className={inputCls} value={l.color || ""} onChange={(e) => set(i, { color: e.target.value })} aria-label="Colour" data-testid="est-color"><option value="">Any</option>{c.fab.colors.map((x) => <option key={x} value={x}>{x}</option>)}</select></Field>}
                   <Field label="Finish"><select className={inputCls} value={l.finish} onChange={(e) => set(i, { finish: e.target.value })} aria-label="Finish">{FINISHES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
                   <Field label="Quantity"><input className={inputCls} inputMode="numeric" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label="Quantity" /></Field>
                   <Field label={`Fabric per piece (${c.unit})`}><input className={inputCls} inputMode="decimal" value={l.fabricQty} onChange={(e) => set(i, { fabricQty: e.target.value, perUnit: "" })} placeholder={String(Math.round(c.perPiece * 1000) / 1000 || "")} aria-label="Fabric per piece" /></Field>
@@ -89,7 +115,7 @@ export default function PriceEstimate({ profile }) {
                     <div className="text-[11px] text-stone-500 flex flex-wrap gap-x-3 gap-y-0.5">
                       {Object.entries(c.parts).filter(([, v]) => v > 0).map(([k, v]) => <span key={k}>{LBL[k]} {fmtMoney(Math.round(v * 100) / 100)}</span>)}
                       <b className="text-stone-700">Cost {fmtMoney(Math.round(c.cost * 100) / 100)}</b>
-                      <span className="text-stone-400" data-testid="est-source">fabric per piece {Math.round(c.perPiece * 1000) / 1000} {c.unit} ({c.source === "past cutting" ? `from past cutting: ${c.past.pieces} pieces cut` : c.source === "default" ? "default from settings — no past cutting of this fabric" : c.source})</span>
+                      <span className="text-stone-400" data-testid="est-source">{c.source === "fixed cost per piece" ? `fabric ${fmtMoney(c.parts.fabric)} per piece (fixed cost from the swatch-book entry)` : `fabric per piece ${Math.round(c.perPiece * 1000) / 1000} ${c.unit} (${c.source === "past cutting" ? `from past cutting: ${c.past.pieces} pieces cut` : c.source === "default" ? "default from settings — no past cutting of this fabric" : c.source})`}</span>
                       {c.missingRate && <span className="text-rose-600">this fabric has no rate yet</span>}
                     </div>
                     <div className="flex items-end gap-3 flex-wrap">
@@ -111,21 +137,32 @@ export default function PriceEstimate({ profile }) {
           <div className="flex-1" />
           <div className="text-sm">Estimate total (excl. GST): <b className="font-mono" data-testid="est-grand">{fmtMoney(grand)}</b></div>
           <Btn variant="ghost" onClick={printCurrent}><Printer size={14} /> Print</Btn>
-          <Btn onClick={save}><Save size={14} /> Save estimate</Btn>
+          {editId && <Btn variant="ghost" onClick={cancelEdit}><X size={14} /> Cancel edit</Btn>}
+          <Btn onClick={save}><Save size={14} /> {editId ? "Update estimate" : "Save estimate"}</Btn>
         </div>
         {msg && <p className="text-xs text-indigo-700 mt-1">{msg}</p>}
-        <p className="text-[11px] text-stone-400 mt-2">Cost = fabric (rate × fabric per piece) + transportation + electricity + accessories + elastic (pant / skirt) or collar &amp; cuffs (T-shirt) + stitching + design / sublimation extra. Minimum = cost + {s.profit_pct}% profit. Quote = minimum + {s.bargain_pct}% so there is room to bargain; if the customer pushes, come down towards the minimum, not below it.</p>
+        <p className="text-[11px] text-stone-400 mt-2">Cost = fabric + stitching + printing + elastic + drawcord + collar &amp; cuff + accessories + power bill + transport for that garment (set in Estimate Rates) + design / sublimation extra. Minimum = cost + {s.profit_pct}% profit. Quote = minimum + {s.bargain_pct}% so there is room to bargain; if the customer pushes, come down towards the minimum, not below it.</p>
       </Card>
+      <div><button className="text-sm text-indigo-700 hover:underline" onClick={() => setOpenFab(!openFab)} data-testid="toggle-fabrics">{openFab ? "Hide" : "Add / edit fabrics & colours (swatch books)"}</button></div>
+      {openFab && <EstimateFabrics profile={profile} fabrics={fabrics} onChanged={loadData} />}
       <Card className="p-4">
         <div className="font-semibold mb-2 flex items-center gap-1.5"><Calculator size={15} /> Saved estimates</div>
         {saved.length === 0 ? <p className="text-sm text-stone-400">None yet.</p> : (
           <div className="divide-y divide-stone-100">
             {saved.map((e) => (
-              <div key={e.id} className="py-2 flex items-center gap-2 flex-wrap text-sm">
-                <div className="flex-1 min-w-[12rem]"><div className="font-medium">{e.customer || "—"} <span className="text-xs text-stone-400">· {new Date(e.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-")} · {e.created_by_name || ""}</span></div>
-                  <div className="text-xs text-stone-500">{(e.lines || []).map((l) => `${gname(l.garment)} ${fname(l.finish)} × ${l.qty} @ ${fmtMoney(l.price)}`).join(" · ")}</div></div>
-                <div className="font-mono font-semibold">{fmtMoney(e.totals?.total)}</div>
-                <Btn variant="ghost" onClick={() => setPrint({ customer: e.customer, note: e.note, date: new Date(e.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-"), lines: (e.lines || []).map((l) => ({ ...l })), total: e.totals?.total })}><Printer size={13} /> Print</Btn>
+              <div key={e.id} className="py-3 text-sm" data-testid="saved-estimate">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex-1 min-w-[12rem] font-medium">{e.customer || "—"} <span className="text-xs text-stone-400 font-normal">· {new Date(e.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-")} · {e.created_by_name || ""} · {(e.lines || []).length} item{(e.lines || []).length === 1 ? "" : "s"}</span></div>
+                  <div className="font-mono font-semibold" data-testid="saved-total">{fmtMoney(e.totals?.total)}</div>
+                  <Btn variant="ghost" onClick={() => startEdit(e)}><Pencil size={13} /> Edit</Btn>
+                  <Btn variant="ghost" onClick={() => setPrint({ customer: e.customer, note: e.note, date: new Date(e.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-"), lines: (e.lines || []).map((l) => ({ ...l, fabric: l.fabric + (l.color ? ` — ${l.color}` : "") })), total: e.totals?.total })}><Printer size={13} /> Print</Btn>
+                  <button className="text-stone-400 hover:text-rose-600" onClick={() => delSaved(e)} aria-label="Delete estimate"><Trash2 size={14} /></button>
+                </div>
+                <table className="w-full text-xs mt-1.5 text-stone-600">
+                  <tbody>{(e.lines || []).map((l, k) => (
+                    <tr key={k} className="border-t border-stone-100" data-testid="saved-line"><td className="py-0.5 pr-2">{gname(l.garment)} · {fname(l.finish)}</td><td className="pr-2">{l.fabric}{l.color ? ` — ${l.color}` : ""}</td><td className="text-right pr-2">{l.qty} × {fmtMoney(l.price)}</td><td className="text-right font-mono">{fmtMoney(l.total)}</td></tr>
+                  ))}</tbody>
+                </table>
               </div>
             ))}
           </div>

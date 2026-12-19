@@ -1,11 +1,13 @@
 import { checklistKind } from "./orderSpec";
 
-// Price estimate for a dress: fabric + transport + electricity + accessories + elastic / collar & cuffs + stitching + design / sublimation
+// Price estimate for a dress: fabric + stitching + printing + elastic + drawcord + collar & cuff + accessories + power bill + transport (+ design / sublimation extra)
 // => cost; cost + profit % = minimum price; minimum price + bargain % = the price to quote first (the cushion can be given away).
-export const GARMENTS = [["tshirt", "T-shirt"], ["pant", "Pant"], ["skirt", "Skirt"]];
+export const GARMENTS = [["tshirt", "T-shirt"], ["pant", "Pant"], ["short", "Short"], ["skirt", "Skirt"]];
+// per-piece cost items that can differ by garment (the cost sheets): label shown in the estimate and in Estimate Rates
+export const COST_ITEMS = [["stitching", "Stitching"], ["printing", "Printing"], ["elastic", "Elastic"], ["drawcord", "Drawcord"], ["collar_cuff", "Collar & cuff"], ["accessories", "Accessories"], ["electricity", "Power bill"], ["transport", "Transport"]];
 export const FINISHES = [["plain", "Plain"], ["design", "Design"], ["sublimation", "Sublimation print"]];
 const n = (v) => Number(v) || 0;
-const KIND_TO_GARMENT = { tshirt: "tshirt", pant: "pant", short: "pant", skirt: "skirt" };
+const KIND_TO_GARMENT = { tshirt: "tshirt", pant: "pant", short: "short", skirt: "skirt" };
 
 // rows from estimate_history(): [{ fabric_id, item, kg, meters, pieces }] -> { [fabric_id]: { [garment]: { kg, m, pieces } } , all: { [garment]: … } }
 export function buildHistory(rows) {
@@ -39,18 +41,18 @@ export function estimateLine(settings, fabric, line, hist) {
   else if (past) { perPiece = past.perPiece; source = "past cutting"; }
   else { perPiece = n(s[`${unit}_${g}`]); source = "default"; }
   const rate = n(fabric?.rate);
+  // fixed fabric cost per piece from the cost sheet (swatch-book fabrics) wins over rate x fabric per piece
+  const fixed = n(fabric?.piece_cost?.[g]);
+  if (fixed > 0 && !(n(line.perUnit) > 0) && !(n(line.fabricQty) > 0)) source = "fixed cost per piece";
+  const gc = (k) => n(s.garment_costs?.[g]?.[k]);
   const parts = {
-    fabric: perPiece * rate,
-    transport: n(s.transport),
-    electricity: n(s.electricity),
-    accessories: n(s.accessories),
-    elastic: g === "tshirt" ? 0 : n(s.elastic),
-    collar_cuff: g === "tshirt" ? n(s.collar_cuff) : 0,
-    stitching: n(s[`labour_${g}`]),
+    fabric: source === "fixed cost per piece" ? fixed : perPiece * rate,
+    stitching: gc("stitching"), printing: gc("printing"), elastic: gc("elastic"), drawcord: gc("drawcord"),
+    collar_cuff: gc("collar_cuff"), accessories: gc("accessories"), electricity: gc("electricity"), transport: gc("transport"),
     finish: line.finish === "design" ? n(s.design_extra) : line.finish === "sublimation" ? n(s.sublimation_extra) : 0,
   };
   const cost = Object.values(parts).reduce((t, x) => t + x, 0);
   const minimum = Math.ceil(cost * (1 + n(s.profit_pct) / 100));
   const quote = Math.ceil(cost * (1 + n(s.profit_pct) / 100) * (1 + n(s.bargain_pct) / 100));
-  return { parts, perPiece, unit, rate, cost, minimum, quote, missingRate: !(rate > 0), source, past };
+  return { parts, perPiece, unit, rate, cost, minimum, quote, missingRate: source !== "fixed cost per piece" && !(rate > 0), source, past };
 }

@@ -3,29 +3,29 @@ import { Plus, Trash2, Save } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import { fmtMoney } from "../lib/helpers";
+import { GARMENTS, COST_ITEMS } from "../lib/estimate";
 
 // Inventory & Procurement → Estimate Rates: the fabric rates and cost items the CRM price estimate uses.
 const COST_FIELDS = [
-  ["transport", "Transportation (₹ per piece)"], ["electricity", "Electricity (₹ per piece)"], ["accessories", "Accessories (₹ per piece)"], ["elastic", "Elastic (₹ per pant / skirt)"], ["collar_cuff", "Collar & cuffs (₹ per T-shirt)"],
   ["design_extra", "Design (₹ extra per piece)"], ["sublimation_extra", "Sublimation print (₹ extra per piece)"],
-  ["labour_tshirt", "Stitching — T-shirt (₹ per piece)"], ["labour_pant", "Stitching — pant (₹ per piece)"], ["labour_skirt", "Stitching — skirt (₹ per piece)"],
-  ["kg_tshirt", "Fabric per T-shirt (kg)"], ["kg_pant", "Fabric per pant (kg)"], ["kg_skirt", "Fabric per skirt (kg)"],
-  ["m_tshirt", "Fabric per T-shirt (metres)"], ["m_pant", "Fabric per pant (metres)"], ["m_skirt", "Fabric per skirt (metres)"],
+  ["kg_tshirt", "Fabric per T-shirt (kg)"], ["kg_pant", "Fabric per pant (kg)"], ["kg_short", "Fabric per short (kg)"], ["kg_skirt", "Fabric per skirt (kg)"],
+  ["m_tshirt", "Fabric per T-shirt (metres)"], ["m_pant", "Fabric per pant (metres)"], ["m_short", "Fabric per short (metres)"], ["m_skirt", "Fabric per skirt (metres)"],
   ["profit_pct", "Profit (% on cost)"], ["bargain_pct", "Bargain cushion (% added to the quote)"],
 ];
-const SRC = { typed: "typed here", inventory: "Inventory price", purchase: "latest purchase", none: "no rate yet" };
+const SRC = { swatch: "swatch book", typed: "typed here", inventory: "Inventory price", purchase: "latest purchase", none: "no rate yet" };
 
 export default function EstimateRates({ profile }) {
   const canEdit = ["admin", "finance", "gm", "pm"].includes(profile?.role);
   const [data, setData] = useState(null);
   const [s, setS] = useState({});
   const [rates, setRates] = useState({}); // key -> { rate, unit }
+  const [gc, setGc] = useState({}); // garment -> item -> Rs
   const [nw, setNw] = useState({ name: "", rate: "", unit: "kg" });
   const [msg, setMsg] = useState("");
   const load = async () => {
     const { data: d, error } = await supabase.rpc("estimate_data");
     if (error) return setMsg(`${error.message} (run migration_107.sql)`);
-    setData(d); setS(d.settings || {});
+    setData(d); setS(d.settings || {}); setGc(d.settings?.garment_costs || {});
     setRates(Object.fromEntries((d.fabrics || []).map((f) => [f.key, { rate: f.rate || "", unit: f.unit || "kg" }])));
   };
   useEffect(() => { load(); }, []);
@@ -33,6 +33,7 @@ export default function EstimateRates({ profile }) {
   const saveSettings = async () => {
     const row = { id: 1, updated_at: new Date().toISOString(), updated_by: profile?.name || null };
     COST_FIELDS.forEach(([k]) => { row[k] = Number(s[k]) || 0; });
+    row.garment_costs = Object.fromEntries(GARMENTS.map(([g]) => [g, Object.fromEntries(COST_ITEMS.map(([k]) => [k, Number(gc[g]?.[k]) || 0]))]));
     const { error } = await supabase.from("estimate_settings").upsert(row);
     setMsg(error ? error.message : "Cost settings saved."); if (!error) load();
   };
@@ -62,7 +63,7 @@ export default function EstimateRates({ profile }) {
         <div className="font-semibold mb-2">Fabric rates</div>
         {!data ? <p className="text-sm text-stone-400">Loading…</p> : (
           <div className="divide-y divide-stone-100">
-            {(data.fabrics || []).map((f) => (
+            {(data.fabrics || []).filter((f) => f.source !== "swatch").map((f) => (
               <div key={f.key} className="flex items-center gap-2 py-2 flex-wrap" data-testid="rate-row">
                 <div className="flex-1 min-w-[12rem]"><div className="text-sm font-medium">{f.label}</div><div className="text-[11px] text-stone-400">{SRC[f.source]}{f.stock_kg != null ? ` · stock ${Math.round(f.stock_kg * 10) / 10} kg` : ""}</div></div>
                 <input className={inputCls + " w-28"} inputMode="decimal" placeholder="Rate ₹" value={rates[f.key]?.rate ?? ""} disabled={!canEdit} onChange={(e) => setRates({ ...rates, [f.key]: { ...rates[f.key], rate: e.target.value } })} aria-label={`Rate for ${f.label}`} />
@@ -84,7 +85,21 @@ export default function EstimateRates({ profile }) {
         )}
       </Card>
       <Card className="p-4">
-        <div className="font-semibold mb-2">Cost items &amp; margins</div>
+        <div className="font-semibold mb-1">Cost per piece, by garment (₹)</div>
+        <p className="text-[11px] text-stone-500 mb-2">From your cost sheets: stitching, printing, elastic, drawcord, collar &amp; cuff, accessories, power bill and transport for each garment. The fabric cost is added separately from the fabric chosen in the estimate.</p>
+        <div className="overflow-x-auto mb-4">
+          <table className="text-sm" data-testid="garment-costs">
+            <thead><tr><th className="text-left pr-3 py-1 text-xs text-stone-500">Item</th>{GARMENTS.map(([g, t]) => <th key={g} className="px-1 py-1 text-xs text-stone-500 text-left">{t}</th>)}</tr></thead>
+            <tbody>
+              {COST_ITEMS.map(([k, l]) => (
+                <tr key={k}><td className="pr-3 py-0.5 whitespace-nowrap">{l}</td>
+                  {GARMENTS.map(([g, t]) => <td key={g} className="px-1 py-0.5"><input className={inputCls + " w-20"} inputMode="decimal" disabled={!canEdit} value={gc[g]?.[k] ?? ""} onChange={(e) => setGc({ ...gc, [g]: { ...(gc[g] || {}), [k]: e.target.value } })} aria-label={`${l} for ${t}`} data-testid={`gc-${g}-${k}`} /></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="font-semibold mb-2">Extras, fabric per piece &amp; margins</div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-4">
           {COST_FIELDS.map(([k, l]) => /^(kg|m)_/.test(k) ? (
             <Field key={k} label={l}>
