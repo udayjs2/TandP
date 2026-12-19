@@ -1,6 +1,7 @@
 import { useState } from "react";
 import ReportView from "../ReportView";
-import { inputCls } from "../ui";
+import { inputCls, Btn } from "../ui";
+import SearchSelect from "../SearchSelect";
 import { supabase, fetchAll, useData, ReportShell, sum, sumSizes, safeAll } from "./common";
 
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -13,42 +14,25 @@ export default function FabricYield() {
   const [inStockOnly, setInStockOnly] = useState(false);
   const [orderId, setOrderId] = useState("");   // fabric statement for one order
   const [picked, setPicked] = useState([]);     // ...and/or several chosen fabrics
+  const [rf, setRf] = useState({ open: false, msg: "" }); // add-received form state lives here so it survives the reload
+  const [openSel, setOpenSel] = useState(""); // which search dropdown is open, kept here because the layout swaps when a selection is made
+  const [rev, setRev] = useState(0);            // bump to reload after a received quantity is added
   const state = useData(async () => {
     const [fabrics, usage, entries, receipts, orders] = await Promise.all([
       fetchAll(() => supabase.from("inventory_fabric").select("*").order("fabric_type")),
       safeAll(() => supabase.from("fabric_usage").select("fabric_id, cutting_entry_id, kg_used, meters_used, restored").order("created_at")),
       safeAll(() => supabase.from("cutting_entries").select("id, order_id, item_description, sizes, completed_sizes, status").order("created_at")),
-      safeAll(() => supabase.from("fabric_receipts").select("fabric_id, order_id, kg, meters, received_on, fabric_label").order("received_on")),
+      safeAll(() => supabase.from("fabric_receipts").select("id, fabric_id, order_id, kg, meters, received_on, fabric_label, vendor, manual").order("received_on")),
       safeAll(() => supabase.from("orders").select("id, order_number, customer_name").order("order_number", { ascending: false })),
     ]);
     return { fabrics, usage, entries, receipts, orders };
-  }, "fabric-yield");
+  }, `fabric-yield-${rev}`);
 
   const controls = (
     <>
-      {state.data && (
-        <select className={inputCls + " w-auto"} value={fabricId} onChange={(e) => setFabricId(e.target.value)} aria-label="Fabric">
-          <option value="">All fabrics</option>
-          {state.data.fabrics.map((f) => <option key={f.id} value={f.id}>{name(f)}</option>)}
-        </select>
-      )}
-      {state.data && (
-        <select className={inputCls + " w-auto max-w-[14rem]"} value={orderId} onChange={(e) => setOrderId(e.target.value)} aria-label="Order" data-testid="fy-order">
-          <option value="">Statement for an order…</option>
-          {state.data.orders.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}</option>)}
-        </select>
-      )}
-      {state.data && (
-        <details className="relative" data-testid="fy-multi">
-          <summary className={inputCls + " w-auto cursor-pointer list-none select-none"}>{picked.length ? `${picked.length} fabric${picked.length === 1 ? "" : "s"} selected` : "Pick several fabrics…"}</summary>
-          <div className="absolute z-20 mt-1 w-72 max-h-72 overflow-auto bg-white border border-stone-200 rounded-lg shadow-lg p-2 space-y-1">
-            {state.data.fabrics.map((f) => (
-              <label key={f.id} className="flex items-start gap-2 text-sm cursor-pointer"><input type="checkbox" className="mt-1" checked={picked.includes(f.id)} onChange={() => setPicked((p) => (p.includes(f.id) ? p.filter((x) => x !== f.id) : [...p, f.id]))} /> <span>{name(f)}</span></label>
-            ))}
-            {picked.length > 0 && <button className="text-xs underline text-stone-500" onClick={() => setPicked([])}>Clear selection</button>}
-          </div>
-        </details>
-      )}
+      {state.data && <SearchSelect className="w-60" testid="fy-fabric" open={openSel === "fy-fabric"} onOpenChange={(v) => setOpenSel(v ? "fy-fabric" : "")} value={fabricId} onChange={setFabricId} placeholder="All fabrics" clearLabel="All fabrics" options={state.data.fabrics.map((f) => ({ id: f.id, label: name(f) }))} />}
+      {state.data && <SearchSelect className="w-60" testid="fy-order" open={openSel === "fy-order"} onOpenChange={(v) => setOpenSel(v ? "fy-order" : "")} value={orderId} onChange={setOrderId} placeholder="Statement for an order…" clearLabel="No order (all)" options={state.data.orders.map((o) => ({ id: o.id, label: `${o.order_number} — ${o.customer_name || ""}` }))} />}
+      {state.data && <SearchSelect className="w-60" testid="fy-multi" open={openSel === "fy-multi"} onOpenChange={(v) => setOpenSel(v ? "fy-multi" : "")} multi value={picked} onChange={setPicked} placeholder="Pick several fabrics…" options={state.data.fabrics.map((f) => ({ id: f.id, label: name(f) }))} />}
       <label className="flex items-center gap-1.5 text-sm text-stone-600">
         <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} aria-label="Only fabric in stock" /> Only fabric in stock
       </label>
@@ -79,25 +63,31 @@ export default function FabricYield() {
       const recs = recRows.filter((r) => r.fabric_id === id);
       const buyKg = sum(recs, (r) => Number(r.kg || 0)), buyM = sum(recs, (r) => Number(r.meters || 0));
       // for an order: what is left of the fabric bought for it; otherwise (or if nothing was logged as bought for it) the stock now
-      const leftKg = orderId && buyKg > 0 ? Math.max(0, buyKg - usedKg) : Number(f.stock_kg || 0);
-      const leftM = orderId && buyM > 0 ? Math.max(0, buyM - usedM) : Number(f.stock_meters || 0);
+      // no receipt or purchase recorded for this fabric: received is worked out as used + left (marked "est.")
+      const est = buyKg === 0 && buyM === 0;
+      const stockKg = Number(f.stock_kg || 0), stockM = Number(f.stock_meters || 0);
+      const leftKg = orderId && !est && buyKg > 0 ? Math.max(0, buyKg - usedKg) : stockKg;
+      const leftM = orderId && !est && buyM > 0 ? Math.max(0, buyM - usedM) : stockM;
       const perKg = cut > 0 && usedKg > 0 ? usedKg / cut : 0, perM = cut > 0 && usedM > 0 ? usedM / cut : 0;
       const more = perKg > 0 ? Math.floor(leftKg / perKg) : perM > 0 ? Math.floor(leftM / perM) : null;
-      return { f, cut, made, usedKg, usedM, buyKg, buyM, leftKg, leftM, items, more, perKg, perM, noBuy: orderId && buyKg === 0 && buyM === 0 };
+      return { f, cut, made, usedKg, usedM, buyKg: est ? usedKg + stockKg : buyKg, buyM: est ? usedM + stockM : buyM, est, leftKg, leftM, items, more, perKg, perM, noBuy: est };
     }).filter(Boolean);
     const T = (fn) => sum(rows, fn);
     const title = order ? `Fabric statement — ${order.order_number} (${order.customer_name})` : "Fabric statement — selected fabrics";
     const missingBuy = rows.filter((r) => r.noBuy).length;
+    const manual = recRows.filter((r) => r.manual && ids.includes(r.fabric_id));
     const purchases = recRows.filter((r) => ids.includes(r.fabric_id)).map((r) => { const f = d.fabrics.find((x) => x.id === r.fabric_id); return [r.received_on ? new Date(r.received_on).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—", f ? name(f) : r.fabric_label || "—", r1(Number(r.kg || 0)), r1(Number(r.meters || 0))]; });
     const garments = []; rows.forEach((r) => Object.entries(r.items).forEach(([it, x]) => garments.push([it, name(r.f), r1(x.kg), r1(x.m), Math.round(x.cut), Math.round(x.made), x.cut > 0 ? (x.kg > 0 ? `${(x.kg / x.cut).toFixed(3)} kg` : x.m > 0 ? `${(x.m / x.cut).toFixed(2)} m` : "—") : "—"])));
     return (
+      <>
+      <ReceiveForm d={d} orderId={orderId} order={order} manual={manual} rf={rf} setRf={setRf} onChanged={() => setRev((v) => v + 1)} />
       <ReportView
         title={title}
         subtitle="Fabric purchased, used, dresses made and fabric left - T&P Textiles"
         filename={`fabric-statement-${order ? order.order_number : "selected"}`}
         controls={controls}
         kpis={[
-          { label: "Fabric purchased", value: `${r1(T((r) => r.buyKg))} kg`, sub: T((r) => r.buyM) > 0 ? `+ ${r1(T((r) => r.buyM))} m` : undefined },
+          { label: "Fabric received / purchased", value: `${r1(T((r) => r.buyKg))} kg`, sub: [T((r) => r.buyM) > 0 ? `+ ${r1(T((r) => r.buyM))} m` : null, missingBuy ? `${missingBuy} fabric(s) estimated (used + left)` : null].filter(Boolean).join(" · ") || undefined },
           { label: "Fabric used", value: `${r1(T((r) => r.usedKg))} kg`, sub: T((r) => r.usedM) > 0 ? `+ ${r1(T((r) => r.usedM))} m` : undefined },
           { label: "Dresses made", value: String(Math.round(T((r) => r.made))), tone: "good", sub: `${Math.round(T((r) => r.cut))} pieces cut` },
           { label: "Fabric left", value: `${r1(T((r) => r.leftKg))} kg`, sub: T((r) => r.leftM) > 0 ? `+ ${r1(T((r) => r.leftM))} m` : undefined },
@@ -106,12 +96,13 @@ export default function FabricYield() {
         charts={[]}
         tables={[
           { heading: "Fabric statement", columns: [{ label: "Fabric" }, { label: "Purchased (kg)", type: "num" }, { label: "Purchased (m)", type: "num" }, { label: "Used (kg)", type: "num" }, { label: "Used (m)", type: "num" }, { label: "Pieces cut", type: "int" }, { label: "Dresses made", type: "int" }, { label: "Left (kg)", type: "num" }, { label: "Left (m)", type: "num" }, { label: "More dresses possible", type: "int" }],
-            rows: rows.map((r) => [name(r.f), r1(r.buyKg), r1(r.buyM), r1(r.usedKg), r1(r.usedM), Math.round(r.cut), Math.round(r.made), r1(r.leftKg), r1(r.leftM), r.more == null ? "—" : r.more]) },
+            rows: rows.map((r) => [name(r.f) + (r.est ? " (est.)" : ""), r1(r.buyKg), r1(r.buyM), r1(r.usedKg), r1(r.usedM), Math.round(r.cut), Math.round(r.made), r1(r.leftKg), r1(r.leftM), r.more == null ? "—" : r.more]) },
           ...(garments.length ? [{ heading: "By garment", columns: [{ label: "Garment" }, { label: "Fabric" }, { label: "Used (kg)", type: "num" }, { label: "Used (m)", type: "num" }, { label: "Pieces cut", type: "int" }, { label: "Dresses made", type: "int" }, { label: "Fabric per dress" }], rows: garments }] : []),
           ...(purchases.length ? [{ heading: "Fabric received", columns: [{ label: "Date" }, { label: "Fabric" }, { label: "Kg", type: "num" }, { label: "Metres", type: "num" }], rows: purchases }] : []),
         ]}
-        footnote={`${order ? "Only cutting and receipts for this order are counted. " : ""}Fabric left = fabric bought for the order minus fabric used${missingBuy ? ` (${missingBuy} fabric(s) have no purchase logged against this order, so their left-over is the stock in hand now)` : ""}. Dresses made are the pieces stitched against the cutting entries; more dresses possible = fabric left ÷ the average fabric per dress so far.`}
+        footnote={`${order ? "Only cutting and receipts for this order are counted. " : ""}Received / purchased comes from purchase receipts and from quantities added by hand${missingBuy ? `; where none is recorded (marked est.) it is worked out as fabric used + fabric in stock now` : ""}. Fabric left = received minus used for an order with receipts, otherwise the stock in hand now. Dresses made are the pieces stitched against those cutting entries.`}
       />
+      </>
     );
   };
 
@@ -190,5 +181,50 @@ export default function FabricYield() {
         );
       }}
     </ReportShell>
+  );
+}
+
+
+// Fabric that arrived without a purchase request (e.g. a customer's own fabric for job work): add the quantity received.
+// It is recorded for the statements only; stock in Inventory is not changed.
+function ReceiveForm({ d, orderId, order, manual, rf, setRf, onChanged }) {
+  const open = rf.open; const setOpen = (v) => setRf((x) => ({ ...x, open: v }));
+  const [f, setF] = useState({ fabric: "", source: "", kg: "", m: "", date: "" });
+  const msg = rf.msg; const setMsg = (m) => setRf((x) => ({ ...x, msg: m }));
+  const add = async () => {
+    setMsg("");
+    const { error } = await supabase.rpc("fabric_receipt_add", { p_fabric: f.fabric || null, p_order: orderId || null, p_kg: Number(f.kg) || 0, p_meters: Number(f.m) || 0, p_source: f.source || (order ? `Customer ${order.customer_name || ""}`.trim() : "Received"), p_date: f.date || null });
+    if (error) return setMsg(error.message);
+    setF({ ...f, kg: "", m: "" }); setMsg("Received quantity added."); onChanged();
+  };
+  const del = async (id) => { if (!confirm("Remove this received quantity?")) return; const { error } = await supabase.rpc("fabric_receipt_delete", { p_id: id }); if (error) setMsg(error.message); else onChanged(); };
+  return (
+    <div className="mb-3" data-testid="receive-form">
+      <button className="text-sm text-indigo-700 hover:underline" onClick={() => setOpen(!open)}>{open ? "Hide" : "Add fabric received (no purchase request)"}</button>
+      {open && (
+        <div className="mt-2 border border-stone-200 rounded-xl p-3 bg-white">
+          <p className="text-[11px] text-stone-500 mb-2">For fabric that came in without a purchase request — e.g. the customer gave the fabric. {order ? `It is recorded against ${order.order_number}. ` : "Choose an order above to record it against that order. "}It only feeds these statements; stock in Inventory is not changed.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs text-stone-500">Fabric<SearchSelect className="w-64" testid="rf-fabric" value={f.fabric} onChange={(v) => setF({ ...f, fabric: v })} placeholder="Select fabric…" options={d.fabrics.map((x) => ({ id: x.id, label: name(x) }))} /></label>
+            <label className="text-xs text-stone-500">Received kg<input className={inputCls + " w-24 block"} inputMode="decimal" value={f.kg} onChange={(e) => setF({ ...f, kg: e.target.value })} aria-label="Received kg" data-testid="rf-kg" /></label>
+            <label className="text-xs text-stone-500">Received metres<input className={inputCls + " w-24 block"} inputMode="decimal" value={f.m} onChange={(e) => setF({ ...f, m: e.target.value })} aria-label="Received metres" data-testid="rf-m" /></label>
+            <label className="text-xs text-stone-500">From<input className={inputCls + " w-40 block"} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} placeholder="Customer / vendor" /></label>
+            <label className="text-xs text-stone-500">Date<input type="date" className={inputCls + " block"} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+            <Btn onClick={add}>Add</Btn>
+          </div>
+          {msg && <p className="text-xs text-indigo-700 mt-2" data-testid="rf-msg">{msg}</p>}
+          {manual.length > 0 && (
+            <div className="mt-2 text-xs text-stone-600">
+              {manual.map((m) => (
+                <div key={m.id} className="flex items-center gap-2 py-0.5 border-t border-stone-100 first:border-0">
+                  <span className="flex-1">{m.fabric_label} — {m.kg > 0 ? `${Number(m.kg)} kg` : ""}{m.kg > 0 && m.meters > 0 ? " + " : ""}{m.meters > 0 ? `${Number(m.meters)} m` : ""} · {m.vendor} · {m.received_on}</span>
+                  <button className="text-stone-400 hover:text-rose-600" onClick={() => del(m.id)} aria-label="Remove received quantity">Remove</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -9658,3 +9658,100 @@ begin
           from fabric_rates x where x.fabric_id is null) t), '[]'::jsonb));
 end $$;
 grant execute on function estimate_data() to authenticated;
+-- v162: record fabric received without a purchase request (e.g. fabric brought by a customer for job work).
+-- Shows in Reports -> Fabric Yield & Forecast statements as fabric received / purchased. Records only: it does not change stock.
+-- Run after migration_110.sql. Safe to re-run.
+
+alter table fabric_receipts add column if not exists manual boolean not null default false;
+
+create or replace function fabric_receipt_add(p_fabric uuid, p_order uuid, p_kg numeric, p_meters numeric, p_source text, p_date date)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_label text; v_name text;
+begin
+  if my_role() not in ('admin', 'hr', 'gm', 'pm', 'finance') then raise exception 'Not allowed'; end if;
+  if p_fabric is null then raise exception 'Choose the fabric'; end if;
+  if coalesce(p_kg, 0) <= 0 and coalesce(p_meters, 0) <= 0 then raise exception 'Enter the kg or metres received'; end if;
+  select fabric_type || coalesce(' - ' || nullif(color, ''), '') into v_label from inventory_fabric where id = p_fabric;
+  if not found then raise exception 'Fabric not found'; end if;
+  select name into v_name from profiles where id = auth.uid();
+  insert into fabric_receipts (fabric_id, order_id, vendor, kg, meters, received_on, received_by, fabric_label, manual)
+  values (p_fabric, p_order, coalesce(nullif(trim(p_source), ''), 'Received'), greatest(coalesce(p_kg, 0), 0), greatest(coalesce(p_meters, 0), 0),
+          coalesce(p_date, (now() at time zone 'Asia/Kolkata')::date), v_name, v_label, true)
+  returning id into v_id;
+  return v_id;
+end $$;
+grant execute on function fabric_receipt_add(uuid, uuid, numeric, numeric, text, date) to authenticated;
+
+-- only entries added by hand can be removed this way (purchase receipts are the purchase record)
+create or replace function fabric_receipt_delete(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if my_role() not in ('admin', 'hr', 'gm', 'pm', 'finance') then raise exception 'Not allowed'; end if;
+  delete from fabric_receipts where id = p_id and manual;
+  if not found then raise exception 'Only a quantity added by hand can be removed'; end if;
+end $$;
+grant execute on function fabric_receipt_delete(uuid) to authenticated;
+-- v163: Action tracker for leads. Every lead's follow-ups become actions with a due date, an owner and Open / Done status;
+-- CRM & Sales -> Action Tracker lists them across all leads. Run after migration_111.sql. Safe to re-run.
+
+create table if not exists lead_actions (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid not null references sales_leads(id) on delete cascade,
+  action text not null,
+  due_date date,
+  assigned_to uuid references employees(id) on delete set null,
+  status text not null default 'Open' check (status in ('Open', 'Done', 'Cancelled')),
+  source_activity_id uuid references lead_activities(id) on delete set null,   -- set when it was created from a logged visit / follow-up
+  outcome text,
+  done_at timestamptz, done_by_name text,
+  created_by_name text,
+  created_at timestamptz default now()
+);
+create index if not exists lead_actions_lead_idx on lead_actions (lead_id, status);
+create index if not exists lead_actions_due_idx on lead_actions (status, due_date);
+alter table lead_actions enable row level security;
+
+drop policy if exists lead_actions_select on lead_actions;
+drop policy if exists lead_actions_insert on lead_actions;
+drop policy if exists lead_actions_update on lead_actions;
+drop policy if exists lead_actions_delete on lead_actions;
+create policy lead_actions_select on lead_actions for select using (
+  exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())));
+create policy lead_actions_insert on lead_actions for insert with check (
+  exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())));
+create policy lead_actions_update on lead_actions for update using (
+  exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())))
+  with check (exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())));
+create policy lead_actions_delete on lead_actions for delete using (
+  exists (select 1 from sales_leads l where l.id = lead_id and (is_sales_manager() or l.salesperson_id = my_employee_id())));
+do $$ begin alter publication supabase_realtime add table lead_actions; exception when others then null; end $$;
+
+-- a logged visit / call with a next follow-up date puts that follow-up on the tracker;
+-- the earlier follow-ups that were created automatically for the lead are closed (this activity is the follow-up)
+create or replace function lead_activity_to_action() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_sp uuid; v_text text;
+begin
+  update lead_actions set status = 'Done', done_at = now(), done_by_name = new.logged_by,
+         outcome = coalesce(outcome, 'Followed up on ' || to_char(new.activity_date, 'DD-MM-YYYY') || ' (' || new.kind || ')')
+   where lead_id = new.lead_id and status = 'Open' and source_activity_id is not null and source_activity_id <> new.id and new.kind <> 'Note';
+  if new.next_followup_date is not null and new.kind <> 'Note' then
+    select salesperson_id into v_sp from sales_leads where id = new.lead_id;
+    v_text := left(coalesce(nullif(trim(new.notes), ''), nullif(trim(new.requirements), ''), nullif(trim(new.customer_response), ''), 'Follow up'), 160);
+    insert into lead_actions (lead_id, action, due_date, assigned_to, source_activity_id, created_by_name)
+    values (new.lead_id, 'Follow up: ' || v_text, new.next_followup_date, v_sp, new.id, new.logged_by);
+  end if;
+  return null;
+end $$;
+drop trigger if exists lead_activity_to_action_trg on lead_activities;
+create trigger lead_activity_to_action_trg after insert on lead_activities for each row execute function lead_activity_to_action();
+
+-- leads that already have a follow-up date get it on the tracker now (once)
+insert into lead_actions (lead_id, action, due_date, assigned_to, source_activity_id, created_by_name)
+select l.id,
+       'Follow up: ' || left(coalesce(nullif(trim(a.notes), ''), nullif(trim(a.requirements), ''), nullif(trim(l.notes), ''), 'Follow up'), 160),
+       l.next_followup_date, l.salesperson_id, a.id, a.logged_by
+  from sales_leads l
+  left join lateral (select * from lead_activities x where x.lead_id = l.id order by x.activity_date desc, x.created_at desc limit 1) a on true
+ where l.next_followup_date is not null and l.status not in ('Won', 'Lost')
+   and not exists (select 1 from lead_actions z where z.lead_id = l.id);

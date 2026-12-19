@@ -8,6 +8,7 @@ import {
 import { SendAgreementModal } from "./Orders";
 import { QuotationModal, PrintQuotation, quoteTotal } from "./Quotations";
 import { isSalesPerson } from "../lib/orgRoles";
+import { LeadActions } from "./ActionTracker";
 
 const KIND_ICONS = { Visit: Footprints, Call: PhoneCall, WhatsApp: MessageSquare, Email: Mail, Meeting: Users, Quotation: FileText, Note: StickyNote };
 const isOpen = (l) => !["Won", "Lost"].includes(l.status);
@@ -453,6 +454,8 @@ function LeadDetail({ lead, salespeople, profile, manager, onClose, onChanged, o
           </div>
         </div>
       )}
+
+      <LeadActions lead={lead} profile={profile} salespeople={salespeople} onChanged={onChanged} />
 
       <div className="text-xs font-semibold uppercase text-stone-500 mb-1.5">Visits &amp; follow-ups</div>
       <div className="space-y-2">

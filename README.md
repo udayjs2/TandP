@@ -1342,3 +1342,16 @@ The first-piece inspection no longer asks pant questions for every non-T-shirt i
 - Totals match the sheets: Superpoly pant ₹157, Mars T-shirt ₹147, Locosto T-shirt ₹140. Profit 30% and bargain 20% unchanged (e.g. pant ₹157 → minimum ₹205 → quote ₹245).
 - **Saving**: every item is saved. A half-filled line (fabric without quantity or the reverse) now stops the save with a message naming the line, instead of being skipped; empty lines are ignored. Saved estimates list every item with its price and total.
 - **Edit / delete** saved estimates (owner, or Admin / GM / PM / Sales Manager). Saved estimates now record who saved them, so Sales users see their own.
+
+## v162 — Fabric Yield & Forecast: search, received quantity (run `supabase/migration_111.sql`)
+- The fabric, order and multi-fabric dropdowns are now searchable (type part of an order number, customer or fabric name). A single pick closes the list; the multi-fabric list stays open while you tick several and closes with Done, Escape or a click outside.
+- **Purchased showing 0**: when no purchase receipt exists for a fabric, "Fabric received / purchased" is now worked out as fabric used + fabric in stock and marked "(est.)" in the table and the KPI.
+- **Add fabric received (no purchase request)**: in a statement, open "Add fabric received", pick the fabric, enter kg and/or metres, who it came from and the date; with an order selected it is recorded against that order. Once recorded, received = recorded quantity and left = received − used for that order. Entries added by hand can be removed. This does not change Inventory stock.
+- Adding / removing received quantities is for Admin, HR, GM, PM and Finance.
+
+## v163 — Action Tracker for leads (run `supabase/migration_112.sql`)
+- **CRM & Sales → Action Tracker**: every lead's next steps in one list — action, lead, owner, due date, and the lead's latest status note. Cards for Overdue / Due today / Next 7 days / Done in last 7 days; views Open, Overdue, Due today, Next 7 days, Done, All; search and owner filter. Mark Done (with an optional "what happened"), Reopen, Edit, Delete, and Add action (pick any open lead).
+- **On each lead**: a new "Action tracker" section above "Visits & follow-ups" with the lead's actions and "+ Add action".
+- **Automatic**: when a visit / call / meeting is logged with a *Next follow-up* date, an action "Follow up: <the discussion>" is added for the lead's salesperson on that date. Logging the next visit / call closes the earlier automatic follow-ups for that lead (outcome "Followed up on …"). A plain Note does neither.
+- Leads that already have a follow-up date (and are not Won / Lost) get one action on the tracker when the migration runs.
+- Visibility follows the leads: salespeople see their own leads' actions; Admin / HR / GM / PM / Sales Manager see all.
