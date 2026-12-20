@@ -2,7 +2,7 @@ import { loadHolidays } from "./lib/holidays";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
-  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby,
+  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText,
 } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
@@ -33,6 +33,9 @@ import EstimateRates from "./components/EstimateRates";
 import FinishedGoods from "./components/FinishedGoods";
 import FabricHistory from "./components/FabricHistory";
 import Approvals from "./components/Approvals";
+import DeleteApprovals from "./components/DeleteApprovals";
+import OperationalLog from "./components/OperationalLog";
+import DeleteApprovalToast from "./components/DeleteApprovalToast";
 import Output from "./components/Output";
 import ProgressHistory from "./components/ProgressHistory";
 import OrderAssignment from "./components/OrderAssignment";
@@ -195,13 +198,18 @@ export default function App() {
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
       <ReceivedPopup profile={profile} onView={() => setTab("dashboard")} />
+      <DeleteApprovalToast />
       <Header tabs={visibleTabs} tab={activeTab} setTab={setTab} profile={profile} onLogout={logout} saving={false} />
       <main className="max-w-6xl mx-auto px-4 py-6">
         {activeTab === "dashboard" && <Dashboard profile={profile} />}
         {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} initial={(() => { try { return sessionStorage.getItem("tp_bundle") ? "cutting" : undefined; } catch { return undefined; } })()} />}
         {activeTab === "hr" && <ModuleShell title="HR & Workforce Management" subtitle="Employees, attendance, leave, payroll and staff advances." tabs={pick("hr", hrTabs)} />}
         {activeTab === "sales" && <SalesTeam profile={profile} />}
-        {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Leave, cutting, purchase, dispatch and order-plan approvals waiting for you." tabs={[{ id: "approvals", label: "Approvals", icon: ClipboardCheck, render: () => <Approvals profile={profile} /> }]} />}
+        {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Approvals waiting for you, delete requests and the operational log." tabs={[
+          ...(["admin", "gm", "pm"].includes(profile?.role) ? [{ id: "approvals", label: "Approvals", icon: ClipboardCheck, render: () => <Approvals profile={profile} /> }] : []),
+          { id: "deletes", label: "Delete requests", icon: Trash2, render: () => <DeleteApprovals profile={profile} /> },
+          ...(["admin", "gm", "pm", "hr"].includes(profile?.role) ? [{ id: "oplog", label: "Operational Log", icon: ScrollText, render: () => <OperationalLog /> }] : []),
+        ]} />}
         {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} />}
         {activeTab === "retail" && <Retail profile={profile} />}
         {activeTab === "finance" && <Finance profile={profile} />}

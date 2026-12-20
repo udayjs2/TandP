@@ -9,6 +9,7 @@ import { SendAgreementModal } from "./Orders";
 import { QuotationModal, PrintQuotation, quoteTotal } from "./Quotations";
 import { isSalesPerson } from "../lib/orgRoles";
 import { LeadActions } from "./ActionTracker";
+import { extractActions, normKey } from "../lib/leadActions";
 
 const KIND_ICONS = { Visit: Footprints, Call: PhoneCall, WhatsApp: MessageSquare, Email: Mail, Meeting: Users, Quotation: FileText, Note: StickyNote };
 const isOpen = (l) => !["Won", "Lost"].includes(l.status);
@@ -527,9 +528,19 @@ function ActivityModal({ lead, profile, onClose, onSaved }) {
       expected_order_date: f.expected_order_date || null, next_followup_date: f.next_followup_date || null,
       logged_by: profile?.name || null,
     };
-    const { error } = await supabase.from("lead_activities").insert(payload);
+    const { data: saved, error } = await supabase.from("lead_activities").insert(payload).select("id").single();
+    if (error) { setSaving(false); return alert(error.message); }
+    // to-dos written in the notes ("send revised quotation by Monday") go on the lead's action tracker
+    try {
+      const found = [...extractActions(f.notes, f.activity_date), ...extractActions(f.customer_response, f.activity_date)];
+      if (found.length) {
+        const { data: have } = await supabase.from("lead_actions").select("action, source_text").eq("lead_id", lead.id);
+        const seen = new Set((have || []).flatMap((a) => [a.source_text, normKey(a.action)]));
+        const rows = found.filter((x) => !seen.has(x.key) && seen.add(x.key)).map((x) => ({ lead_id: lead.id, action: x.text, due_date: x.due || f.next_followup_date || null, assigned_to: lead.salesperson_id || null, source_activity_id: saved?.id || null, source_text: x.key, kind: "note", created_by_name: profile?.name || null }));
+        if (rows.length) await supabase.from("lead_actions").insert(rows);
+      }
+    } catch { /* the tracker can still pull them in later with "Find actions in notes" */ }
     setSaving(false);
-    if (error) return alert(error.message);
     onSaved();
     onClose();
   };

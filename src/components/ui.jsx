@@ -59,7 +59,7 @@ export function Field({ label, children }) {
 export const inputCls =
   "w-full border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400";
 
-export function Btn({ children, onClick, variant = "primary", type = "button", className = "", disabled = false }) {
+export function Btn({ children, onClick, variant = "primary", type = "button", className = "", disabled = false, ...rest }) {
   const variants = {
     primary: "bg-indigo-900 text-white hover:bg-indigo-800",
     ghost: "bg-transparent text-stone-600 hover:bg-stone-100",
@@ -67,6 +67,7 @@ export function Btn({ children, onClick, variant = "primary", type = "button", c
   };
   return (
     <button
+      {...rest}
       type={type}
       onClick={onClick}
       disabled={disabled}

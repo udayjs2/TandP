@@ -328,7 +328,7 @@ export const MODULE_ROLES = {
   inventory: ["admin", "hr", "gm", "pm", "cutting_master", "finance", "tl"],
   retail: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales"],
   kids: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales", "cutting_master", "tl"], // T&P Kids catalogue (Admin, Finance, GM, PM, HR, Sales Manager can edit it)
-  approvals: ["admin", "gm", "pm"],
+  approvals: EVERYONE, // everyone can see their own delete requests; the approval queue and operational log are limited by role inside
   finance: ["admin", "finance"],
   reports: ["admin", "quality_manager", "sales", "sales_manager", "finance"],
   users: ["admin"],
