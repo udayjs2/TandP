@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Check, RotateCcw, Pencil, Trash2, X, ListChecks, Sparkles, MessageSquarePlus, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { Plus, Check, RotateCcw, Pencil, Trash2, X, ListChecks, Sparkles, MessageSquarePlus, ChevronDown, ChevronUp, RefreshCw, Printer, Ban } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
+import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import SearchSelect from "./SearchSelect";
 import { todayStr } from "../lib/helpers";
 import { isSalesPerson } from "../lib/orgRoles";
@@ -40,6 +41,7 @@ function Row({ a, lead, empName, note, updates, onChanged, showLead, today, prof
     if (error) return setErr(error.message);
     setU({ note: "", progress: u.progress }); setMode(null); setErr(""); onChanged();
   };
+  const cantDo = () => { if (!outcome.trim()) return setErr("Write why this can't be done."); patch({ status: "Cancelled", outcome: outcome.trim(), done_at: null, done_by_name: profile?.name || null }); };
   const complete = () => patch({ status: "Done", outcome: outcome.trim() || null, done_at: new Date().toISOString(), done_by_name: profile?.name || null });
   const del = async () => { if (!confirm("Delete this action and its updates?")) return; const { error } = await supabase.from("lead_actions").delete().eq("id", a.id); if (error) setErr(error.message); else onChanged(); };
   const ups = updates || [];
@@ -77,7 +79,8 @@ function Row({ a, lead, empName, note, updates, onChanged, showLead, today, prof
             {isOpen(a) ? <>
               <Btn variant="ghost" onClick={() => setMode(mode === "update" ? null : "update")} data-testid="btn-update"><MessageSquarePlus size={13} /> Update</Btn>
               <Btn variant="ghost" onClick={() => setMode(mode === "done" ? null : "done")}><Check size={13} /> Complete</Btn>
-            </> : <Btn variant="ghost" onClick={() => patch({ status: "In Progress", progress: 75, outcome: null })}><RotateCcw size={13} /> Reopen</Btn>}
+              <Btn variant="ghost" onClick={() => setMode(mode === "cant" ? null : "cant")} data-testid="btn-cant"><Ban size={13} /> Can't do</Btn>
+            </> : <Btn variant="ghost" onClick={() => patch(a.status === "Cancelled" ? { status: "Open", progress: 0, outcome: null } : { status: "In Progress", progress: 75, outcome: null })}><RotateCcw size={13} /> Reopen</Btn>}
             <button className="text-stone-400 hover:text-indigo-700 p-1" onClick={() => { setF({ action: a.action, due: a.due_date || "" }); setMode("edit"); }} aria-label="Edit action"><Pencil size={14} /></button>
             <button className="text-stone-400 hover:text-rose-600 p-1" onClick={del} aria-label="Delete action"><Trash2 size={14} /></button>
           </div>
@@ -96,6 +99,13 @@ function Row({ a, lead, empName, note, updates, onChanged, showLead, today, prof
           <Btn onClick={complete}>Mark completed</Btn>
         </div>
       )}
+      {mode === "cant" && (
+        <div className="flex gap-2 mt-2 flex-wrap items-center" data-testid="cant-form">
+          <input className={inputCls + " flex-1 min-w-[12rem]"} placeholder="Why can't it be done? (reason)" value={outcome} onChange={(e) => setOutcome(e.target.value)} aria-label="Reason" data-testid="cant-reason" />
+          <Btn onClick={cantDo} data-testid="cant-save">Mark Can't do</Btn>
+        </div>
+      )}
+      {a.status === "Cancelled" && <div className="text-[11px] text-orange-700 mt-1" data-testid="cant-note">Can't do{a.done_by_name ? ` — marked by ${a.done_by_name}` : ""}{a.outcome ? `: ${a.outcome}` : ""}</div>}
       {err && <p className="text-xs text-rose-600 mt-1">{err}</p>}
     </div>
   );
@@ -246,6 +256,9 @@ export default function ActionTracker({ profile }) {
   const [finding, setFinding] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [printing, setPrinting] = useState(false);
+  const [biz, setBiz] = useState({});
+  useEffect(() => { supabase.from("settings").select("*").eq("id", 1).maybeSingle().then(({ data }) => setBiz(data || {})); }, []);
 
   const load = async () => {
     const [a, l, e, n, u] = await Promise.all([
@@ -310,6 +323,7 @@ export default function ActionTracker({ profile }) {
         <div className="flex items-center gap-2 flex-wrap mb-3">
           <div className="font-semibold flex items-center gap-1.5 mr-2" style={{ color: "#2f3f87" }}><ListChecks size={16} /> Actions</div>
           <div className="flex-1" />
+          <Btn variant="ghost" onClick={() => setPrinting(true)} data-testid="print-actions"><Printer size={14} /> Print</Btn>
           <Btn variant="ghost" onClick={() => { setFinding(!finding); setAdding(false); }} data-testid="find-all"><Sparkles size={14} /> Find actions in notes</Btn>
           <Btn onClick={() => { setAdding(!adding); setFinding(false); }} data-testid="create-action"><Plus size={14} /> Create new action</Btn>
         </div>
@@ -395,6 +409,31 @@ export default function ActionTracker({ profile }) {
         </div>
       </Card>
 
+      {printing && (
+        <PrintSheet>
+          <div className="no-print sticky top-0 left-0 z-20 flex justify-between items-center gap-2 bg-stone-100 border-b border-stone-200 p-2">
+            <span className="text-xs text-stone-500 px-2">{shown.length} action{shown.length === 1 ? "" : "s"} — the list as filtered on screen</span>
+            <span className="flex gap-2"><Btn variant="ghost" onClick={() => setPrinting(false)}><X size={14} /> Close preview</Btn><Btn onClick={() => window.print()} data-testid="print-now"><Printer size={14} /> Print</Btn></span>
+          </div>
+          <div className="print-page max-w-4xl mx-auto"><div data-testid="action-print">
+            <PrintFrame header={<PrintHeader name={biz.business_name || "T&P Textiles"} address={biz.address} phone={biz.phone} gstin={biz.gstin} />}>
+              <h2 className="text-center text-lg font-bold uppercase tracking-wide mb-1">Action list</h2>
+              <p className="text-center text-xs text-stone-600 mb-3">Printed {dmy(today)} · {[statuses.length ? statuses.map((x) => STATUS_LBL[x]).join(", ") : "All statuses", dueF === "all" ? null : dueF === "range" ? `Due ${from ? dmy(from) : "…"} to ${to ? dmy(to) : "…"}` : `Due: ${{ overdue: "overdue", today: "today", week: "next 7 days" }[dueF]}`, sp ? `Assignee: ${empName(sp) || "—"}` : null, kind ? KIND_NAME[kind] : null, t ? `Search: ${q}` : null].filter(Boolean).join(" · ")}</p>
+              <table className="w-full text-[11px] border border-stone-800 border-collapse">
+                <thead><tr>{["#", "Lead no.", "Customer", "Action", "Assigned to", "Status", "Due", "Done / reason"].map((h) => <th key={h} className="border border-stone-800 px-1.5 py-1 bg-stone-50 text-left">{h}</th>)}</tr></thead>
+                <tbody>
+                  {shown.map((a, i) => { const l = leadOf[a.lead_id] || {}; return (
+                    <tr key={a.id}><td className="border border-stone-800 px-1.5 py-1 align-top">{i + 1}</td><td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{l.lead_number || "—"}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{l.company_name || "—"}</td>
+                      <td className="border border-stone-800 px-1.5 py-1 align-top">{a.action}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{empName(a.assigned_to) || "—"}</td><td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{STATUS_LBL[a.status]}</td>
+                      <td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{dmy(a.due_date)}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{a.status === "Done" ? dmyT(a.done_at) : a.status === "Cancelled" ? (a.outcome || "Can't do") : ""}</td></tr>
+                  ); })}
+                  {!shown.length && <tr><td colSpan={8} className="border border-stone-800 px-2 py-3 text-center">No actions match these filters.</td></tr>}
+                </tbody>
+              </table>
+            </PrintFrame>
+          </div></div>
+        </PrintSheet>
+      )}
       <ActionCharts actions={scoped} leadOf={leadOf} empName={empName} today={today} filterText={filterText} onReset={reset}
         onStatus={(st) => { setStatuses(st); setDueF("all"); setPage(1); }} onOverdue={() => { setStatuses(["Open", "In Progress"]); setDueF("overdue"); setPage(1); }}
         onToday={() => { setStatuses(["Open", "In Progress"]); setDueF("today"); setPage(1); }} onAssignee={(id) => { setSp(id === "none" ? "" : id); setPage(1); }} onKind={(k) => { setKind(k); setPage(1); }} />

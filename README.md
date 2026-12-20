@@ -1411,3 +1411,8 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - Forms that squeezed 3–5 fields into one row on a phone now stack (Quality Gates length check, Order Agreement, Offer Letter, Sales targets, Retail lines, Quotation item rows and set prices).
 - Purchase Requests on a phone: status filters become a swipeable row and each request is a card (table on laptops).
 - App-wide: fields are 16 px on phones (no zoom when you tap), images/canvases never exceed the screen, long words wrap, page can no longer scroll sideways on a phone.
+
+## v170 — Action Tracker: print and “Can’t do” (no migration)
+
+- **Print** button in the Action Tracker prints the list exactly as filtered on screen (all pages of it), with the company letterhead, the filters used, and columns Lead no., Customer, Action, Assigned to, Status, Due, Done date / Can’t-do reason.
+- **Can’t do:** open an action (arrow) → “Can’t do” → write the reason → it moves to the Can’t Do status (orange) and drops out of the default To Do / In Progress list. The reason shows on the action and on the printout. “Reopen” puts it back to To Do.
