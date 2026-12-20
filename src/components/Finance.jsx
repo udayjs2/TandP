@@ -1,7 +1,7 @@
 import { fetchAll } from "../lib/fetchAll";
 import { notifyReceived } from "../lib/push";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, TrendingUp, LayoutDashboard, Banknote, CreditCard, Receipt, ShoppingCart, Check, X, Truck, FileText, PackageCheck } from "lucide-react";
+import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, TrendingUp, LayoutDashboard, Banknote, CreditCard, Receipt, ShoppingCart, Check, X, Truck, FileText, PackageCheck, ChevronRight } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, StatCard, SearchBox, matchQ } from "./ui";
 import Invoices from "./Invoices";
@@ -1288,6 +1288,7 @@ export function PurchaseRequests({ profile }) {
   const [filter, setFilter] = useState("Pending");
   const [modal, setModal] = useState(false);
   const [stage, setStage] = useState(null); // { kind: "payment"|"invoice"|"dispatch"|"receive", row }
+  const [openId, setOpenId] = useState(null); // the request shown in the View Details popup
 
   const load = async () => {
     const [{ data: pr, error }, { data: ord }, { data: inv }] = await Promise.all([
@@ -1336,6 +1337,7 @@ export function PurchaseRequests({ profile }) {
   };
 
   const inTransit = (r) => r.status === "Approved" && !r.received_at;
+  const openRow = rows.find((r) => r.id === openId);
   const shown = rows.filter((r) =>
     (filter === "All" ? true : filter === "Awaiting delivery" ? inTransit(r) : filter === "Received" ? !!r.received_at : r.status === filter) && matchQ(q, r, orderLabel(r.order_id))
   );
@@ -1344,6 +1346,96 @@ export function PurchaseRequests({ profile }) {
     const { data, error } = await supabase.storage.from("bills").createSignedUrl(r.invoice_path, 300);
     if (error) return alert(error.message);
     window.open(data.signedUrl, "_blank");
+  };
+
+  const renderDetail = (r) => {
+      // approval chain: General Manager -> Finance -> Admin
+      const canGm = isGM && !r.gm_approved_at;
+      const canFin = isFinanceRole && !!r.gm_approved_at && !r.finance_approved_at;
+      const canAdmin = role === "admin" ? r.status === "Pending" : isAdminish && !!r.finance_approved_at && !r.admin_approved_at; // the Admin can approve at any stage
+      const canReject = (isGM || isFinanceRole || isAdminish) && r.status === "Pending";
+      const canDelete = r.status === "Pending" && (role === "admin" || r.requested_by === profile?.id);
+    return (
+      <div data-testid="pr-detail">
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <div>
+            <div className="font-semibold text-sm">{r.category} — {r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}</div>
+            <div className="text-xs text-stone-500">
+              {r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}₹{Number(r.amount).toLocaleString("en-IN")}{r.vendor ? ` · ${r.vendor}` : ""}
+            </div>
+            <div className="text-xs text-stone-500 mt-0.5">Order: {orderLabel(r.order_id)} · Funded by: {investorLabel(r.investor_id)}</div>
+            <div className="text-xs text-stone-400 mt-0.5">Requested by {r.requested_by_name || "—"} on {new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</div>
+            {r.notes && <div className="text-xs text-stone-500 mt-1">{r.notes}</div>}
+            {r.status === "Rejected" && <div className="text-xs text-rose-700 mt-1">Rejected by {r.rejected_by}{r.reject_reason ? `: ${r.reject_reason}` : ""}</div>}
+          </div>
+          <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${PR_STATUS_COLORS[r.status]}`}>{r.status}</span>
+        </div>
+
+        <div className="flex flex-wrap gap-2 mt-3 text-xs">
+          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.gm_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
+            {r.gm_approved_at ? <Check size={11} /> : null} General Manager{r.gm_approved_by ? `: ${r.gm_approved_by}` : " — pending"}
+          </span>
+          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.finance_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
+            {r.finance_approved_at ? <Check size={11} /> : null} Finance{r.finance_approved_by ? `: ${r.finance_approved_by}` : r.gm_approved_at ? " — pending" : " — after GM"}
+          </span>
+          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.admin_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
+            {r.admin_approved_at ? <Check size={11} /> : null} Admin{r.admin_approved_by ? `: ${r.admin_approved_by}` : r.finance_approved_at ? " — pending" : " — after Finance"}
+          </span>
+          {r.status === "Approved" && <span className="text-emerald-700 self-center">Added to expenditures</span>}
+        </div>
+
+        {r.status === "Approved" && (
+          <div className="mt-3 border-t border-stone-100 pt-3">
+            <div className="grid sm:grid-cols-4 gap-2 text-xs">
+              <FulfilStep done={!!r.paid_at} icon={Banknote} title="Payment to vendor">
+                {r.paid_at ? `₹${Number(r.paid_amount || 0).toLocaleString("en-IN")} · ${r.payment_mode} · ${r.paid_at}${r.payment_ref ? ` · Ref ${r.payment_ref}` : ""}` : "Not paid yet"}
+              </FulfilStep>
+              <FulfilStep done={!!r.invoice_number} icon={FileText} title="Vendor invoice">
+                {r.invoice_number ? (
+                  <>
+                    #{r.invoice_number}{r.invoice_amount != null ? ` · ₹${Number(r.invoice_amount).toLocaleString("en-IN")}` : ""}
+                    {r.invoice_path && <button onClick={() => openInvoice(r)} className="block text-indigo-700 hover:underline">View file</button>}
+                  </>
+                ) : "Awaiting invoice"}
+              </FulfilStep>
+              <FulfilStep done={!!r.transporter} icon={Truck} title="Dispatch / transport">
+                {r.transporter ? (
+                  <>
+                    {r.transporter}{r.tracking_number ? ` · ${r.tracking_number}` : ""}
+                    <span className="block text-stone-400">
+                      {r.dispatch_date ? `Sent ${r.dispatch_date}` : ""}{r.expected_arrival ? ` · ETA ${r.expected_arrival}` : ""}
+                    </span>
+                    {r.tracking_number && (
+                      <a className="text-indigo-700 hover:underline" target="_blank" rel="noreferrer"
+                        href={`https://www.google.com/search?q=${encodeURIComponent(`${r.transporter} tracking ${r.tracking_number}`)}`}>Track shipment</a>
+                    )}
+                  </>
+                ) : "Not dispatched yet"}
+              </FulfilStep>
+              <FulfilStep done={!!r.received_at} icon={PackageCheck} title="Received at factory">
+                {r.received_at ? `${r.received_at} · by ${r.received_by}${r.received_qty != null ? ` · qty ${r.received_qty}` : ""}${r.inventory_posted ? ` · ${r.inventory_posted}` : ""}` : "Not received yet"}
+              </FulfilStep>
+            </div>
+            {!r.received_at && !isFinanceRole && (
+              <div className="flex gap-2 mt-3 flex-wrap">
+                {isAdminish && <Btn variant="ghost" onClick={() => setStage({ kind: "payment", row: r })}><Banknote size={13} /> {r.paid_at ? "Edit payment" : "Record payment"}</Btn>}
+                <Btn variant="ghost" onClick={() => setStage({ kind: "invoice", row: r })}><FileText size={13} /> {r.invoice_number ? "Edit invoice" : "Add vendor invoice"}</Btn>
+                <Btn variant="ghost" onClick={() => setStage({ kind: "dispatch", row: r })}><Truck size={13} /> {r.transporter ? "Edit dispatch" : "Add dispatch / tracking"}</Btn>
+                <Btn onClick={() => setStage({ kind: "receive", row: r })}><PackageCheck size={13} /> Goods received → Inventory</Btn>
+              </div>
+            )}
+          </div>
+        )}
+
+        {r.status === "Pending" && (canGm || canFin || canAdmin || canReject || canDelete) && (
+          <div className="flex gap-2 mt-3 flex-wrap">
+            {(canGm || canFin || canAdmin) && <Btn onClick={() => approve(r)}><Check size={13} /> Approve{canGm ? " as GM" : canFin ? " as Finance" : " as Admin"}</Btn>}
+            {canReject && <Btn variant="ghost" onClick={() => reject(r)}><X size={13} /> Reject</Btn>}
+            {canDelete && <Btn variant="ghost" onClick={() => remove(r)}><Trash2 size={13} /> Delete</Btn>}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -1355,107 +1447,49 @@ export function PurchaseRequests({ profile }) {
         {!isFinanceRole && <Btn onClick={() => setModal(true)}><Plus size={15} /> New purchase request</Btn>}
       </div>
 
-      <div className="flex gap-1.5 flex-wrap">
-        {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
-          <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1 rounded-full text-xs font-medium border ${filter === f ? "bg-indigo-900 text-white border-indigo-900" : "bg-white text-stone-600 border-stone-200"}`}>
-            {f}{f !== "All" ? ` (${countFor(f)})` : ""}
-          </button>
-        ))}
+      <div className="grid md:grid-cols-[13rem_1fr] gap-4 items-start" data-testid="pr-layout">
+        <nav className="bg-indigo-950 rounded-xl p-2 text-sm md:sticky md:top-2" aria-label="Purchase request status" data-testid="pr-left-pane">
+          <div className="px-2 pt-1 pb-2 text-[11px] uppercase tracking-wide text-indigo-200">Purchase requests</div>
+          {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
+            <button key={f} onClick={() => setFilter(f)} data-testid={`pr-filter-${f.replace(/\s+/g, "-").toLowerCase()}`}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left ${filter === f ? "bg-white text-indigo-950 font-semibold" : "text-indigo-100 hover:bg-indigo-900"}`}>
+              <span>{f}</span><span className={`text-xs px-1.5 rounded-full ${filter === f ? "bg-indigo-100" : "bg-indigo-900"}`}>{f === "All" ? rows.length : countFor(f)}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="space-y-3 min-w-0">
+          <SearchBox value={q} onChange={setQ} placeholder="Search item, vendor, order, requested by, status…" className="max-w-xl" />
+          <Card className="overflow-x-auto">
+            <table className="w-full text-sm" data-testid="pr-table">
+              <thead><tr className="text-left text-xs text-stone-500 border-b border-stone-200 bg-stone-50">
+                {["Item", "Category", "Qty", "Amount", "Vendor", "Order", "Requested by", "Date", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.id} className="border-b border-stone-100 hover:bg-stone-50" data-testid="pr-row">
+                    <td className="px-3 py-2 font-medium">{r.item}{r.size ? <span className="ml-1 text-[11px] font-normal text-stone-500">({r.size})</span> : null}</td>
+                    <td className="px-3 py-2">{r.category}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "—"}</td>
+                    <td className="px-3 py-2 font-mono whitespace-nowrap">₹{Number(r.amount).toLocaleString("en-IN")}</td>
+                    <td className="px-3 py-2">{r.vendor || "—"}</td>
+                    <td className="px-3 py-2 text-xs">{r.order_id ? orderLabel(r.order_id) : "—"}</td>
+                    <td className="px-3 py-2">{r.requested_by_name || "—"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</td>
+                    <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{r.status === "Approved" ? (r.received_at ? "Received" : "Awaiting delivery") : r.status}</span></td>
+                    <td className="px-3 py-2"><button onClick={() => setOpenId(r.id)} className="inline-flex items-center gap-1 text-indigo-800 hover:underline whitespace-nowrap" data-testid="pr-view">View Details <ChevronRight size={14} /></button></td>
+                  </tr>
+                ))}
+                {shown.length === 0 && <tr><td colSpan={10} className="px-3 py-10 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</td></tr>}
+              </tbody>
+            </table>
+          </Card>
+        </div>
       </div>
-
-      <SearchBox value={q} onChange={setQ} placeholder="Search item, vendor, order, requested by, status…" className="max-w-xl" />
-      <div className="grid gap-3">
-        {shown.map((r) => {
-          // approval chain: General Manager -> Finance -> Admin
-          const canGm = isGM && !r.gm_approved_at;
-          const canFin = isFinanceRole && !!r.gm_approved_at && !r.finance_approved_at;
-          const canAdmin = role === "admin" ? r.status === "Pending" : isAdminish && !!r.finance_approved_at && !r.admin_approved_at; // the Admin can approve at any stage
-          const canReject = (isGM || isFinanceRole || isAdminish) && r.status === "Pending";
-          const canDelete = r.status === "Pending" && (role === "admin" || r.requested_by === profile?.id);
-          return (
-            <Card key={r.id} className="p-4">
-              <div className="flex items-start justify-between gap-2 flex-wrap">
-                <div>
-                  <div className="font-semibold text-sm">{r.category} — {r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}</div>
-                  <div className="text-xs text-stone-500">
-                    {r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}₹{Number(r.amount).toLocaleString("en-IN")}{r.vendor ? ` · ${r.vendor}` : ""}
-                  </div>
-                  <div className="text-xs text-stone-500 mt-0.5">Order: {orderLabel(r.order_id)} · Funded by: {investorLabel(r.investor_id)}</div>
-                  <div className="text-xs text-stone-400 mt-0.5">Requested by {r.requested_by_name || "—"} on {new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</div>
-                  {r.notes && <div className="text-xs text-stone-500 mt-1">{r.notes}</div>}
-                  {r.status === "Rejected" && <div className="text-xs text-rose-700 mt-1">Rejected by {r.rejected_by}{r.reject_reason ? `: ${r.reject_reason}` : ""}</div>}
-                </div>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${PR_STATUS_COLORS[r.status]}`}>{r.status}</span>
-              </div>
-
-              <div className="flex flex-wrap gap-2 mt-3 text-xs">
-                <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.gm_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
-                  {r.gm_approved_at ? <Check size={11} /> : null} General Manager{r.gm_approved_by ? `: ${r.gm_approved_by}` : " — pending"}
-                </span>
-                <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.finance_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
-                  {r.finance_approved_at ? <Check size={11} /> : null} Finance{r.finance_approved_by ? `: ${r.finance_approved_by}` : r.gm_approved_at ? " — pending" : " — after GM"}
-                </span>
-                <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.admin_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
-                  {r.admin_approved_at ? <Check size={11} /> : null} Admin{r.admin_approved_by ? `: ${r.admin_approved_by}` : r.finance_approved_at ? " — pending" : " — after Finance"}
-                </span>
-                {r.status === "Approved" && <span className="text-emerald-700 self-center">Added to expenditures</span>}
-              </div>
-
-              {r.status === "Approved" && (
-                <div className="mt-3 border-t border-stone-100 pt-3">
-                  <div className="grid sm:grid-cols-4 gap-2 text-xs">
-                    <FulfilStep done={!!r.paid_at} icon={Banknote} title="Payment to vendor">
-                      {r.paid_at ? `₹${Number(r.paid_amount || 0).toLocaleString("en-IN")} · ${r.payment_mode} · ${r.paid_at}${r.payment_ref ? ` · Ref ${r.payment_ref}` : ""}` : "Not paid yet"}
-                    </FulfilStep>
-                    <FulfilStep done={!!r.invoice_number} icon={FileText} title="Vendor invoice">
-                      {r.invoice_number ? (
-                        <>
-                          #{r.invoice_number}{r.invoice_amount != null ? ` · ₹${Number(r.invoice_amount).toLocaleString("en-IN")}` : ""}
-                          {r.invoice_path && <button onClick={() => openInvoice(r)} className="block text-indigo-700 hover:underline">View file</button>}
-                        </>
-                      ) : "Awaiting invoice"}
-                    </FulfilStep>
-                    <FulfilStep done={!!r.transporter} icon={Truck} title="Dispatch / transport">
-                      {r.transporter ? (
-                        <>
-                          {r.transporter}{r.tracking_number ? ` · ${r.tracking_number}` : ""}
-                          <span className="block text-stone-400">
-                            {r.dispatch_date ? `Sent ${r.dispatch_date}` : ""}{r.expected_arrival ? ` · ETA ${r.expected_arrival}` : ""}
-                          </span>
-                          {r.tracking_number && (
-                            <a className="text-indigo-700 hover:underline" target="_blank" rel="noreferrer"
-                              href={`https://www.google.com/search?q=${encodeURIComponent(`${r.transporter} tracking ${r.tracking_number}`)}`}>Track shipment</a>
-                          )}
-                        </>
-                      ) : "Not dispatched yet"}
-                    </FulfilStep>
-                    <FulfilStep done={!!r.received_at} icon={PackageCheck} title="Received at factory">
-                      {r.received_at ? `${r.received_at} · by ${r.received_by}${r.received_qty != null ? ` · qty ${r.received_qty}` : ""}${r.inventory_posted ? ` · ${r.inventory_posted}` : ""}` : "Not received yet"}
-                    </FulfilStep>
-                  </div>
-                  {!r.received_at && !isFinanceRole && (
-                    <div className="flex gap-2 mt-3 flex-wrap">
-                      {isAdminish && <Btn variant="ghost" onClick={() => setStage({ kind: "payment", row: r })}><Banknote size={13} /> {r.paid_at ? "Edit payment" : "Record payment"}</Btn>}
-                      <Btn variant="ghost" onClick={() => setStage({ kind: "invoice", row: r })}><FileText size={13} /> {r.invoice_number ? "Edit invoice" : "Add vendor invoice"}</Btn>
-                      <Btn variant="ghost" onClick={() => setStage({ kind: "dispatch", row: r })}><Truck size={13} /> {r.transporter ? "Edit dispatch" : "Add dispatch / tracking"}</Btn>
-                      <Btn onClick={() => setStage({ kind: "receive", row: r })}><PackageCheck size={13} /> Goods received → Inventory</Btn>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {r.status === "Pending" && (canGm || canFin || canAdmin || canReject || canDelete) && (
-                <div className="flex gap-2 mt-3 flex-wrap">
-                  {(canGm || canFin || canAdmin) && <Btn onClick={() => approve(r)}><Check size={13} /> Approve{canGm ? " as GM" : canFin ? " as Finance" : " as Admin"}</Btn>}
-                  {canReject && <Btn variant="ghost" onClick={() => reject(r)}><X size={13} /> Reject</Btn>}
-                  {canDelete && <Btn variant="ghost" onClick={() => remove(r)}><Trash2 size={13} /> Delete</Btn>}
-                </div>
-              )}
-            </Card>
-          );
-        })}
-        {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</Card>}
-      </div>
+      {openRow && (
+        <Modal wide title={`${openRow.category} — ${openRow.item}`} onClose={() => setOpenId(null)}>
+          {renderDetail(openRow)}
+        </Modal>
+      )}
 
       {stage?.kind === "payment" && <PaymentStageModal row={stage.row} onClose={() => setStage(null)} onSaved={load} />}
       {stage?.kind === "invoice" && <InvoiceStageModal row={stage.row} onClose={() => setStage(null)} onSaved={load} />}

@@ -1370,3 +1370,19 @@ The first-piece inspection no longer asks pant questions for every non-T-shirt i
 - **Approvals → Delete requests** (everyone): requests waiting for your decision, requests you made, decided ones, with the entry's details. **Approvals → Operational Log** (Admin, GM, PM, HR): deletes, requests, agreements, rejections and withdrawals, searchable.
 - Covered: the delete buttons throughout the app — purchase requests, orders, order payments / deliveries / labour, invoices, vendors, employees, advances, expenses and loans, leads, customers, visits, reminders, contacts, price estimates, estimate fabrics, kids / women catalogue, inventory machines / fabric / items / spare parts, holidays, garment types / rates, size charts, measurements, and the function-based deletes (cutting entries, stitching log, damage, dispatch lots, collar & cuff lines, bundle handovers, order assignments, received fabric, user accounts).
 - Not intercepted: deletes made by the database itself (cascades from a parent that was approved, payroll / commission recalculation, merges that were approved), SQL run in the Supabase dashboard, and files removed from Storage.
+
+## v166 — Estimate pictures, quotation vs invoice, purchase-request screen (no new migration)
+
+**Price Estimate (CRM & Sales)**
+- Each line now has a garment picture (T-shirt, pant, short, skirt) drawn with the same art as the Order Spec. Choose / type the fabric colour, collar & cuff (or waistband) colour, tipping, stripes and a logo patch and the picture updates.
+- Colour not in the swatch book? Type it (names from the Order Spec list), pick the exact shade, or press the camera button. “Add … to this fabric’s colours” saves a typed colour into the swatch-book fabric.
+- Camera colour: take / choose a photo of the cloth, tap the colour; the app shows the closest colour name, RGB and hex and fills the field. Name is the closest of ~60 known names; always check against the real cloth.
+- The picture and colour chips are saved with the estimate and printed on it.
+
+**Quotation or invoice?**
+- Printing a price estimate or a lead quotation first asks “Quotation or invoice?”.
+- Quotation: prices only, **no total**. Invoice: quantities, amounts and total.
+- Set prices: a line can carry a price per set (LKG, UKG, Pre-primary 350 · 1st to 5th 370 · 6th to 10th 400). Quantity per set is optional and only used on an invoice.
+
+**Purchase Requests**
+- New layout: left pane (Pending / Awaiting delivery / Received / Rejected / All with counts), table list, and **View Details** opening a popup with the same approval chain (GM → Finance → Admin), payment, invoice, dispatch and receive steps. The approval logic is unchanged.
