@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Check, RotateCcw, Pencil, Trash2, X, ListChecks, Sparkles, MessageSquarePlus } from "lucide-react";
+import { Plus, Check, RotateCcw, Pencil, Trash2, X, ListChecks, Sparkles, MessageSquarePlus, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import SearchSelect from "./SearchSelect";
 import { todayStr } from "../lib/helpers";
 import { isSalesPerson } from "../lib/orgRoles";
 import { extractActions, normKey } from "../lib/leadActions";
+import ActionCharts, { STATUS_LBL, STATUS_COL, STATUS_ORDER } from "./ActionCharts";
 
 // Action tracker: what has to be done next on each lead, by whom, by when, and how far it has got.
 // Actions come from (1) follow-up dates on logged visits, (2) to-dos found in the lead's notes, (3) added by hand.
@@ -221,6 +222,8 @@ export function LeadActions({ lead, profile, salespeople, onChanged }) {
 }
 
 // CRM & Sales -> Action Tracker
+const DEFAULT_STATUS = ["Open", "In Progress"];
+const KIND_NAME = { followup: "Follow-up", note: "From notes", manual: "Added by hand" };
 export default function ActionTracker({ profile }) {
   const today = todayStr();
   const [actions, setActions] = useState([]);
@@ -229,9 +232,16 @@ export default function ActionTracker({ profile }) {
   const [notes, setNotes] = useState({});
   const [acts, setActs] = useState([]);
   const [ups, setUps] = useState({});
-  const [view, setView] = useState("open");
+  const [statuses, setStatuses] = useState(DEFAULT_STATUS);
+  const [dueF, setDueF] = useState("all"); // all | overdue | today | week | range
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [sp, setSp] = useState("");
+  const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [per, setPer] = useState(10);
+  const [openId, setOpenId] = useState(null);
   const [adding, setAdding] = useState(false);
   const [finding, setFinding] = useState(false);
   const [msg, setMsg] = useState("");
@@ -242,7 +252,7 @@ export default function ActionTracker({ profile }) {
       supabase.from("lead_actions").select("*").order("due_date", { ascending: true, nullsFirst: false }).limit(3000),
       supabase.from("sales_leads").select("id, lead_number, company_name, status, salesperson_id, notes"),
       supabase.from("employees").select("id, name, role, status").order("name"),
-      supabase.from("lead_activities").select("id, lead_id, kind, notes, requirements, customer_response, activity_date, next_followup_date, created_at").order("activity_date", { ascending: false }).order("created_at", { ascending: false }).limit(2500),
+      supabase.from("lead_activities").select("id, lead_id, kind, notes, requirements, customer_response, activity_date, next_followup_date, created_at").order("activity_date", { ascending: false }).order("created_at", { ascending: false }).limit(4000),
       supabase.from("lead_action_updates").select("*").order("created_at", { ascending: false }).limit(4000),
     ]);
     if (a.error) setErr(`${a.error.message} (run migration_112.sql and migration_113.sql)`); else setErr("");
@@ -261,43 +271,133 @@ export default function ActionTracker({ profile }) {
   const leadOf = useMemo(() => Object.fromEntries(leads.map((l) => [l.id, l])), [leads]);
   const empName = (id) => emps.find((e) => e.id === id)?.name;
   const salespeople = emps.filter((e) => isSalesPerson(e.role) && e.status !== "Inactive");
-  const open = actions.filter(isOpen);
-  const inProg = actions.filter((a) => a.status === "In Progress");
-  const overdue = open.filter((a) => a.due_date && a.due_date < today);
-  const dueToday = open.filter((a) => a.due_date === today);
-  const week = open.filter((a) => a.due_date && a.due_date > today && a.due_date <= addDays(today, 7));
-  const completed = actions.filter((a) => a.status === "Done");
-  const doneWeek = completed.filter((a) => a.done_at && a.done_at.slice(0, 10) >= addDays(today, -7));
-  const views = { open: ["Open", open.length], progress: ["In progress", inProg.length], overdue: ["Overdue", overdue.length], today: ["Due today", dueToday.length], week: ["Next 7 days", week.length], done: ["Completed", completed.length], all: ["All", actions.length] };
-  const base = { open, progress: inProg, overdue, today: dueToday, week, done: completed, all: actions }[view];
-  const t = q.trim().toLowerCase();
-  const shown = base.filter((a) => (!sp || a.assigned_to === sp) && (!t || `${a.action} ${leadOf[a.lead_id]?.company_name || ""} ${leadOf[a.lead_id]?.lead_number || ""}`.toLowerCase().includes(t)))
-    .sort((a, b) => (view === "done" ? String(b.done_at || "").localeCompare(String(a.done_at || "")) : String(a.due_date || "9999").localeCompare(String(b.due_date || "9999"))));
-  const kpi = (label, v, cls) => <Card className="p-3"><div className="text-[11px] uppercase tracking-wide text-stone-500">{label}</div><div className={`text-2xl font-bold ${cls || ""}`}>{v}</div></Card>;
   const activeLeads = leads.filter((l) => !["Won", "Lost"].includes(l.status));
+  const t = q.trim().toLowerCase();
+  // people / type / search filters apply to both the table and the charts; status and date only to the table
+  const scoped = useMemo(() => actions.filter((a) => (!sp || a.assigned_to === sp) && (!kind || (a.kind || "manual") === kind)
+    && (!t || `${a.action} ${leadOf[a.lead_id]?.company_name || ""} ${leadOf[a.lead_id]?.lead_number || ""} ${a.created_by_name || ""}`.toLowerCase().includes(t))), [actions, sp, kind, t, leadOf]);
+  const dueOk = (a) => {
+    if (dueF === "all") return true;
+    if (dueF === "overdue") return isOpen(a) && a.due_date && a.due_date < today;
+    if (dueF === "today") return a.due_date === today;
+    if (dueF === "week") return a.due_date && a.due_date >= today && a.due_date <= addDays(today, 7);
+    return (!from || (a.due_date && a.due_date >= from)) && (!to || (a.due_date && a.due_date <= to));
+  };
+  const shown = useMemo(() => scoped.filter((a) => (!statuses.length || statuses.includes(a.status)) && dueOk(a))
+    .sort((a, b) => (statuses.length === 1 && statuses[0] === "Done" ? String(b.done_at || "").localeCompare(String(a.done_at || "")) : String(a.due_date || "9999").localeCompare(String(b.due_date || "9999")))),
+  // eslint-disable-next-line
+  [scoped, statuses, dueF, from, to, today]);
+  const pages = Math.max(1, Math.ceil(shown.length / per));
+  const pg = Math.min(page, pages);
+  const slice = shown.slice((pg - 1) * per, pg * per);
+  const reset = () => { setStatuses(DEFAULT_STATUS); setDueF("all"); setFrom(""); setTo(""); setSp(""); setKind(""); setQ(""); setPage(1); };
+  const toggleStatus = (s) => { setStatuses((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s])); setPage(1); };
+  const filterText = [
+    statuses.length ? `Status: ${statuses.map((s) => STATUS_LBL[s]).join(", ")}` : "Status: all",
+    dueF === "all" ? "Due: any date" : dueF === "range" ? `Due: ${from ? dmy(from) : "…"} to ${to ? dmy(to) : "…"}` : `Due: ${{ overdue: "overdue", today: "today", week: "next 7 days" }[dueF]}`,
+    sp ? `Assignee: ${empName(sp) || "—"}` : null, kind ? `Type: ${KIND_NAME[kind]}` : null, t ? `Search: ${q}` : null,
+  ].filter(Boolean).map((x, i) => <div key={i}>{x}</div>);
+  const chip = (a) => <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold text-white whitespace-nowrap" style={{ background: STATUS_COL[a.status] }} data-testid="action-state">{STATUS_LBL[a.status]}</span>;
+  const dueCell = (a) => { const late = isOpen(a) && a.due_date && a.due_date < today; return a.due_date ? <span className={`inline-block px-2 py-0.5 rounded text-[11px] whitespace-nowrap ${late ? "bg-amber-400 text-white font-semibold" : "text-stone-700"}`} data-testid="action-due">{dmy(a.due_date)}</span> : <span className="text-stone-400">—</span>; };
+  const detail = (a) => <Row a={a} lead={leadOf[a.lead_id]} showLead today={today} profile={profile} updates={ups[a.id]} empName={empName(a.assigned_to)} note={notes[a.lead_id]} onChanged={load} />;
+  const sel = "border border-stone-300 rounded-lg px-2 py-1.5 text-sm bg-white w-full";
+  const lbl = "block text-[11px] font-semibold text-stone-500 mb-0.5";
 
   return (
     <div className="space-y-4" data-testid="action-tracker">
       {err && <p className="text-sm text-rose-600">{err}</p>}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {kpi("Overdue", overdue.length, overdue.length ? "text-rose-700" : "")}{kpi("Due today", dueToday.length, dueToday.length ? "text-amber-700" : "")}{kpi("In progress", inProg.length, "text-indigo-700")}{kpi("Completed in last 7 days", doneWeek.length, "text-emerald-700")}
-      </div>
-      <Card className="p-4">
+      <Card className="p-3 sm:p-4">
         <div className="flex items-center gap-2 flex-wrap mb-3">
-          <div className="font-semibold flex items-center gap-1.5 mr-2"><ListChecks size={16} /> Action tracker</div>
-          {Object.entries(views).map(([k, [lbl, n]]) => <button key={k} onClick={() => setView(k)} data-testid={`view-${k}`} className={`px-2.5 py-1 rounded-full text-xs border ${view === k ? "bg-indigo-700 text-white border-indigo-700" : "bg-white text-stone-600 border-stone-200 hover:bg-stone-50"}`}>{lbl} ({n})</button>)}
+          <div className="font-semibold flex items-center gap-1.5 mr-2" style={{ color: "#2f3f87" }}><ListChecks size={16} /> Actions</div>
           <div className="flex-1" />
-          <input className={inputCls + " w-44"} placeholder="Search action / lead…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search actions" />
-          <select className={inputCls + " w-auto"} value={sp} onChange={(e) => setSp(e.target.value)} aria-label="Owner filter"><option value="">All owners</option>{salespeople.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           <Btn variant="ghost" onClick={() => { setFinding(!finding); setAdding(false); }} data-testid="find-all"><Sparkles size={14} /> Find actions in notes</Btn>
-          <Btn onClick={() => { setAdding(!adding); setFinding(false); }}><Plus size={14} /> Add action</Btn>
+          <Btn onClick={() => { setAdding(!adding); setFinding(false); }} data-testid="create-action"><Plus size={14} /> Create new action</Btn>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-x-3 gap-y-2 mb-3" data-testid="action-filters">
+          <div className="col-span-2 md:col-span-2 xl:col-span-2">
+            <label className={lbl}>Status</label>
+            <div className="flex flex-wrap gap-1.5">{STATUS_ORDER.map((s) => <button key={s} type="button" onClick={() => toggleStatus(s)} data-testid={`status-${s.replace(/\s+/g, "")}`} className={`px-2.5 py-1 rounded text-xs font-semibold border ${statuses.includes(s) ? "text-white border-transparent" : "bg-white text-stone-500 border-stone-300"}`} style={statuses.includes(s) ? { background: STATUS_COL[s] } : undefined}>{STATUS_LBL[s]}</button>)}</div>
+          </div>
+          <div><label className={lbl}>Due date</label><select className={sel} value={dueF} onChange={(e) => { setDueF(e.target.value); setPage(1); }} aria-label="Due filter"><option value="all">Any date</option><option value="overdue">Overdue</option><option value="today">Today</option><option value="week">Next 7 days</option><option value="range">Between dates…</option></select></div>
+          <div><label className={lbl}>Assignee</label><select className={sel} value={sp} onChange={(e) => { setSp(e.target.value); setPage(1); }} aria-label="Assignee filter"><option value="">All</option>{salespeople.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+          <div><label className={lbl}>Type</label><select className={sel} value={kind} onChange={(e) => { setKind(e.target.value); setPage(1); }} aria-label="Type filter"><option value="">All</option>{Object.entries(KIND_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          {dueF === "range" && <><div><label className={lbl}>From</label><input type="date" className={sel} value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} aria-label="Due from" /></div><div><label className={lbl}>To</label><input type="date" className={sel} value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} aria-label="Due to" /></div></>}
+          <div className="col-span-2 md:col-span-2 xl:col-span-2"><label className={lbl}>Search</label>
+            <div className="flex gap-1.5"><input className={sel} placeholder="Action, customer, lead no.…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search actions" /><button type="button" onClick={reset} className="px-2.5 rounded-lg text-white" style={{ background: "#2f3f87" }} aria-label="Reset filters" title="Reset filters" data-testid="reset-filters"><RefreshCw size={14} /></button></div></div>
         </div>
         {msg && <p className="text-xs text-emerald-700 mb-2" data-testid="tracker-msg">{msg}</p>}
-        {finding && <div className="mb-4 border border-indigo-200 bg-indigo-50/40 rounded-xl p-3"><Suggestions leads={activeLeads} acts={acts} actions={actions} profile={profile} scopeLabel="the notes of all open leads" onDone={(n) => { setMsg(`${n} action${n === 1 ? "" : "s"} added from lead notes.`); setFinding(false); load(); }} /></div>}
+        {finding && <div className="mb-4 border border-indigo-200 bg-indigo-50/40 rounded-xl p-3"><Suggestions leads={activeLeads} acts={acts} actions={actions} profile={profile} scopeLabel="the notes of all open leads" onDone={(n) => { setMsg(`${n} action${n === 1 ? "" : "s"} added from the notes.`); setFinding(false); load(); }} /></div>}
         {adding && <AddForm leads={activeLeads} salespeople={salespeople} profile={profile} onSaved={load} onCancel={() => setAdding(false)} />}
-        {shown.map((a) => <Row key={a.id} a={a} lead={leadOf[a.lead_id]} showLead today={today} profile={profile} updates={ups[a.id]} empName={empName(a.assigned_to)} note={notes[a.lead_id]} onChanged={load} />)}
-        {!shown.length && <p className="text-sm text-stone-400 py-3">Nothing here.</p>}
+
+        {/* laptop / desktop: table */}
+        <div className="hidden md:block overflow-x-auto" data-testid="action-table-wrap">
+          <table className="w-full text-sm" data-testid="action-table">
+            <thead><tr className="text-left text-xs">
+              {["#", "Lead no.", "Customer", "Description", "Created by", "Assigned to", "Status", "Due date", "Date completed", ""].map((h) => <th key={h || "x"} className="px-2 py-2 font-semibold whitespace-nowrap">{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {slice.map((a, i) => {
+                const l = leadOf[a.lead_id] || {}; const open = openId === a.id;
+                return [
+                  <tr key={a.id} className="border-b border-stone-100 hover:bg-stone-50 align-top" data-testid="action-row-line">
+                    <td className="px-2 py-2.5 text-stone-500">{(pg - 1) * per + i + 1}</td>
+                    <td className="px-2 py-2.5 font-mono text-xs whitespace-nowrap font-semibold" style={{ color: "#2f3f87" }} data-testid="action-lead-no">{l.lead_number || "—"}</td>
+                    <td className="px-2 py-2.5 font-medium min-w-[9rem]" data-testid="action-customer">{l.company_name || "—"}<div className="text-[10px] font-normal text-stone-400">{l.status}</div></td>
+                    <td className={`px-2 py-2.5 min-w-[14rem] max-w-md ${a.status === "Done" ? "text-stone-500" : ""}`} data-testid="action-desc">{a.action}{a.status === "In Progress" && a.progress ? <span className="text-[11px] text-sky-700"> · {a.progress}%</span> : null}</td>
+                    <td className="px-2 py-2.5 text-stone-600 whitespace-nowrap">{a.created_by_name || "—"}</td>
+                    <td className="px-2 py-2.5 text-stone-600 whitespace-nowrap">{empName(a.assigned_to) || "—"}</td>
+                    <td className="px-2 py-2.5">{chip(a)}</td>
+                    <td className="px-2 py-2.5">{dueCell(a)}</td>
+                    <td className="px-2 py-2.5 text-stone-600 whitespace-nowrap">{a.done_at ? dmyT(a.done_at) : ""}</td>
+                    <td className="px-2 py-2.5"><button type="button" onClick={() => setOpenId(open ? null : a.id)} className="border border-stone-300 rounded px-2 py-0.5 text-stone-600 hover:bg-stone-100" aria-label="Details" aria-expanded={open} data-testid="action-more">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button></td>
+                  </tr>,
+                  open && <tr key={a.id + "d"} className="bg-stone-50/70" data-testid="action-detail"><td colSpan={10} className="px-4 pb-2">{detail(a)}</td></tr>,
+                ];
+              })}
+              {!slice.length && <tr><td colSpan={10} className="px-2 py-8 text-center text-stone-400">Nothing matches these filters.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+
+        {/* phone: one card per action */}
+        <div className="md:hidden space-y-2" data-testid="action-cards">
+          {slice.map((a) => {
+            const l = leadOf[a.lead_id] || {}; const open = openId === a.id;
+            return (
+              <div key={a.id} className="border border-stone-200 rounded-xl p-3" data-testid="action-card">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0"><div className="text-[11px] font-mono font-semibold" style={{ color: "#2f3f87" }}>{l.lead_number || "—"}</div><div className="font-semibold text-sm truncate">{l.company_name || "—"}</div></div>
+                  {chip(a)}
+                </div>
+                <div className={`text-sm mt-1 ${a.status === "Done" ? "text-stone-500" : ""}`}>{a.action}</div>
+                <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-stone-500">
+                  <span>{empName(a.assigned_to) || "No owner"}{a.created_by_name ? ` · by ${a.created_by_name}` : ""}</span>
+                  <span className="flex items-center gap-1.5">Due {dueCell(a)}{a.done_at ? ` · done ${dmyT(a.done_at)}` : ""}</span>
+                </div>
+                <button type="button" onClick={() => setOpenId(open ? null : a.id)} className="mt-1.5 text-xs text-indigo-700 inline-flex items-center gap-1" data-testid="action-more">{open ? "Hide" : "Update / details"} {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
+                {open && <div className="mt-1" data-testid="action-detail">{detail(a)}</div>}
+              </div>
+            );
+          })}
+          {!slice.length && <p className="text-sm text-stone-400 text-center py-6">Nothing matches these filters.</p>}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 flex-wrap mt-3 text-xs text-stone-500">
+          <select className="border border-stone-300 rounded-lg px-2 py-1 bg-white" value={per} onChange={(e) => { setPer(Number(e.target.value)); setPage(1); }} aria-label="Items per page">{[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n} items per page</option>)}</select>
+          <span data-testid="action-count">Showing {shown.length ? (pg - 1) * per + 1 : 0}–{Math.min(pg * per, shown.length)} of {shown.length}</span>
+          <div className="flex gap-1">
+            <button type="button" disabled={pg <= 1} onClick={() => setPage(1)} className="px-2 py-1 rounded border border-stone-200 disabled:opacity-40">First</button>
+            <button type="button" disabled={pg <= 1} onClick={() => setPage(pg - 1)} className="px-2 py-1 rounded border border-stone-200 disabled:opacity-40" aria-label="Previous page">‹</button>
+            <span className="px-2.5 py-1 rounded text-white" style={{ background: "#2f3f87" }}>{pg}</span>
+            <button type="button" disabled={pg >= pages} onClick={() => setPage(pg + 1)} className="px-2 py-1 rounded border border-stone-200 disabled:opacity-40" aria-label="Next page">›</button>
+            <button type="button" disabled={pg >= pages} onClick={() => setPage(pages)} className="px-2 py-1 rounded border border-stone-200 disabled:opacity-40">Last</button>
+          </div>
+        </div>
       </Card>
+
+      <ActionCharts actions={scoped} leadOf={leadOf} empName={empName} today={today} filterText={filterText} onReset={reset}
+        onStatus={(st) => { setStatuses(st); setDueF("all"); setPage(1); }} onOverdue={() => { setStatuses(["Open", "In Progress"]); setDueF("overdue"); setPage(1); }}
+        onToday={() => { setStatuses(["Open", "In Progress"]); setDueF("today"); setPage(1); }} onAssignee={(id) => { setSp(id === "none" ? "" : id); setPage(1); }} onKind={(k) => { setKind(k); setPage(1); }} />
     </div>
   );
 }

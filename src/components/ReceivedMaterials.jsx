@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PackageCheck, BellRing } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card } from "./ui";
+import { Modal } from "./ui";
 import { fmtMoney, todayStr } from "../lib/helpers";
 
 const fmtD = (iso) => { const [y, m, d] = String(iso || "").split("-"); return d ? `${d}/${m}/${y}` : "—"; };
@@ -36,43 +36,62 @@ export default function ReceivedMaterials({ profile }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed]);
 
+  const [open, setOpen] = useState(false);
   if (!allowed || !rows) return null;
   const today = todayStr();
+  const qtyOf = (r) => `${r.received_qty ?? r.quantity ?? "—"}${r.unit ? ` ${r.unit}` : ""}`;
+  if (rows.length === 0) {
+    return <div className="flex items-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800" data-received-materials><PackageCheck size={14} className="mr-2" /> No material received at the factory in the last 3 days.</div>;
+  }
+  // scrolling strip like the alerts; the list is shown twice so the loop has no gap
+  const strip = rows.map((r) => {
+    const short = r.received_qty != null && r.quantity != null && Number(r.received_qty) < Number(r.quantity);
+    return (
+      <span key={r.id} className="inline-flex items-center gap-2 mx-8 whitespace-nowrap">
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+        {r.received_at >= addDays(today, -1) && <b className="bg-white text-emerald-700 text-[10px] rounded px-1.5 py-0.5">NEW</b>}
+        <b>{r.item}</b>{r.size ? ` (${r.size})` : ""} — {qtyOf(r)}{short ? " (short)" : ""}{r.vendor ? ` · ${r.vendor}` : ""} · {fmtD(r.received_at)}
+      </span>
+    );
+  });
   return (
-    <Card className="p-4" data-received-materials>
-      <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-        <h3 className="font-semibold text-sm flex items-center gap-2"><PackageCheck size={16} className="text-emerald-700" /> Materials received at factory <span className="text-xs font-normal text-stone-400">· last 3 days</span></h3>
-        {rows.length > 0 && <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-800">{rows.length} received</span>}
+    <div data-received-materials data-testid="received-ticker">
+      <style>{`
+        @keyframes tp-scroll-recv { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+        .tp-recv-track { display: inline-flex; animation: tp-scroll-recv ${Math.max(25, rows.length * 12)}s linear infinite; }
+        .tp-recv:hover .tp-recv-track { animation-play-state: paused; }
+      `}</style>
+      <div className="flex items-stretch rounded-lg overflow-hidden border border-emerald-700 bg-emerald-600 text-white shadow-sm">
+        <button onClick={() => setOpen(true)} className="flex items-center gap-1.5 bg-emerald-800 px-3 py-2 text-xs font-bold whitespace-nowrap hover:bg-emerald-900" title="Open the full list">
+          <PackageCheck size={14} /> <span className="hidden sm:inline">MATERIAL RECEIVED</span><span className="sm:hidden">RECEIVED</span> · {rows.length}
+        </button>
+        <div className="tp-recv flex-1 overflow-hidden py-2 text-sm cursor-pointer" onClick={() => setOpen(true)}>
+          <div className="tp-recv-track">{strip}{strip}</div>
+        </div>
       </div>
       {fresh && (
-        <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
           <span className="flex items-center gap-2"><BellRing size={15} /> Just received at the factory: <b>{fresh}</b></span>
           <button onClick={() => setFresh(null)} className="text-xs text-emerald-800 underline">Dismiss</button>
         </div>
       )}
-      {rows.length === 0 ? (
-        <p className="text-sm text-stone-400">Nothing received in the last 3 days.</p>
-      ) : (
-        <ul className="divide-y divide-stone-100" data-testid="received-list">
-          {rows.map((r) => {
-            const isNew = r.received_at >= addDays(today, -1);
-            const short = r.received_qty != null && r.quantity != null && Number(r.received_qty) < Number(r.quantity);
-            return (
-              <li key={r.id} className="py-2 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="font-medium text-sm">{r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}{isNew && <span className="ml-1.5 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">New</span>}</div>
-                  <div className="text-[11px] text-stone-500">{r.category}{r.vendor ? ` · ${r.vendor}` : ""}</div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className={`font-mono text-sm ${short ? "text-amber-700 font-semibold" : ""}`}>{r.received_qty ?? r.quantity ?? "—"} {r.unit || ""}{short ? <span className="text-[10px] font-sans"> short</span> : null}</div>
-                  <div className="text-[11px] text-stone-400">{fmtD(r.received_at)}</div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+      {open && (
+        <Modal title={`Material received at the factory — last 3 days (${rows.length})`} onClose={() => setOpen(false)}>
+          <ul className="divide-y divide-stone-100" data-testid="received-list">
+            {rows.map((r) => {
+              const short = r.received_qty != null && r.quantity != null && Number(r.received_qty) < Number(r.quantity);
+              return (
+                <li key={r.id} className="py-2 flex items-start justify-between gap-3">
+                  <div className="min-w-0"><div className="font-medium text-sm">{r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}</div>
+                    <div className="text-[11px] text-stone-500">{r.category}{r.vendor ? ` · ${r.vendor}` : ""}</div></div>
+                  <div className="text-right shrink-0"><div className={`font-mono text-sm ${short ? "text-amber-700 font-semibold" : ""}`}>{qtyOf(r)}{short ? <span className="text-[10px] font-sans"> short</span> : null}</div><div className="text-[11px] text-stone-400">{fmtD(r.received_at)}</div></div>
+                </li>
+              );
+            })}
+          </ul>
+        </Modal>
       )}
-    </Card>
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@ import { Plus, Trash2, Shirt } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import EstimateFabrics from "./EstimateFabrics";
+import EstimateCosts from "./EstimateCosts";
 import { GARMENTS, customDressTypes, dressKey } from "../lib/estimate";
 
 // CRM & Sales → Material: the fabric types you sell (Mars, NJS, Locosto …), their colours and the fabric price for each dress type
@@ -36,7 +37,7 @@ export default function Materials({ profile }) {
     if (GARMENTS.some(([, t]) => t.toLowerCase() === label.toLowerCase()) || custom.some((d) => d.key === key)) return setMsg(`${label} already exists.`);
     const costs = { ...(settings.garment_costs || {}), [key]: { ...(settings.garment_costs?.[nd.like] || {}) } }; // starts from the cost sheet of the garment it is like
     await saveTypes([...custom, { key, label, like: nd.like, kg: Number(nd.kg) || 0, m: Number(nd.m) || 0 }], costs);
-    setMsg(`${label} added — set its stitching and other costs in Estimate Rates, and its fabric price on each material below.`); setNd({ label: "", like: "skirt", kg: "", m: "" });
+    setMsg(`${label} added — set its stitching and other costs in “Cost per piece” below, and its fabric price on each material above.`); setNd({ label: "", like: "skirt", kg: "", m: "" });
   };
   const del = async (d) => {
     if (!confirm(`Remove the dress type ${d.label}? Saved estimates keep their prices.`)) return;
@@ -72,6 +73,7 @@ export default function Materials({ profile }) {
         )}
         {msg && <p className="text-xs text-indigo-700">{msg}</p>}
       </Card>
+      <EstimateCosts profile={profile} settings={settings} onSaved={load} />
     </div>
   );
 }

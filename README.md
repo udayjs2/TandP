@@ -1396,3 +1396,10 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - **Purchase Requests:** every request has a number (PR-0001 …) shown in the table, in the details popup title, in Approvals and searchable. The left pane uses the app navy.
 - **CRM & Sales → Material (new tab):** add fabric types (Mars, NJS, Locosto …) with vendor, colours, rate per kg / metre and a fabric price for each dress type. Add your own dress types (e.g. Frock) — each gets a price column here and a cost column in Estimate Rates.
 - **Price Estimate:** each line has a “Fabric from” switch — **Inventory** or **Material** — and the fabric list shows only that source. Dress types added in Material appear in the Garment list.
+
+## v168 — Cost settings in Material, material ticker, new Action Tracker (no migration)
+
+- **CRM & Sales → Material** now also holds “Cost per piece, by garment (₹)” and “Extras, fabric per piece & margins” (moved from Inventory & Procurement → Estimate Rates, which keeps only the fabric rates).
+- **Dashboard:** “Material received at the factory” is a scrolling strip like the alerts (green). Click it for the full list. Pauses on hover.
+- **Action Tracker** redesigned: filter row (status chips To Do / In Progress / Done / Can’t Do, due date, assignee, type, search), table with Lead no., Customer, Description, Created by, Assigned to, Status, Due date (overdue highlighted), Date completed, page size + pager. The ⌄ button opens the same update / complete / edit / delete panel as before. On phones each action is a card.
+- **Overview charts under the table:** Data filters tile, rings (Completed, Open, Overdue, Due today), actions by month with number of assignees, by type, by lead stage, open actions by due date, leaderboard. Click a ring or bar to filter the table.

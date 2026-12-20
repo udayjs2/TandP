@@ -116,6 +116,7 @@ export default function Dashboard({ profile }) {
   return (
     <div className="space-y-6">
       <AlertTicker profile={profile} />
+      <ReceivedMaterials profile={profile} />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Employees" value={stats.employeeCount} icon={Users} />
         <StatCard
@@ -148,7 +149,6 @@ export default function Dashboard({ profile }) {
             </>
           )}
         </Card>
-        <ReceivedMaterials profile={profile} />
       </div>
 
       <Card className="p-4">
