@@ -1425,3 +1425,8 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 
 ## v172 — Morning report lists every open action (no migration)
 - Section 8 (CRM & Sales — action tracker) now lists **all open actions** (To Do + In Progress) in the same table as the Action Tracker printout: #, Lead no., Customer, Action, Assigned to, Status, Due (with days late), Done / reason column to fill in. Per-person counts stay above the table.
+
+## v173 — Admin-only "Force close" for old orders (migration_116)
+- Orders → **Force close…** (visible to role Admin only; HR/GM/PM do not see it and the database refuses them). Opens a box that requires remarks (min 5 characters), then sets the order to **Completed** without QC approval, dispatch approval or the late-order RCA.
+- Stored on the order: `force_closed`, `force_close_remarks`, `force_closed_by`, `force_closed_at`; the order row shows "Force closed by … on …: remarks".
+- QC and dispatch fields are left untouched (not faked as approved). Run `supabase/migration_116.sql` first.

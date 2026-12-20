@@ -41,6 +41,7 @@ export default function Orders({ profile }) {
   const [rcaOrder, setRcaOrder] = useState(null); // { order, nextStatus }
   const [view, setView] = useState("active"); // active | completed | master
   const [rejectOrder, setRejectOrder] = useState(null);
+  const [forceOrder, setForceOrder] = useState(null);
   const [q, setQ] = useState("");
   const [monthF, setMonthF] = useState(""); // "" = all months, else YYYY-MM (by order date)
   const [sortKey, setSortKey] = useState("date");
@@ -366,6 +367,12 @@ export default function Orders({ profile }) {
                             ⚠ Update the delivery details — {unsentPieces(o).sent} of {unsentPieces(o).ordered} pieces logged
                           </button>
                         )}
+                        {profile?.role === "admin" && o.status !== "Completed" && (
+                          <button onClick={() => setForceOrder(o)} data-testid="btn-force-close" className="mt-1.5 block text-[10px] font-medium rounded px-2 py-0.5 border border-stone-400 text-stone-700 hover:bg-stone-100" title="Admin only: close an old order that was dispatched before the software was used">Force close…</button>
+                        )}
+                        {o.force_closed && (
+                          <div className="mt-1.5 text-[10px] leading-tight rounded px-2 py-1 bg-stone-100 text-stone-700 border border-stone-300 max-w-[16rem] whitespace-normal" data-testid="force-note"><b>Force closed</b> by {o.force_closed_by || "Admin"}{o.force_closed_at ? ` on ${String(o.force_closed_at).slice(0, 10).split("-").reverse().join("-")}` : ""}: {o.force_close_remarks}</div>
+                        )}
                         {o.status === "Shipped" && (
                           <div className="flex gap-1 mt-1.5 flex-wrap">
                             <button onClick={() => { if (window.confirm(`Mark ${o.order_number} as delivered to the customer? It will move to Completed.`)) setStatus(o.id, "Completed"); }} className="text-[10px] font-medium rounded px-2 py-0.5 bg-emerald-600 text-white hover:bg-emerald-700">Mark delivered</button>
@@ -492,6 +499,7 @@ export default function Orders({ profile }) {
       {modal && <OrderModal order={modal} rcaBlocked={!!modal.id && needsRca(modal)} onClose={() => setModal(null)} onSave={save} count={orders.length} canLinkSales={["admin", "hr", "gm", "pm", "sales_manager"].includes(profile?.role)} isAdmin={profile?.role === "admin"} />}
       {progressOrder && <ProgressModal order={progressOrder} onClose={() => setProgressOrder(null)} profile={profile} />}
       {deliveryOrder && <DeliveryModal order={deliveryOrder} onClose={() => setDeliveryOrder(null)} profile={profile} />}
+      {forceOrder && profile?.role === "admin" && <ForceCloseModal order={forceOrder} onClose={() => setForceOrder(null)} onDone={() => { setForceOrder(null); load(); }} />}
       {rejectOrder && <CustomerRejectModal order={rejectOrder} onClose={() => setRejectOrder(null)} onDone={() => { setRejectOrder(null); load(); }} />}
       {trackOrder && <TrackingLinkModal order={trackOrder} onClose={() => setTrackOrder(null)} />}
       {laborOrder && <LaborModal order={laborOrder} onClose={() => setLaborOrder(null)} />}
@@ -1089,6 +1097,34 @@ function CustomerRejectModal({ order, onClose, onDone }) {
         <div className="flex justify-end gap-2 mt-3">
           <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
           <Btn type="submit" disabled={saving || reason.trim().length < 3}>{saving ? "Saving…" : "Mark Rejected by Customer"}</Btn>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ForceCloseModal({ order, onClose, onDone }) {
+  const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (remarks.trim().length < 5) return;
+    setSaving(true);
+    const { data, error } = await supabase.rpc("force_close_order", { p_order_id: order.id, p_remarks: remarks });
+    setSaving(false);
+    if (error || data?.ok === false) return alert(`Couldn't close the order:\n${error?.message || data?.error}`);
+    onDone();
+  };
+  return (
+    <Modal title={`Force close — ${order.order_number}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="text-sm text-stone-600 mb-3">This moves the order straight to <b>Completed</b> <b>without QC approval, dispatch approval or a delay RCA</b>. Use it only for orders that were dispatched before the software was in use. Your name, the date and the remarks are kept on the order.</p>
+        <Field label="Why is this order being force closed? (required)">
+          <textarea required autoFocus rows={3} className={inputCls} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. Created before the software went live; all goods were delivered in October 2026" data-testid="force-remarks" />
+        </Field>
+        <div className="flex justify-end gap-2 mt-3">
+          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+          <Btn type="submit" disabled={saving || remarks.trim().length < 5} data-testid="force-save">{saving ? "Closing…" : "Force close order"}</Btn>
         </div>
       </form>
     </Modal>
