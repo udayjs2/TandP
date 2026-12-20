@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Check, RotateCcw, Pencil, Trash2, X, ListChecks, Sparkles, MessageSquarePlus, ChevronDown, ChevronUp, RefreshCw, Printer, Ban } from "lucide-react";
+import { Plus, Check, RotateCcw, Pencil, Trash2, X, ListChecks, Sparkles, MessageSquarePlus, ChevronDown, ChevronUp, RefreshCw, Printer, Ban, UserRoundCog } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
@@ -26,11 +26,20 @@ function dueInfo(a, today) {
   return { text: `Due ${dmy(a.due_date)}`, cls: "bg-sky-100 text-sky-800" };
 }
 
-function Row({ a, lead, empName, note, updates, onChanged, showLead, today, profile }) {
+function Row({ a, lead, empName, note, updates, onChanged, showLead, today, profile, salespeople = [] }) {
   const [mode, setMode] = useState(null); // "update" | "done" | "edit"
   const [hist, setHist] = useState(false);
   const [u, setU] = useState({ note: "", progress: String(a.progress || 0) });
   const [outcome, setOutcome] = useState("");
+  const [newOwner, setNewOwner] = useState(a.assigned_to || "");
+  const reassign = async () => {
+    if (newOwner === (a.assigned_to || "")) return setErr("Pick a different salesperson.");
+    const who = salespeople.find((x) => x.id === newOwner)?.name || "nobody";
+    const { error } = await supabase.from("lead_actions").update({ assigned_to: newOwner || null }).eq("id", a.id);
+    if (error) return setErr(error.message);
+    await supabase.from("lead_action_updates").insert({ action_id: a.id, note: `Reassigned from ${empName || "nobody"} to ${who}`, progress: a.progress || 0, created_by_name: profile?.name || null });
+    setMode(null); setErr(""); onChanged();
+  };
   const [f, setF] = useState({ action: a.action, due: a.due_date || "" });
   const [err, setErr] = useState("");
   const di = dueInfo(a, today);
@@ -80,6 +89,7 @@ function Row({ a, lead, empName, note, updates, onChanged, showLead, today, prof
               <Btn variant="ghost" onClick={() => setMode(mode === "update" ? null : "update")} data-testid="btn-update"><MessageSquarePlus size={13} /> Update</Btn>
               <Btn variant="ghost" onClick={() => setMode(mode === "done" ? null : "done")}><Check size={13} /> Complete</Btn>
               <Btn variant="ghost" onClick={() => setMode(mode === "cant" ? null : "cant")} data-testid="btn-cant"><Ban size={13} /> Can't do</Btn>
+              {salespeople.length > 0 && <Btn variant="ghost" onClick={() => { setNewOwner(a.assigned_to || ""); setMode(mode === "reassign" ? null : "reassign"); }} data-testid="btn-reassign"><UserRoundCog size={13} /> Reassign</Btn>}
             </> : <Btn variant="ghost" onClick={() => patch(a.status === "Cancelled" ? { status: "Open", progress: 0, outcome: null } : { status: "In Progress", progress: 75, outcome: null })}><RotateCcw size={13} /> Reopen</Btn>}
             <button className="text-stone-400 hover:text-indigo-700 p-1" onClick={() => { setF({ action: a.action, due: a.due_date || "" }); setMode("edit"); }} aria-label="Edit action"><Pencil size={14} /></button>
             <button className="text-stone-400 hover:text-rose-600 p-1" onClick={del} aria-label="Delete action"><Trash2 size={14} /></button>
@@ -97,6 +107,13 @@ function Row({ a, lead, empName, note, updates, onChanged, showLead, today, prof
         <div className="flex gap-2 mt-2 flex-wrap items-center">
           <input className={inputCls + " flex-1 min-w-[12rem]"} placeholder="Result / how it ended (optional)" value={outcome} onChange={(e) => setOutcome(e.target.value)} aria-label="Outcome" data-testid="action-outcome" />
           <Btn onClick={complete}>Mark completed</Btn>
+        </div>
+      )}
+      {mode === "reassign" && (
+        <div className="flex gap-2 mt-2 flex-wrap items-center" data-testid="reassign-form">
+          <span className="text-xs text-stone-500">Now with <b>{empName || "nobody"}</b> — move to</span>
+          <select className={inputCls + " w-auto min-w-[10rem]"} value={newOwner} onChange={(e) => setNewOwner(e.target.value)} aria-label="New owner" data-testid="reassign-select"><option value="">Nobody</option>{salespeople.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          <Btn onClick={reassign} data-testid="reassign-save">Reassign</Btn>
         </div>
       )}
       {mode === "cant" && (
@@ -224,7 +241,7 @@ export function LeadActions({ lead, profile, salespeople, onChanged }) {
       {finding && <div className="mb-3"><Suggestions leads={[lead]} acts={acts} actions={rows} profile={profile} scopeLabel="this lead's notes" onDone={(n) => { setMsg(`${n} action${n === 1 ? "" : "s"} added from the notes.`); setFinding(false); changed(); }} /></div>}
       {adding && <AddForm lead={lead} salespeople={salespeople} profile={profile} onSaved={() => { load(); }} onCancel={() => setAdding(false)} />}
       <div className="border border-stone-200 rounded-lg px-3">
-        {sorted.map((a) => <Row key={a.id} a={a} today={today} profile={profile} updates={ups[a.id]} empName={salespeople.find((s) => s.id === a.assigned_to)?.name} onChanged={changed} />)}
+        {sorted.map((a) => <Row key={a.id} a={a} salespeople={salespeople} today={today} profile={profile} updates={ups[a.id]} empName={salespeople.find((s) => s.id === a.assigned_to)?.name} onChanged={changed} />)}
         {!sorted.length && <p className="text-xs text-stone-400 py-2">No actions yet. Use “Find actions in notes”, or a follow-up date on a logged visit adds one automatically.</p>}
       </div>
     </div>
@@ -257,6 +274,7 @@ export default function ActionTracker({ profile }) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [printing, setPrinting] = useState(false);
+  const [bulk, setBulk] = useState(null); // { from, to }
   const [biz, setBiz] = useState({});
   useEffect(() => { supabase.from("settings").select("*").eq("id", 1).maybeSingle().then(({ data }) => setBiz(data || {})); }, []);
 
@@ -312,7 +330,7 @@ export default function ActionTracker({ profile }) {
   ].filter(Boolean).map((x, i) => <div key={i}>{x}</div>);
   const chip = (a) => <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold text-white whitespace-nowrap" style={{ background: STATUS_COL[a.status] }} data-testid="action-state">{STATUS_LBL[a.status]}</span>;
   const dueCell = (a) => { const late = isOpen(a) && a.due_date && a.due_date < today; return a.due_date ? <span className={`inline-block px-2 py-0.5 rounded text-[11px] whitespace-nowrap ${late ? "bg-amber-400 text-white font-semibold" : "text-stone-700"}`} data-testid="action-due">{dmy(a.due_date)}</span> : <span className="text-stone-400">—</span>; };
-  const detail = (a) => <Row a={a} lead={leadOf[a.lead_id]} showLead today={today} profile={profile} updates={ups[a.id]} empName={empName(a.assigned_to)} note={notes[a.lead_id]} onChanged={load} />;
+  const detail = (a) => <Row a={a} salespeople={salespeople} lead={leadOf[a.lead_id]} showLead today={today} profile={profile} updates={ups[a.id]} empName={empName(a.assigned_to)} note={notes[a.lead_id]} onChanged={load} />;
   const sel = "border border-stone-300 rounded-lg px-2 py-1.5 text-sm bg-white w-full";
   const lbl = "block text-[11px] font-semibold text-stone-500 mb-0.5";
 
@@ -323,6 +341,7 @@ export default function ActionTracker({ profile }) {
         <div className="flex items-center gap-2 flex-wrap mb-3">
           <div className="font-semibold flex items-center gap-1.5 mr-2" style={{ color: "#2f3f87" }}><ListChecks size={16} /> Actions</div>
           <div className="flex-1" />
+          <Btn variant="ghost" onClick={() => setBulk(bulk ? null : { from: sp || "", to: "" })} data-testid="bulk-reassign"><UserRoundCog size={14} /> Reassign actions</Btn>
           <Btn variant="ghost" onClick={() => setPrinting(true)} data-testid="print-actions"><Printer size={14} /> Print</Btn>
           <Btn variant="ghost" onClick={() => { setFinding(!finding); setAdding(false); }} data-testid="find-all"><Sparkles size={14} /> Find actions in notes</Btn>
           <Btn onClick={() => { setAdding(!adding); setFinding(false); }} data-testid="create-action"><Plus size={14} /> Create new action</Btn>
@@ -340,6 +359,23 @@ export default function ActionTracker({ profile }) {
             <div className="flex gap-1.5"><input className={sel} placeholder="Action, customer, lead no.…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search actions" /><button type="button" onClick={reset} className="px-2.5 rounded-lg text-white" style={{ background: "#2f3f87" }} aria-label="Reset filters" title="Reset filters" data-testid="reset-filters"><RefreshCw size={14} /></button></div></div>
         </div>
         {msg && <p className="text-xs text-emerald-700 mb-2" data-testid="tracker-msg">{msg}</p>}
+        {bulk && (() => {
+          const ids = actions.filter(isOpen).filter((a) => (bulk.from === "none" ? !a.assigned_to : a.assigned_to === bulk.from)).map((a) => a.id);
+          const go = async () => {
+            if (!bulk.from) return setMsg("Choose whose open actions to move."); if (bulk.to === bulk.from) return setMsg("Choose a different salesperson to move them to.");
+            const { error } = await supabase.from("lead_actions").update({ assigned_to: bulk.to || null }).in("id", ids);
+            if (error) return setMsg(error.message);
+            setMsg(`${ids.length} open action${ids.length === 1 ? "" : "s"} moved to ${empName(bulk.to) || "nobody"}.`); setBulk(null); load();
+          };
+          return (
+            <div className="mb-3 border border-indigo-200 bg-indigo-50/40 rounded-xl p-3 flex flex-wrap gap-2 items-end" data-testid="bulk-form">
+              <div><label className={lbl}>Move all open actions of</label><select className={sel} value={bulk.from} onChange={(e) => setBulk({ ...bulk, from: e.target.value })} aria-label="From salesperson"><option value="">Choose…</option><option value="none">Not assigned</option>{salespeople.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+              <div><label className={lbl}>to</label><select className={sel} value={bulk.to} onChange={(e) => setBulk({ ...bulk, to: e.target.value })} aria-label="To salesperson"><option value="">Nobody</option>{salespeople.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+              <Btn onClick={go} disabled={!ids.length} data-testid="bulk-go">Move {ids.length} action{ids.length === 1 ? "" : "s"}</Btn>
+              <Btn variant="ghost" onClick={() => setBulk(null)}>Cancel</Btn>
+            </div>
+          );
+        })()}
         {finding && <div className="mb-4 border border-indigo-200 bg-indigo-50/40 rounded-xl p-3"><Suggestions leads={activeLeads} acts={acts} actions={actions} profile={profile} scopeLabel="the notes of all open leads" onDone={(n) => { setMsg(`${n} action${n === 1 ? "" : "s"} added from the notes.`); setFinding(false); load(); }} /></div>}
         {adding && <AddForm leads={activeLeads} salespeople={salespeople} profile={profile} onSaved={load} onCancel={() => setAdding(false)} />}
 

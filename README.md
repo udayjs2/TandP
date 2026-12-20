@@ -1416,3 +1416,9 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 
 - **Print** button in the Action Tracker prints the list exactly as filtered on screen (all pages of it), with the company letterhead, the filters used, and columns Lead no., Customer, Action, Assigned to, Status, Due, Done date / Can’t-do reason.
 - **Can’t do:** open an action (arrow) → “Can’t do” → write the reason → it moves to the Can’t Do status (orange) and drops out of the default To Do / In Progress list. The reason shows on the action and on the printout. “Reopen” puts it back to To Do.
+
+## v171 — Action reassign + Morning meeting report (no migration)
+- **Action Tracker:** an open action can be reassigned from one salesperson to another (Reassign button on the action); a note "Reassigned from X to Y" is added to its history. "Reassign actions" in the toolbar moves all open actions of one person (or unassigned) to another.
+- **Dashboard → Morning meeting report** (admin / HR / GM / PM): one click gathers live data and opens a printable A4 report: open orders by stage (Not Started, Cutting, Stitching, Finishing, Ironing), escalated and late orders, cutting vs stitching mismatches, approvals pending, quality pending approval, yesterday's pieces and orders vs the day before and the same day last week, purchase requests by status, CRM action tracker (overdue / today / next 7 days / per person), and blank lines for meeting notes.
+- Mismatch rules (heuristic): stitched > cut; output with no cutting entry; cut short of order once in Stitching+; cut > 5% over order; size completed > cut.
+- Files: `src/components/MorningReport.jsx`, `src/lib/morningReport.js`, `ActionTracker.jsx`, `Dashboard.jsx`.
