@@ -1422,3 +1422,6 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - **Dashboard → Morning meeting report** (admin / HR / GM / PM): one click gathers live data and opens a printable A4 report: open orders by stage (Not Started, Cutting, Stitching, Finishing, Ironing), escalated and late orders, cutting vs stitching mismatches, approvals pending, quality pending approval, yesterday's pieces and orders vs the day before and the same day last week, purchase requests by status, CRM action tracker (overdue / today / next 7 days / per person), and blank lines for meeting notes.
 - Mismatch rules (heuristic): stitched > cut; output with no cutting entry; cut short of order once in Stitching+; cut > 5% over order; size completed > cut.
 - Files: `src/components/MorningReport.jsx`, `src/lib/morningReport.js`, `ActionTracker.jsx`, `Dashboard.jsx`.
+
+## v172 — Morning report lists every open action (no migration)
+- Section 8 (CRM & Sales — action tracker) now lists **all open actions** (To Do + In Progress) in the same table as the Action Tracker printout: #, Lead no., Customer, Action, Assigned to, Status, Due (with days late), Done / reason column to fill in. Per-person counts stay above the table.

@@ -100,6 +100,7 @@ export function buildMorningReport(raw, today) {
     today: openAct.filter((a) => a.due_date === today).map(mapA),
     week: openAct.filter((a) => a.due_date && a.due_date > today && a.due_date <= addDays(today, 7)).map(mapA).sort(sortDue),
     open: openAct.length,
+    all: openAct.map(mapA).sort((a, b) => (a.status === b.status ? 0 : a.status === "In Progress" ? -1 : 1) || sortDue(a, b)),
   };
   const who = {}; openAct.forEach((a) => { const n = emp[a.assigned_to] || "Not assigned"; const w = (who[n] = who[n] || { name: n, open: 0, overdue: 0 }); w.open++; if (a.due_date && a.due_date < today) w.overdue++; });
   actions.byPerson = Object.values(who).sort((a, b) => b.overdue - a.overdue || b.open - a.open);

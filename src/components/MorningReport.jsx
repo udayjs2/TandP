@@ -84,11 +84,7 @@ export function MorningReportSheet({ r, biz, generatedAt, notes, onClose }) {
           </Sec>
           <Sec n={8} title="CRM & Sales — action tracker" count={`${r.actions.open} open · ${r.actions.overdue.length} overdue · ${r.actions.today.length} due today`}>
             {r.actions.byPerson.length > 0 && <Tbl head={["Salesperson", "Open actions", "Overdue"]} right={[1, 2]} rows={r.actions.byPerson.map((p) => [p.name, p.open, p.overdue])} />}
-            {[["Overdue", r.actions.overdue], ["Due today", r.actions.today], ["Next 7 days", r.actions.week]].map(([t, list]) => list.length > 0 && (
-              <div key={t}><div className="text-[11px] font-semibold mb-0.5">{t} ({list.length})</div>
-                <Tbl head={["Lead", "Customer", "Action", "Assigned to", "Due", "Status"]} rows={list.map((a) => [a.lead, a.customer, a.action, a.who, dmy(a.due) + (a.late ? ` (${a.late} d late)` : ""), a.status])} /></div>
-            ))}
-            {!r.actions.overdue.length && !r.actions.today.length && !r.actions.week.length && <Empty>No actions due in the next 7 days.</Empty>}
+            {r.actions.all.length ? <Tbl head={["#", "Lead no.", "Customer", "Action", "Assigned to", "Status", "Due", "Done / reason"]} rows={r.actions.all.map((a, i) => [i + 1, a.lead, a.customer, a.action, a.who, a.status, a.due ? <span key="d">{dmy(a.due)}{a.late ? <b className="text-rose-700"> ({a.late} d late)</b> : null}</span> : "—", ""])} /> : <Empty>No open actions.</Empty>}
           </Sec>
           <Sec n={9} title="Decisions and notes from the meeting">
             {[0, 1, 2, 3, 4].map((i) => <div key={i} className="border-b border-stone-400 h-6" />)}
