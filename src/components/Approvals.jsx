@@ -66,7 +66,7 @@ export default function Approvals({ profile }) {
       const mine = (role === "gm" && !r.gm_approved_at) || (role === "admin") || (role === "hr" && r.finance_approved_at && !r.admin_approved_at); // the Admin can approve at any stage
       if (!mine) return;
       out.push({
-        key: "p" + r.id, type: "purchase", when: r.created_at, title: `${r.category}: ${r.item}`,
+        key: "p" + r.id, type: "purchase", when: r.created_at, title: `${r.request_no ? `PR-${String(r.request_no).padStart(4, "0")} · ` : ""}${r.category}: ${r.item}`,
         detail: `${fmtMoney(r.amount)}${r.vendor ? ` · ${r.vendor}` : ""} · requested by ${r.requested_by_name || "—"}${r.notes ? ` · ${r.notes}` : ""}`,
         approve: () => supabase.rpc("approve_purchase_request", { p_id: r.id }),
         reject: async () => { const reason = window.prompt("Reason for rejecting (optional):"); if (reason === null) return { cancelled: true }; return supabase.rpc("reject_purchase_request", { p_id: r.id, p_reason: reason || null }); },

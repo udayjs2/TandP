@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Plus, Trash2, Save, Pencil, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
-import { GARMENTS } from "../lib/estimate";
+import { garmentsOf } from "../lib/estimate";
 
 // CRM & Sales → Price Estimate → "Fabrics & colours": the fabrics from the vendors' swatch books, the colours each comes in,
 // and either a rate per kg / metre or a fixed fabric cost per piece for each garment.
 const blank = () => ({ id: null, name: "", vendor: "", unit: "kg", rate: "", colors: "", piece: {} });
 const splitColors = (t) => [...new Set(String(t || "").split(/[,\n;]+/).map((x) => x.trim()).filter(Boolean))];
 
-export default function EstimateFabrics({ profile, fabrics, onChanged }) {
+export default function EstimateFabrics({ profile, fabrics, settings, onChanged }) {
+  const GARMENTS = garmentsOf(settings);
   const [f, setF] = useState(blank());
   const [msg, setMsg] = useState("");
   const swatch = (fabrics || []).filter((x) => x.source === "swatch");
@@ -57,7 +58,7 @@ export default function EstimateFabrics({ profile, fabrics, onChanged }) {
           <Field label="Vendor (optional)"><input className={inputCls} value={f.vendor} onChange={(e) => setF({ ...f, vendor: e.target.value })} /></Field>
           <Field label="Colours available (comma separated)"><input className={inputCls} value={f.colors} onChange={(e) => setF({ ...f, colors: e.target.value })} placeholder="Navy, Sky blue, Maroon" data-testid="fab-colors" /></Field>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-x-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-x-3">
           <Field label="Rate ₹"><input className={inputCls} inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></Field>
           <Field label="per"><select className={inputCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}><option value="kg">kg</option><option value="m">metre</option></select></Field>
           {GARMENTS.map(([g, t]) => <Field key={g} label={`${t}: fabric ₹ / piece`}><input className={inputCls} inputMode="decimal" value={f.piece[g] ?? ""} onChange={(e) => setF({ ...f, piece: { ...f.piece, [g]: e.target.value } })} aria-label={`Fabric cost per ${t}`} data-testid={`fab-piece-${g}`} /></Field>)}

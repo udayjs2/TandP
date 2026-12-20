@@ -3,7 +3,7 @@ import { Plus, Trash2, Save } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import { fmtMoney } from "../lib/helpers";
-import { GARMENTS, COST_ITEMS } from "../lib/estimate";
+import { garmentsOf, COST_ITEMS } from "../lib/estimate";
 
 // Inventory & Procurement → Estimate Rates: the fabric rates and cost items the CRM price estimate uses.
 const COST_FIELDS = [
@@ -33,7 +33,7 @@ export default function EstimateRates({ profile }) {
   const saveSettings = async () => {
     const row = { id: 1, updated_at: new Date().toISOString(), updated_by: profile?.name || null };
     COST_FIELDS.forEach(([k]) => { row[k] = Number(s[k]) || 0; });
-    row.garment_costs = Object.fromEntries(GARMENTS.map(([g]) => [g, Object.fromEntries(COST_ITEMS.map(([k]) => [k, Number(gc[g]?.[k]) || 0]))]));
+    row.garment_costs = Object.fromEntries(garmentsOf(s).map(([g]) => [g, Object.fromEntries(COST_ITEMS.map(([k]) => [k, Number(gc[g]?.[k]) || 0]))]));
     const { error } = await supabase.from("estimate_settings").upsert(row);
     setMsg(error ? error.message : "Cost settings saved."); if (!error) load();
   };
@@ -89,11 +89,11 @@ export default function EstimateRates({ profile }) {
         <p className="text-[11px] text-stone-500 mb-2">From your cost sheets: stitching, printing, elastic, drawcord, collar &amp; cuff, accessories, power bill and transport for each garment. The fabric cost is added separately from the fabric chosen in the estimate.</p>
         <div className="overflow-x-auto mb-4">
           <table className="text-sm" data-testid="garment-costs">
-            <thead><tr><th className="text-left pr-3 py-1 text-xs text-stone-500">Item</th>{GARMENTS.map(([g, t]) => <th key={g} className="px-1 py-1 text-xs text-stone-500 text-left">{t}</th>)}</tr></thead>
+            <thead><tr><th className="text-left pr-3 py-1 text-xs text-stone-500">Item</th>{garmentsOf(s).map(([g, t]) => <th key={g} className="px-1 py-1 text-xs text-stone-500 text-left">{t}</th>)}</tr></thead>
             <tbody>
               {COST_ITEMS.map(([k, l]) => (
                 <tr key={k}><td className="pr-3 py-0.5 whitespace-nowrap">{l}</td>
-                  {GARMENTS.map(([g, t]) => <td key={g} className="px-1 py-0.5"><input className={inputCls + " w-20"} inputMode="decimal" disabled={!canEdit} value={gc[g]?.[k] ?? ""} onChange={(e) => setGc({ ...gc, [g]: { ...(gc[g] || {}), [k]: e.target.value } })} aria-label={`${l} for ${t}`} data-testid={`gc-${g}-${k}`} /></td>)}
+                  {garmentsOf(s).map(([g, t]) => <td key={g} className="px-1 py-0.5"><input className={inputCls + " w-20"} inputMode="decimal" disabled={!canEdit} value={gc[g]?.[k] ?? ""} onChange={(e) => setGc({ ...gc, [g]: { ...(gc[g] || {}), [k]: e.target.value } })} aria-label={`${l} for ${t}`} data-testid={`gc-${g}-${k}`} /></td>)}
                 </tr>
               ))}
             </tbody>

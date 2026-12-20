@@ -1386,3 +1386,13 @@ The first-piece inspection no longer asks pant questions for every non-T-shirt i
 
 **Purchase Requests**
 - New layout: left pane (Pending / Awaiting delivery / Received / Rejected / All with counts), table list, and **View Details** opening a popup with the same approval chain (GM → Finance → Admin), payment, invoice, dispatch and receive steps. The approval logic is unchanged.
+
+## v167 — Dashboard, full-width screens, purchase request numbers, Material module (migration_115)
+
+Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a sequence — existing requests are numbered oldest first — and `estimate_settings.dress_types`).
+
+- **Dashboard:** “Materials received at factory” now sits beside “Sales this month” and shows only the material details (item, category, vendor, quantity received, date).
+- **Full screen:** the app no longer stops at a fixed width; header and pages use the whole window.
+- **Purchase Requests:** every request has a number (PR-0001 …) shown in the table, in the details popup title, in Approvals and searchable. The left pane uses the app navy.
+- **CRM & Sales → Material (new tab):** add fabric types (Mars, NJS, Locosto …) with vendor, colours, rate per kg / metre and a fabric price for each dress type. Add your own dress types (e.g. Frock) — each gets a price column here and a cost column in Estimate Rates.
+- **Price Estimate:** each line has a “Fabric from” switch — **Inventory** or **Material** — and the fabric list shows only that source. Dress types added in Material appear in the Garment list.

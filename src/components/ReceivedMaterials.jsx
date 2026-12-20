@@ -51,39 +51,26 @@ export default function ReceivedMaterials({ profile }) {
         </div>
       )}
       {rows.length === 0 ? (
-        <p className="text-sm text-stone-400">Nothing received in the last 3 days. Received items show here for 3 days.</p>
+        <p className="text-sm text-stone-400">Nothing received in the last 3 days.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[720px]">
-            <thead>
-              <tr className="text-left text-[11px] uppercase text-stone-500 border-b border-stone-200">
-                <th className="py-1.5 pr-3">Material</th><th className="pr-3">Ordered for</th><th className="pr-3 text-right">Requested</th><th className="pr-3 text-right">Received</th>
-                <th className="pr-3">Vendor</th><th className="pr-3 text-right">Amount</th><th className="pr-3">Received</th><th>Added to stock</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const isNew = r.received_at >= addDays(today, -1);
-                const short = r.received_qty != null && r.quantity != null && Number(r.received_qty) < Number(r.quantity);
-                return (
-                  <tr key={r.id} className="border-b border-stone-100 align-top">
-                    <td className="py-2 pr-3">
-                      <div className="font-medium">{r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}{isNew && <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">NEW</span>}</div>
-                      <div className="text-[11px] text-stone-500">{r.category}{r.received_notes ? ` · ${r.received_notes}` : ""}</div>
-                    </td>
-                    <td className="pr-3 text-xs text-stone-600">{r.order_id ? orders[r.order_id] || "—" : "Stock"}</td>
-                    <td className="pr-3 text-right font-mono">{r.quantity ?? "—"} {r.unit || ""}</td>
-                    <td className={`pr-3 text-right font-mono ${short ? "text-amber-700 font-semibold" : ""}`}>{r.received_qty ?? "—"} {r.unit || ""}{short && <div className="text-[10px] font-sans">short</div>}</td>
-                    <td className="pr-3 text-xs">{r.vendor || "—"}</td>
-                    <td className="pr-3 text-right font-mono">{(r.invoice_amount ?? r.amount) != null ? fmtMoney(r.invoice_amount ?? r.amount) : "—"}</td>
-                    <td className="pr-3 text-xs whitespace-nowrap">{fmtD(r.received_at)}<div className="text-stone-400">{r.received_by || ""}</div></td>
-                    <td className="text-xs text-stone-600">{r.inventory_posted || "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ul className="divide-y divide-stone-100" data-testid="received-list">
+          {rows.map((r) => {
+            const isNew = r.received_at >= addDays(today, -1);
+            const short = r.received_qty != null && r.quantity != null && Number(r.received_qty) < Number(r.quantity);
+            return (
+              <li key={r.id} className="py-2 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-medium text-sm">{r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}{isNew && <span className="ml-1.5 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">New</span>}</div>
+                  <div className="text-[11px] text-stone-500">{r.category}{r.vendor ? ` · ${r.vendor}` : ""}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className={`font-mono text-sm ${short ? "text-amber-700 font-semibold" : ""}`}>{r.received_qty ?? r.quantity ?? "—"} {r.unit || ""}{short ? <span className="text-[10px] font-sans"> short</span> : null}</div>
+                  <div className="text-[11px] text-stone-400">{fmtD(r.received_at)}</div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </Card>
   );

@@ -28,7 +28,7 @@ function PushBell({ profile }) {
 export default function Header({ tabs, tab, setTab, profile, onLogout, saving }) {
   return (
     <header className="bg-[#232d63] text-stone-100 sticky top-0 z-40">
-      <div className="max-w-6xl mx-auto px-4 pt-3 pb-0">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <img src="/logo-mark-white.png" alt="T&P Textiles" className="h-7 w-auto" />

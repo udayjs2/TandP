@@ -3,6 +3,12 @@ import { checklistKind } from "./orderSpec";
 // Price estimate for a dress: fabric + stitching + printing + elastic + drawcord + collar & cuff + accessories + power bill + transport (+ design / sublimation extra)
 // => cost; cost + profit % = minimum price; minimum price + bargain % = the price to quote first (the cushion can be given away).
 export const GARMENTS = [["tshirt", "T-shirt"], ["pant", "Pant"], ["short", "Short"], ["skirt", "Skirt"]];
+// built-in garments + the dress types added by hand in CRM & Sales → Material (estimate_settings.dress_types)
+export const customDressTypes = (settings) => (Array.isArray(settings?.dress_types) ? settings.dress_types : []).filter((d) => d && d.key && d.label);
+export const garmentsOf = (settings) => [...GARMENTS, ...customDressTypes(settings).map((d) => [d.key, d.label])];
+// the built-in garment a dress type is drawn / sized like
+export const baseGarment = (settings, g) => (GARMENTS.some((x) => x[0] === g) ? g : (customDressTypes(settings).find((d) => d.key === g)?.like || "tshirt"));
+export const dressKey = (label) => "d-" + String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
 // per-piece cost items that can differ by garment (the cost sheets): label shown in the estimate and in Estimate Rates
 export const COST_ITEMS = [["stitching", "Stitching"], ["printing", "Printing"], ["elastic", "Elastic"], ["drawcord", "Drawcord"], ["collar_cuff", "Collar & cuff"], ["accessories", "Accessories"], ["electricity", "Power bill"], ["transport", "Transport"]];
 export const FINISHES = [["plain", "Plain"], ["design", "Design"], ["sublimation", "Sublimation print"]];
@@ -39,7 +45,7 @@ export function estimateLine(settings, fabric, line, hist) {
   if (n(line.perUnit) > 0) { perPiece = 1 / n(line.perUnit); source = "pieces per " + unit; }
   else if (n(line.fabricQty) > 0) { perPiece = n(line.fabricQty); source = "typed"; }
   else if (past) { perPiece = past.perPiece; source = "past cutting"; }
-  else { perPiece = n(s[`${unit}_${g}`]); source = "default"; }
+  else { const cd = customDressTypes(s).find((d) => d.key === g); perPiece = n(cd && n(cd[unit]) > 0 ? cd[unit] : s[`${unit}_${baseGarment(s, g)}`]); source = "default"; }
   const rate = n(fabric?.rate);
   // fixed fabric cost per piece from the cost sheet (swatch-book fabrics) wins over rate x fabric per piece
   const fixed = n(fabric?.piece_cost?.[g]);

@@ -4,15 +4,14 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { fmtMoney } from "../lib/helpers";
-import { GARMENTS, FINISHES, estimateLine, buildHistory } from "../lib/estimate";
-import EstimateFabrics from "./EstimateFabrics";
+import { garmentsOf, baseGarment, FINISHES, estimateLine, buildHistory } from "../lib/estimate";
 import EstimateLook from "./EstimateLook";
 import { AskDocKind, SetPrices, cleanTiers } from "./Quotations";
 import { GarmentArt, Swatch } from "./GarmentArt";
 import { LOOK_BLANK, lookOf, lookSnapshot, lookChips } from "../lib/estimateLook";
 
 // CRM & Sales → Price Estimate: pick garment, fabric, plain / design / sublimation and quantity → price per dress.
-const blank = () => ({ garment: "tshirt", fabricKey: "", finish: "plain", qty: "", fabricQty: "", perUnit: "", final: "", ...LOOK_BLANK, tiers: [] });
+const blank = () => ({ garment: "tshirt", fsrc: "inventory", fabricKey: "", finish: "plain", qty: "", fabricQty: "", perUnit: "", final: "", ...LOOK_BLANK, tiers: [] });
 const LBL = { fabric: "Fabric", stitching: "Stitching", printing: "Printing", elastic: "Elastic", drawcord: "Drawcord", collar_cuff: "Collar & cuff", accessories: "Accessories", electricity: "Power bill", transport: "Transport", finish: "Design / sublimation extra" };
 
 export default function PriceEstimate({ profile }) {
@@ -27,7 +26,6 @@ export default function PriceEstimate({ profile }) {
   const [biz, setBiz] = useState({});
   const [msg, setMsg] = useState("");
   const [editId, setEditId] = useState(null);
-  const [openFab, setOpenFab] = useState(false);
 
   const loadSaved = async () => { const { data: r } = await supabase.from("price_estimates").select("*").order("created_at", { ascending: false }).limit(30); setSaved(r || []); };
   const loadData = async () => { const { data: d, error } = await supabase.rpc("estimate_data"); if (error) setErr(`${error.message} (run migration_107.sql – migration_110.sql)`); else { setErr(""); setData(d); } };
@@ -51,6 +49,9 @@ export default function PriceEstimate({ profile }) {
   const grand = calc.reduce((t, c) => t + c.total, 0);
   const set = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const s = data?.settings || {};
+  const GARMENTS = garmentsOf(s);
+  const isMaterial = (f) => f?.source === "swatch";
+  const srcOf = (l) => (l.fabricKey ? (String(l.fabricKey).startsWith("sw-") ? "material" : "inventory") : l.fsrc || "inventory");
 
   const addSwatchColor = async (fab, name) => {
     if (!fab?.sw_id || !name) return;
@@ -67,8 +68,8 @@ export default function PriceEstimate({ profile }) {
     if (!used.length) return setMsg("Add at least one line with a fabric and a quantity.");
     if (bad) return setMsg(`${lineNo(bad.i)} is incomplete — choose the fabric and enter the quantity, or remove that line.`);
     const payload = { customer: customer.trim() || null, note: note.trim() || null, created_by_name: profile?.name || null,
-      lines: used.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label, color: l.color || null, look: lookSnapshot(l.garment, l), tiers: cleanTiers(l.tiers), unit: c.unit, rate: c.rate, fabric_per_piece: c.perPiece, parts: c.parts, cost: c.cost, minimum: c.minimum, quote: c.quote, price: c.price, qty: c.qty, total: c.total,
-        input: { garment: l.garment, fabricKey: l.fabricKey, ...lookOf(l), finish: l.finish, qty: l.qty, fabricQty: l.fabricQty, perUnit: l.perUnit, final: l.final, tiers: l.tiers || [] } })),
+      lines: used.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label, color: l.color || null, look: lookSnapshot(baseGarment(s, l.garment), l), tiers: cleanTiers(l.tiers), unit: c.unit, rate: c.rate, fabric_per_piece: c.perPiece, parts: c.parts, cost: c.cost, minimum: c.minimum, quote: c.quote, price: c.price, qty: c.qty, total: c.total,
+        input: { garment: l.garment, fsrc: srcOf(l), fabricKey: l.fabricKey, ...lookOf(l), finish: l.finish, qty: l.qty, fabricQty: l.fabricQty, perUnit: l.perUnit, final: l.final, tiers: l.tiers || [] } })),
       totals: { total: used.reduce((t, { c }) => t + c.total, 0), pieces: used.reduce((t, { c }) => t + c.qty, 0), items: used.length } };
     const { error } = editId ? await supabase.from("price_estimates").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", editId) : await supabase.from("price_estimates").insert(payload);
     if (error) return setMsg(error.message);
@@ -95,7 +96,7 @@ export default function PriceEstimate({ profile }) {
   const printCurrent = () => {
     const rows = lines.map((l, i) => ({ l, c: calc[i] })).filter(({ l, c }) => l.fabricKey && c.qty > 0);
     if (!rows.length) return alert("Add at least one line with a fabric and a quantity.");
-    setPrint({ customer, note, date: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-"), kind: null, lines: rows.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label + (l.color ? ` — ${l.color}` : ""), look: lookSnapshot(l.garment, l), tiers: cleanTiers(l.tiers), price: c.price, qty: c.qty, total: c.total })), total: grand });
+    setPrint({ customer, note, date: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-"), kind: null, lines: rows.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label + (l.color ? ` — ${l.color}` : ""), look: lookSnapshot(baseGarment(s, l.garment), l), tiers: cleanTiers(l.tiers), price: c.price, qty: c.qty, total: c.total })), total: grand });
   };
 
   return (
@@ -113,13 +114,24 @@ export default function PriceEstimate({ profile }) {
               <div key={i} className="border border-stone-200 rounded-xl p-3 space-y-2" data-testid="est-line">
                 <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-x-3">
                   <Field label="Garment"><select className={inputCls} value={l.garment} onChange={(e) => set(i, { garment: e.target.value, fabricQty: "" })} aria-label="Garment">{GARMENTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-                  <Field label="Fabric type"><select className={inputCls} value={l.fabricKey} onChange={(e) => set(i, { fabricKey: e.target.value })} aria-label="Fabric type"><option value="">Select…</option>{fabrics.map((f) => <option key={f.key} value={f.key}>{f.label}{f.piece_cost?.[l.garment] > 0 ? ` — ${fmtMoney(f.piece_cost[l.garment])}/piece` : f.rate > 0 ? ` — ${fmtMoney(f.rate)}/${f.unit}` : f.piece_cost ? "" : " — no rate"}</option>)}</select></Field>
+                  <Field label="Fabric from">
+                    <div className="flex rounded-lg border border-stone-300 overflow-hidden text-xs mb-1" role="group" aria-label="Fabric source">
+                      {[["inventory", "Inventory"], ["material", "Material"]].map(([v, t]) => (
+                        <button key={v} type="button" data-testid={`est-src-${v}`} onClick={() => set(i, { fsrc: v, ...(srcOf(l) !== v ? { fabricKey: "" } : {}) })}
+                          className={`flex-1 px-2 py-1.5 ${srcOf(l) === v ? "bg-indigo-900 text-white" : "bg-white text-stone-600"}`}>{t}</button>
+                      ))}
+                    </div>
+                    <select className={inputCls} value={l.fabricKey} onChange={(e) => set(i, { fabricKey: e.target.value })} aria-label="Fabric type">
+                      <option value="">{srcOf(l) === "material" ? "Select a material…" : "Select from inventory…"}</option>
+                      {fabrics.filter((f) => (srcOf(l) === "material") === isMaterial(f)).map((f) => <option key={f.key} value={f.key}>{f.label}{f.piece_cost?.[l.garment] > 0 ? ` — ${fmtMoney(f.piece_cost[l.garment])}/piece` : f.rate > 0 ? ` — ${fmtMoney(f.rate)}/${f.unit}` : f.piece_cost ? "" : " — no rate"}</option>)}
+                    </select>
+                  </Field>
                   <Field label="Finish"><select className={inputCls} value={l.finish} onChange={(e) => set(i, { finish: e.target.value })} aria-label="Finish">{FINISHES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
                   <Field label="Quantity"><input className={inputCls} inputMode="numeric" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label="Quantity" /></Field>
                   <Field label={`Fabric per piece (${c.unit})`}><input className={inputCls} inputMode="decimal" value={l.fabricQty} onChange={(e) => set(i, { fabricQty: e.target.value, perUnit: "" })} placeholder={String(Math.round(c.perPiece * 1000) / 1000 || "")} aria-label="Fabric per piece" /></Field>
                   <Field label={`Pieces per 1 ${c.unit}`}><input className={inputCls} inputMode="decimal" value={l.perUnit} onChange={(e) => set(i, { perUnit: e.target.value, fabricQty: "" })} placeholder={c.perPiece > 0 ? String(Math.round((1 / c.perPiece) * 100) / 100) : ""} aria-label="Pieces per kg" data-testid="est-perunit" /></Field>
                 </div>
-                <EstimateLook line={l} set={(patch) => set(i, patch)} idx={i} fabricColors={c.fab?.colors || []}
+                <EstimateLook line={{ ...l, garment: baseGarment(s, l.garment) }} set={(patch) => set(i, patch)} idx={i} fabricColors={c.fab?.colors || []}
                   canAddColor={!!c.fab?.sw_id} onAddColor={(name) => addSwatchColor(c.fab, name)} />
                 {l.fabricKey && (
                   <div className="grid lg:grid-cols-[1fr_auto] gap-3 items-start">
@@ -157,8 +169,7 @@ export default function PriceEstimate({ profile }) {
         {msg && <p className="text-xs text-indigo-700 mt-1">{msg}</p>}
         <p className="text-[11px] text-stone-400 mt-2">Cost = fabric + stitching + printing + elastic + drawcord + collar &amp; cuff + accessories + power bill + transport for that garment (set in Estimate Rates) + design / sublimation extra. Minimum = cost + {s.profit_pct}% profit. Quote = minimum + {s.bargain_pct}% so there is room to bargain; if the customer pushes, come down towards the minimum, not below it.</p>
       </Card>
-      <div><button className="text-sm text-indigo-700 hover:underline" onClick={() => setOpenFab(!openFab)} data-testid="toggle-fabrics">{openFab ? "Hide" : "Add / edit fabrics & colours (swatch books)"}</button></div>
-      {openFab && <EstimateFabrics profile={profile} fabrics={fabrics} onChanged={loadData} />}
+      <p className="text-xs text-stone-500">Fabric types, colours and prices are added in <b>CRM &amp; Sales → Material</b>; inventory fabrics come from Inventory.</p>
       <Card className="p-4">
         <div className="font-semibold mb-2 flex items-center gap-1.5"><Calculator size={15} /> Saved estimates</div>
         {saved.length === 0 ? <p className="text-sm text-stone-400">None yet.</p> : (
@@ -190,8 +201,8 @@ export default function PriceEstimate({ profile }) {
         // invoice figures: set prices that have a quantity add up; otherwise quantity × price per piece
         const inv = (l) => { const t = (l.tiers || []).filter((x) => x.qty); return t.length ? { qty: t.reduce((n, x) => n + x.qty, 0), amount: t.reduce((n, x) => n + x.qty * x.price, 0), sets: true } : { qty: l.qty, amount: l.total, sets: false }; };
         const invTotal = print.lines.reduce((n, l) => n + inv(l).amount, 0);
-        const Pic = ({ l }) => l.look ? <div className="text-center" data-testid="print-picture"><div className="inline-block"><GarmentArt kind={l.look.kind} spec={l.look.spec} width={l.garment === "tshirt" ? 84 : 66} /></div>
-          <div className="flex flex-wrap gap-0.5 justify-center mt-0.5">{lookChips(l.garment, l.look.look).map(([lab, n, h]) => <Swatch key={lab} label={lab} name={n} hex={h} />)}</div></div> : null;
+        const Pic = ({ l }) => l.look ? <div className="text-center" data-testid="print-picture"><div className="inline-block"><GarmentArt kind={l.look.kind} spec={l.look.spec} width={l.look.kind === "tshirt" ? 84 : 66} /></div>
+          <div className="flex flex-wrap gap-0.5 justify-center mt-0.5">{lookChips(l.look.kind === "tshirt" ? "tshirt" : "bottom", l.look.look).map(([lab, n, h]) => <Swatch key={lab} label={lab} name={n} hex={h} />)}</div></div> : null;
         return (
           <PrintSheet>
             <div className="no-print sticky top-0 left-0 z-20 flex justify-end gap-2 bg-stone-100 border-b border-stone-200 p-2">

@@ -1270,6 +1270,7 @@ function PaymentModal({ order, profile, onClose, onChanged }) {
 // ==================== PURCHASE REQUESTS ====================
 const PR_CATEGORIES = ["Fabric", "Machine", "Spare Parts", "Accessories", "Collar & Cuffs", "Other"];
 const isCollarCuff = (row) => row.category === "Collar & Cuffs" || (row.category === "Accessories" && /collar|cuff/i.test(row.item || "")); // goes to the Collar & Cuffs module, not Thread / Elastic / Accessories
+export const prNo = (r) => (r?.request_no ? `PR-${String(r.request_no).padStart(4, "0")}` : "PR-—");
 const PR_STATUS_COLORS = {
   Pending: "bg-amber-100 text-amber-800",
   Approved: "bg-emerald-100 text-emerald-800",
@@ -1339,7 +1340,7 @@ export function PurchaseRequests({ profile }) {
   const inTransit = (r) => r.status === "Approved" && !r.received_at;
   const openRow = rows.find((r) => r.id === openId);
   const shown = rows.filter((r) =>
-    (filter === "All" ? true : filter === "Awaiting delivery" ? inTransit(r) : filter === "Received" ? !!r.received_at : r.status === filter) && matchQ(q, r, orderLabel(r.order_id))
+    (filter === "All" ? true : filter === "Awaiting delivery" ? inTransit(r) : filter === "Received" ? !!r.received_at : r.status === filter) && matchQ(q, r, orderLabel(r.order_id), prNo(r))
   );
   const countFor = (f) => (f === "Awaiting delivery" ? rows.filter(inTransit).length : f === "Received" ? rows.filter((r) => r.received_at).length : rows.filter((r) => r.status === f).length);
   const openInvoice = async (r) => {
@@ -1448,12 +1449,12 @@ export function PurchaseRequests({ profile }) {
       </div>
 
       <div className="grid md:grid-cols-[13rem_1fr] gap-4 items-start" data-testid="pr-layout">
-        <nav className="bg-indigo-950 rounded-xl p-2 text-sm md:sticky md:top-2" aria-label="Purchase request status" data-testid="pr-left-pane">
-          <div className="px-2 pt-1 pb-2 text-[11px] uppercase tracking-wide text-indigo-200">Purchase requests</div>
+        <nav className="rounded-xl p-2 text-sm md:sticky md:top-2" style={{ background: "#2f3f87" }} aria-label="Purchase request status" data-testid="pr-left-pane">
+          <div className="px-2 pt-1 pb-2 text-[11px] uppercase tracking-wide text-indigo-100">Purchase requests</div>
           {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
             <button key={f} onClick={() => setFilter(f)} data-testid={`pr-filter-${f.replace(/\s+/g, "-").toLowerCase()}`}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left ${filter === f ? "bg-white text-indigo-950 font-semibold" : "text-indigo-100 hover:bg-indigo-900"}`}>
-              <span>{f}</span><span className={`text-xs px-1.5 rounded-full ${filter === f ? "bg-indigo-100" : "bg-indigo-900"}`}>{f === "All" ? rows.length : countFor(f)}</span>
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left ${filter === f ? "bg-white font-semibold" : "text-indigo-50 hover:bg-white/10"}`} style={filter === f ? { color: "#2f3f87" } : undefined}>
+              <span>{f}</span><span className={`text-xs px-1.5 rounded-full ${filter === f ? "bg-indigo-100" : "bg-white/20"}`}>{f === "All" ? rows.length : countFor(f)}</span>
             </button>
           ))}
         </nav>
@@ -1462,11 +1463,12 @@ export function PurchaseRequests({ profile }) {
           <Card className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="pr-table">
               <thead><tr className="text-left text-xs text-stone-500 border-b border-stone-200 bg-stone-50">
-                {["Item", "Category", "Qty", "Amount", "Vendor", "Order", "Requested by", "Date", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}
+                {["No.", "Item", "Category", "Qty", "Amount", "Vendor", "Order", "Requested by", "Date", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}
               </tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-b border-stone-100 hover:bg-stone-50" data-testid="pr-row">
+                    <td className="px-3 py-2 font-mono text-xs whitespace-nowrap text-stone-600" data-testid="pr-no">{prNo(r)}</td>
                     <td className="px-3 py-2 font-medium">{r.item}{r.size ? <span className="ml-1 text-[11px] font-normal text-stone-500">({r.size})</span> : null}</td>
                     <td className="px-3 py-2">{r.category}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "—"}</td>
@@ -1479,14 +1481,14 @@ export function PurchaseRequests({ profile }) {
                     <td className="px-3 py-2"><button onClick={() => setOpenId(r.id)} className="inline-flex items-center gap-1 text-indigo-800 hover:underline whitespace-nowrap" data-testid="pr-view">View Details <ChevronRight size={14} /></button></td>
                   </tr>
                 ))}
-                {shown.length === 0 && <tr><td colSpan={10} className="px-3 py-10 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</td></tr>}
+                {shown.length === 0 && <tr><td colSpan={11} className="px-3 py-10 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</td></tr>}
               </tbody>
             </table>
           </Card>
         </div>
       </div>
       {openRow && (
-        <Modal wide title={`${openRow.category} — ${openRow.item}`} onClose={() => setOpenId(null)}>
+        <Modal wide title={`${prNo(openRow)} · ${openRow.category} — ${openRow.item}`} onClose={() => setOpenId(null)}>
           {renderDetail(openRow)}
         </Modal>
       )}
