@@ -116,7 +116,7 @@ export function AgreementModal({ order, settings, onClose }) {
           <Field label="School address">
             <textarea rows={2} className={inputCls} value={f.school_address} onChange={(e) => setF({ ...f, school_address: e.target.value })} />
           </Field>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Field label="Contact person">
               <input className={inputCls} value={f.contact_person} onChange={(e) => setF({ ...f, contact_person: e.target.value })} />
             </Field>

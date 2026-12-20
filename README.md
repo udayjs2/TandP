@@ -1403,3 +1403,11 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - **Dashboard:** “Material received at the factory” is a scrolling strip like the alerts (green). Click it for the full list. Pauses on hover.
 - **Action Tracker** redesigned: filter row (status chips To Do / In Progress / Done / Can’t Do, due date, assignee, type, search), table with Lead no., Customer, Description, Created by, Assigned to, Status, Due date (overdue highlighted), Date completed, page size + pager. The ⌄ button opens the same update / complete / edit / delete panel as before. On phones each action is a card.
 - **Overview charts under the table:** Data filters tile, rings (Completed, Open, Overdue, Due today), actions by month with number of assignees, by type, by lead stage, open actions by due date, leaderboard. Click a ring or bar to filter the table.
+
+## v169 — every screen fits laptop and phone (no migration)
+
+- Walked every module and sub-tab as Admin, Sales, PM, HR, Finance, GM and TL at phone width (390 px) and tablet width (768 px), and Admin at laptop width (1366 px), looking for anything wider than the screen. Found and fixed: HR → Attendance toolbar, Approvals → Delete requests buttons.
+- 20 data tables that could push the page wider are now inside their own horizontal scroll (Quality, Quality Gates, Retail, Reports, Customers, Fabric History, Output, Actual Cost, Daily Report, KPI scorecard …).
+- Forms that squeezed 3–5 fields into one row on a phone now stack (Quality Gates length check, Order Agreement, Offer Letter, Sales targets, Retail lines, Quotation item rows and set prices).
+- Purchase Requests on a phone: status filters become a swipeable row and each request is a card (table on laptops).
+- App-wide: fields are 16 px on phones (no zoom when you tap), images/canvases never exceed the screen, long words wrap, page can no longer scroll sideways on a phone.

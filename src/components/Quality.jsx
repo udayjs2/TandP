@@ -329,12 +329,12 @@ function InspectionModal({ order, counts, onClose, onSaved, role }) {
           {!hasCut ? "No approved cutting entry for this order, so the count check is manual." : countsEqual ? "Counts match." : canOverride ? "Counts differ. Fix them, or approve the difference below by writing the reason." : "Counts do not match — the order cannot be approved until they do (the Production Manager can approve a difference)."}
         </div>
         {hasCut && !countsEqual && counts.items && Object.keys(counts.items).length > 0 && (
-          <table className="w-full text-xs mt-2 text-stone-700">
+          <div className="overflow-x-auto max-w-full"><table className="w-full text-xs mt-2 text-stone-700">
             <thead><tr className="text-left text-stone-500"><th>Item</th><th className="text-right">Cut</th><th className="text-right">Stitched</th><th className="text-right">Difference</th></tr></thead>
             <tbody>{Object.entries(counts.items).map(([d, v]) => (
               <tr key={d} className="border-t border-rose-200/60"><td className="py-0.5">{d}</td><td className="text-right font-mono">{v.cut}</td><td className="text-right font-mono">{v.stitched}</td><td className={`text-right font-mono ${v.cut === v.stitched ? "" : "font-semibold"}`}>{v.stitched - v.cut > 0 ? "+" : ""}{v.stitched - v.cut}</td></tr>
             ))}</tbody>
-          </table>
+          </table></div>
         )}
         {hasCut && !countsEqual && canOverride && (
           <div className="mt-2">

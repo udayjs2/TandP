@@ -116,7 +116,7 @@ function AdminSalesTeam() {
             return (
               <Card key={e.id} className="p-4">
                 <div className="font-semibold mb-2">{e.name}</div>
-                <div className="grid grid-cols-3 gap-2 mb-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
                   <Field label="Target (₹)">
                     <input type="number" min="0" className={inputCls} defaultValue={entry.target} key={`t-${e.id}-${mk}`} onBlur={(ev) => update(e.id, { target: Number(ev.target.value) || 0 })} />
                   </Field>

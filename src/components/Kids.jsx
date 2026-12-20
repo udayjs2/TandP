@@ -306,7 +306,7 @@ export function KidsStock({ profile, section = "kids" }) {
       </div>
       <Card className="p-3">
         <h3 className="text-sm font-semibold mb-2">Recent stock movements</h3>
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
           <tbody>
             {log.map((l) => (
               <tr key={l.id} className="border-b border-stone-100">
@@ -318,7 +318,7 @@ export function KidsStock({ profile, section = "kids" }) {
             ))}
             {log.length === 0 && <tr><td className="py-3 text-center text-stone-400 text-xs">No movements yet.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </Card>
     </div>
   );

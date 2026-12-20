@@ -112,7 +112,7 @@ export default function FabricHistory() {
               <div className="grid md:grid-cols-2 gap-4 mt-3">
                 <div>
                   <div className="text-[11px] uppercase font-medium text-stone-500 mb-1">Purchased</div>
-                  <table className="w-full text-sm">
+                  <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
                     <thead><tr className="text-left text-[11px] text-stone-400 border-b border-stone-200"><th className="py-1">Date</th><th>Vendor</th><th className="text-right">kg</th><th className="text-right">m</th><th className="text-right">Amount</th></tr></thead>
                     <tbody>
                       {c.rc.map((r) => (
@@ -124,11 +124,11 @@ export default function FabricHistory() {
                       ))}
                       {c.rc.length === 0 && <tr><td colSpan={5} className="py-2 text-xs text-stone-400">No purchase record (stock was added by hand{c.f.supplier ? `; supplier ${c.f.supplier}` : ""}).</td></tr>}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
                 <div>
                   <div className="text-[11px] uppercase font-medium text-stone-500 mb-1">Used for orders</div>
-                  <table className="w-full text-sm">
+                  <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
                     <thead><tr className="text-left text-[11px] text-stone-400 border-b border-stone-200"><th className="py-1">Order</th><th className="text-right">kg</th><th className="text-right">m</th><th className="text-right">Last used</th></tr></thead>
                     <tbody>
                       {c.byOrder.map((o) => (
@@ -136,7 +136,7 @@ export default function FabricHistory() {
                       ))}
                       {c.byOrder.length === 0 && <tr><td colSpan={4} className="py-2 text-xs text-stone-400">No cutting usage recorded.</td></tr>}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </div>
             )}

@@ -48,14 +48,14 @@ export default function RetailReport() {
       </div>
       <div className="grid md:grid-cols-2 gap-4">
         <Card className="p-3"><h3 className="text-sm font-semibold mb-2">Received by day</h3>
-          <table className="w-full text-sm"><tbody>{byDay.map(([d, v]) => <tr key={d} className="border-b border-stone-100"><td className="py-1">{d}</td><td className="text-right text-stone-500">{v.length} inv</td><td className="text-right font-mono">{rs(sum(v, (r) => r.paid_amount ?? r.total))}</td></tr>)}
-            {!byDay.length && <tr><td className="py-4 text-center text-stone-400">No retail payments in this period.</td></tr>}</tbody></table></Card>
+          <div className="overflow-x-auto max-w-full"><table className="w-full text-sm"><tbody>{byDay.map(([d, v]) => <tr key={d} className="border-b border-stone-100"><td className="py-1">{d}</td><td className="text-right text-stone-500">{v.length} inv</td><td className="text-right font-mono">{rs(sum(v, (r) => r.paid_amount ?? r.total))}</td></tr>)}
+            {!byDay.length && <tr><td className="py-4 text-center text-stone-400">No retail payments in this period.</td></tr>}</tbody></table></div></Card>
         <div className="space-y-4">
           <Card className="p-3"><h3 className="text-sm font-semibold mb-2">By payment mode</h3>
-            <table className="w-full text-sm"><tbody>{byMode.map(([m, v]) => <tr key={m} className="border-b border-stone-100"><td className="py-1">{m}</td><td className="text-right font-mono">{rs(sum(v, (r) => r.paid_amount ?? r.total))}</td></tr>)}</tbody></table></Card>
+            <div className="overflow-x-auto max-w-full"><table className="w-full text-sm"><tbody>{byMode.map(([m, v]) => <tr key={m} className="border-b border-stone-100"><td className="py-1">{m}</td><td className="text-right font-mono">{rs(sum(v, (r) => r.paid_amount ?? r.total))}</td></tr>)}</tbody></table></div></Card>
           <Card className="p-3"><h3 className="text-sm font-semibold mb-2">Items sold (paid invoices)</h3>
-            <table className="w-full text-sm"><thead><tr className="text-xs text-stone-500"><th className="text-left">Item</th><th className="text-right">Qty</th><th className="text-right">Amount</th></tr></thead>
-              <tbody>{byItem.slice(0, 15).map(([k, q, a]) => <tr key={k} className="border-b border-stone-100"><td className="py-1">{k}</td><td className="text-right font-mono">{q}</td><td className="text-right font-mono">{rs(a)}</td></tr>)}</tbody></table></Card>
+            <div className="overflow-x-auto max-w-full"><table className="w-full text-sm"><thead><tr className="text-xs text-stone-500"><th className="text-left">Item</th><th className="text-right">Qty</th><th className="text-right">Amount</th></tr></thead>
+              <tbody>{byItem.slice(0, 15).map(([k, q, a]) => <tr key={k} className="border-b border-stone-100"><td className="py-1">{k}</td><td className="text-right font-mono">{q}</td><td className="text-right font-mono">{rs(a)}</td></tr>)}</tbody></table></div></Card>
         </div>
       </div>
     </div>

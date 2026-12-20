@@ -33,10 +33,10 @@ export function SetPrices({ tiers = [], onChange, defaultPrice = "" }) {
       <div className="text-[11px] text-stone-500 mb-1">Price for each set (e.g. LKG, UKG, Pre-primary 350 · 1st to 5th 370 · 6th to 10th 400). Quantity is optional and only used on an invoice.</div>
       {tiers.map((t, i) => (
         <div key={i} className="grid grid-cols-12 gap-2 mb-1.5 items-center" data-testid="set-price-row">
-          <input className={inputCls + " col-span-6"} placeholder="Set / class group" value={t.label || ""} onChange={(e) => upd(i, { label: e.target.value })} aria-label="Set name" />
-          <input type="number" min="0" className={inputCls + " col-span-3"} placeholder="Price ₹" value={t.price ?? ""} onChange={(e) => upd(i, { price: e.target.value })} aria-label="Set price" />
-          <input type="number" min="0" className={inputCls + " col-span-2"} placeholder="Qty" value={t.qty ?? ""} onChange={(e) => upd(i, { qty: e.target.value })} aria-label="Set quantity" />
-          <button type="button" onClick={() => onChange(tiers.filter((_, k) => k !== i))} className="col-span-1 text-stone-400 hover:text-rose-600" aria-label="Remove set"><Trash2 size={14} /></button>
+          <input className={inputCls + " col-span-12 sm:col-span-6"} placeholder="Set / class group" value={t.label || ""} onChange={(e) => upd(i, { label: e.target.value })} aria-label="Set name" />
+          <input type="number" min="0" className={inputCls + " col-span-5 sm:col-span-3"} placeholder="Price ₹" value={t.price ?? ""} onChange={(e) => upd(i, { price: e.target.value })} aria-label="Set price" />
+          <input type="number" min="0" className={inputCls + " col-span-5 sm:col-span-2"} placeholder="Qty" value={t.qty ?? ""} onChange={(e) => upd(i, { qty: e.target.value })} aria-label="Set quantity" />
+          <button type="button" onClick={() => onChange(tiers.filter((_, k) => k !== i))} className="col-span-2 sm:col-span-1 text-stone-400 hover:text-rose-600" aria-label="Remove set"><Trash2 size={14} /></button>
         </div>
       ))}
       <div className="flex gap-3 flex-wrap">
@@ -106,11 +106,11 @@ export function QuotationModal({ lead, quote, profile, onClose, onSaved }) {
       <div className="text-xs font-medium text-stone-600 mb-1">Items</div>
       {f.items.map((it, i) => (
         <div key={i} data-testid="quote-item"><div className="grid grid-cols-12 gap-2 mb-2 items-center" data-testid="quote-row">
-          <input className={inputCls + " col-span-5"} placeholder="Item (e.g. School shirt, boys, half sleeve)" value={it.description} onChange={(e) => upd(i, { description: e.target.value })} />
-          <input type="number" min="0" className={inputCls + " col-span-2"} placeholder="Qty" value={it.quantity} onChange={(e) => upd(i, { quantity: e.target.value })} />
-          <input type="number" min="0" step="0.01" className={inputCls + " col-span-2"} placeholder="Rate ₹" value={it.price} onChange={(e) => upd(i, { price: e.target.value })} />
-          {f.gst_type ? <input type="number" min="0" className={inputCls + " col-span-2"} placeholder="GST %" value={it.gst_rate} onChange={(e) => upd(i, { gst_rate: e.target.value })} /> : <span className="col-span-2 text-right text-xs font-mono text-stone-500">{fmtMoney((Number(it.quantity) || 0) * (Number(it.price) || 0))}</span>}
-          {f.items.length > 1 ? <button type="button" onClick={() => setF((p) => ({ ...p, items: p.items.filter((_, k) => k !== i) }))} className="col-span-1 text-stone-400 hover:text-rose-600"><Trash2 size={15} /></button> : <span className="col-span-1" />}
+          <input className={inputCls + " col-span-12 sm:col-span-5"} placeholder="Item (e.g. School shirt, boys, half sleeve)" value={it.description} onChange={(e) => upd(i, { description: e.target.value })} />
+          <input type="number" min="0" className={inputCls + " col-span-4 sm:col-span-2"} placeholder="Qty" value={it.quantity} onChange={(e) => upd(i, { quantity: e.target.value })} />
+          <input type="number" min="0" step="0.01" className={inputCls + " col-span-4 sm:col-span-2"} placeholder="Rate ₹" value={it.price} onChange={(e) => upd(i, { price: e.target.value })} />
+          {f.gst_type ? <input type="number" min="0" className={inputCls + " col-span-3 sm:col-span-2"} placeholder="GST %" value={it.gst_rate} onChange={(e) => upd(i, { gst_rate: e.target.value })} /> : <span className="col-span-2 text-right text-xs font-mono text-stone-500">{fmtMoney((Number(it.quantity) || 0) * (Number(it.price) || 0))}</span>}
+          {f.items.length > 1 ? <button type="button" onClick={() => setF((p) => ({ ...p, items: p.items.filter((_, k) => k !== i) }))} className="col-span-1 text-stone-400 hover:text-rose-600 justify-self-end"><Trash2 size={15} /></button> : <span className="col-span-1" />}
         </div>
         {(it.tiers || []).length > 0
           ? <SetPrices tiers={it.tiers} onChange={(tiers) => upd(i, { tiers })} defaultPrice={it.price} />

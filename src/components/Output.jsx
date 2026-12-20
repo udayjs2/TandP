@@ -190,7 +190,7 @@ export default function Output() {
               subtitle={`${nf(Math.max(T.ordered, T.cut))} pieces ordered`}
               legend={<Legend items={PIPELINE_LEGEND} />}
               showTable={tblRank} setShowTable={setTblRank}
-              table={<table className="w-full text-xs"><tbody>{pipelineParts(T).parts.map((p) => <tr key={p.key} className="border-t border-stone-100"><td className="px-2 py-1.5">{p.label}</td><td className="px-2 py-1.5 text-right tabular-nums">{nf(p.v)}</td><td className="px-2 py-1.5 text-right tabular-nums">{pct(p.v, pipelineParts(T).total)}%</td></tr>)}</tbody></table>}
+              table={<div className="overflow-x-auto max-w-full"><table className="w-full text-xs"><tbody>{pipelineParts(T).parts.map((p) => <tr key={p.key} className="border-t border-stone-100"><td className="px-2 py-1.5">{p.label}</td><td className="px-2 py-1.5 text-right tabular-nums">{nf(p.v)}</td><td className="px-2 py-1.5 text-right tabular-nums">{pct(p.v, pipelineParts(T).total)}%</td></tr>)}</tbody></table></div>}
             >
               <PipelineBar data={T} height={22} name="All orders" />
               <div className="grid grid-cols-2 gap-x-6 gap-y-2 mt-4 text-xs">

@@ -16,6 +16,16 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;600;700&display=swap" rel="stylesheet" />
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
+      /* every screen: nothing may push the page wider than the window */
+      img, canvas, video { max-width: 100%; }
+      main, main p, main td, main th, main h1, main h2, main h3 { overflow-wrap: break-word; }
+      @media (max-width: 767px) {
+        html, body { overflow-x: clip; }
+        /* 16px fields stop the phone browser zooming in when you tap a field */
+        input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; }
+        main { padding-left: .75rem !important; padding-right: .75rem !important; }
+        header .subtab, .subtab { padding: .6rem .7rem; }
+      }
       /* sub-module toolbar: same look as the header toolbar */
       .subtab-bar { display: flex; gap: .25rem; overflow-x: auto; background: #2f3f87; border-radius: .6rem; padding: 0 .6rem; scrollbar-width: thin; scrollbar-color: #8da2fb #2f3f87; }
       .subtab { display: inline-flex; align-items: center; gap: .4rem; padding: .7rem .85rem; font-size: .75rem; font-weight: 500; white-space: nowrap;

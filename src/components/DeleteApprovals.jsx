@@ -42,9 +42,9 @@ function Req({ r, me, onChanged }) {
           {open && <div className="mt-1 text-[11px] text-stone-600 grid sm:grid-cols-2 gap-x-4 bg-stone-50 rounded p-2">{facts(r.entry_data).map(([k, v]) => <div key={k}><span className="text-stone-400">{tbl(k)}:</span> {String(v)}</div>)}{!facts(r.entry_data).length && <div>No details saved.</div>}</div>}
         </div>
         {r.status === "Pending" && (
-          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap sm:shrink-0 max-w-full">
             {iAmApprover && !iApproved && <>
-              <input className={inputCls + " w-44"} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
+              <input className={inputCls + " w-full sm:w-44"} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
               <Btn disabled={busy} onClick={() => decide(true)} data-testid="del-approve"><Check size={13} /> {me.role === "admin" ? "Approve & delete" : "Agree"}</Btn>
               <Btn variant="ghost" disabled={busy} onClick={() => decide(false)} data-testid="del-reject"><X size={13} /> Reject</Btn>
             </>}

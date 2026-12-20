@@ -213,7 +213,7 @@ export default function Attendance({ profile }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h2 className="text-lg font-semibold">Attendance</h2>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls + " w-auto"} />
           <Btn variant="ghost" onClick={() => markAll("Present")}>
             Mark all present

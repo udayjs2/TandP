@@ -1449,18 +1449,30 @@ export function PurchaseRequests({ profile }) {
       </div>
 
       <div className="grid md:grid-cols-[13rem_1fr] gap-4 items-start" data-testid="pr-layout">
-        <nav className="rounded-xl p-2 text-sm md:sticky md:top-2" style={{ background: "#2f3f87" }} aria-label="Purchase request status" data-testid="pr-left-pane">
-          <div className="px-2 pt-1 pb-2 text-[11px] uppercase tracking-wide text-indigo-100">Purchase requests</div>
+        <nav className="rounded-xl p-2 text-sm md:sticky md:top-2 flex md:block gap-1 overflow-x-auto md:overflow-visible" style={{ background: "#2f3f87" }} aria-label="Purchase request status" data-testid="pr-left-pane">
+          <div className="hidden md:block px-2 pt-1 pb-2 text-[11px] uppercase tracking-wide text-indigo-100">Purchase requests</div>
           {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
             <button key={f} onClick={() => setFilter(f)} data-testid={`pr-filter-${f.replace(/\s+/g, "-").toLowerCase()}`}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left ${filter === f ? "bg-white font-semibold" : "text-indigo-50 hover:bg-white/10"}`} style={filter === f ? { color: "#2f3f87" } : undefined}>
+              className={`md:w-full shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left whitespace-nowrap ${filter === f ? "bg-white font-semibold" : "text-indigo-50 hover:bg-white/10"}`} style={filter === f ? { color: "#2f3f87" } : undefined}>
               <span>{f}</span><span className={`text-xs px-1.5 rounded-full ${filter === f ? "bg-indigo-100" : "bg-white/20"}`}>{f === "All" ? rows.length : countFor(f)}</span>
             </button>
           ))}
         </nav>
         <div className="space-y-3 min-w-0">
           <SearchBox value={q} onChange={setQ} placeholder="Search item, vendor, order, requested by, status…" className="max-w-xl" />
-          <Card className="overflow-x-auto">
+          <div className="md:hidden space-y-2" data-testid="pr-cards">
+            {shown.map((r) => (
+              <Card key={r.id} className="p-3" data-testid="pr-card">
+                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="font-mono text-[11px] text-stone-500">{prNo(r)} · {r.category}</div><div className="font-semibold text-sm">{r.item}{r.size ? ` (${r.size})` : ""}</div></div>
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{r.status === "Approved" ? (r.received_at ? "Received" : "Awaiting delivery") : r.status}</span></div>
+                <div className="text-xs text-stone-600 mt-1">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}<b className="font-mono">₹{Number(r.amount).toLocaleString("en-IN")}</b>{r.vendor ? ` · ${r.vendor}` : ""}</div>
+                <div className="flex items-center justify-between mt-1.5 text-[11px] text-stone-400"><span>{r.requested_by_name || "—"} · {new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
+                  <button onClick={() => setOpenId(r.id)} className="inline-flex items-center gap-1 text-indigo-800 text-xs" data-testid="pr-view">View Details <ChevronRight size={13} /></button></div>
+              </Card>
+            ))}
+            {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</Card>}
+          </div>
+          <Card className="overflow-x-auto hidden md:block">
             <table className="w-full text-sm" data-testid="pr-table">
               <thead><tr className="text-left text-xs text-stone-500 border-b border-stone-200 bg-stone-50">
                 {["No.", "Item", "Category", "Qty", "Amount", "Vendor", "Order", "Requested by", "Date", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}

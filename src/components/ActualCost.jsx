@@ -120,14 +120,14 @@ export default function ActualCostModal({ order, piecesMade = 0, revenue = null,
           )}
           <div className="border border-stone-200 rounded-lg mb-4 overflow-hidden" data-testid="per-piece-table">
             <div className="bg-stone-50 px-3 py-1.5 text-xs font-semibold uppercase text-stone-600">Cost per piece</div>
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
               <tbody className="divide-y divide-stone-100">
                 {[["Fabric used in cutting", t.fabric, fabricMetric], ["Thread, elastic & trims", t.materials], ["Other expenses (transport, printing, packing…)", t.other], ["Labour (incl. cutting team)", t.manpower, num(t.cutting) > 0 ? `of which cutting team ${fmtMoney(num(t.cutting))}` : null]].map(([label, v, sub]) => (
                   <tr key={label}><td className="px-3 py-1.5">{label}{sub && <div className="text-[11px] text-stone-400">{sub}</div>}</td><td className="px-3 py-1.5 text-right font-mono text-stone-500">{fmtMoney(v)}</td><td className="px-3 py-1.5 text-right font-mono w-28">{pp(v)}</td></tr>
                 ))}
                 <tr className="font-semibold bg-stone-50"><td className="px-3 py-1.5">Total</td><td className="px-3 py-1.5 text-right font-mono">{fmtMoney(t.total)}</td><td className="px-3 py-1.5 text-right font-mono">{pp(t.total)}</td></tr>
               </tbody>
-            </table>
+            </table></div>
             <div className="px-3 py-1 text-[11px] text-stone-400">Columns: total for the order · per piece.</div>
           </div>
           {revenue !== null && revenue > 0 && (

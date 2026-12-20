@@ -241,7 +241,7 @@ function NewSale({ settings, profile, onDone }) {
               <input className={`${inputCls} flex-1`} value={l.description} onChange={(e) => upd(i, { description: e.target.value })} placeholder="Item" />
               <button aria-label="Remove line" onClick={() => setLines(lines.filter((_, k) => k !== i))} className="text-rose-500 p-1"><Trash2 size={16} /></button>
             </div>
-            <div className="grid grid-cols-4 gap-2 mt-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-1.5">
               <label className="text-[10px] text-stone-500">Qty<input type="number" min="1" className={inputCls} value={l.qty} onChange={(e) => upd(i, { qty: e.target.value })} /></label>
               <label className="text-[10px] text-stone-500">Rate ₹<input type="number" min="0" className={inputCls} value={l.unit_price} onChange={(e) => upd(i, { unit_price: e.target.value })} /></label>
               <label className="text-[10px] text-stone-500">GST %<input type="number" min="0" className={inputCls} value={l.gst_rate} onChange={(e) => upd(i, { gst_rate: e.target.value })} /></label>
@@ -299,10 +299,10 @@ function InvoiceDetail({ id, settings, profile, onClose, onChanged }) {
       <div className="space-y-3 text-sm" data-testid="retail-detail">
         <div className="flex flex-wrap gap-2 items-center"><span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_CLS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>
           <span className="text-stone-500">{dmy(inv.invoice_date)} · {inv.customer_name || "Walk-in customer"} {inv.customer_phone}</span></div>
-        <table className="w-full"><tbody>{lines.map((l) => <tr key={l.id} className="border-b border-stone-100"><td className="py-1">{l.description}</td><td className="text-right">{Number(l.qty)} × {rs(l.unit_price)}</td><td className="text-right font-mono">{rs(l.line_total)}</td></tr>)}
+        <div className="overflow-x-auto max-w-full"><table className="w-full"><tbody>{lines.map((l) => <tr key={l.id} className="border-b border-stone-100"><td className="py-1">{l.description}</td><td className="text-right">{Number(l.qty)} × {rs(l.unit_price)}</td><td className="text-right font-mono">{rs(l.line_total)}</td></tr>)}
           {Number(inv.discount_amount) > 0 && <tr><td colSpan={2} className="text-right text-emerald-700 pt-2">Discount ({Number(inv.discount_percent)}%)</td><td className="text-right font-mono pt-2 text-emerald-700">−{rs(inv.discount_amount)}</td></tr>}
           <tr><td colSpan={2} className="text-right text-stone-500 pt-2">GST</td><td className="text-right font-mono pt-2">{rs(inv.gst_amount)}</td></tr>
-          <tr className="font-bold"><td colSpan={2} className="text-right">Total</td><td className="text-right font-mono">{rs(inv.total)}</td></tr></tbody></table>
+          <tr className="font-bold"><td colSpan={2} className="text-right">Total</td><td className="text-right font-mono">{rs(inv.total)}</td></tr></tbody></table></div>
         {inv.status === "Unpaid" && (
           <div className="grid sm:grid-cols-2 gap-4 border rounded-lg p-3" style={{ borderColor: NAVY }}>
             <div className="text-center"><UpiQr settings={settings} inv={inv} size={180} /><div className="font-semibold mt-1">Scan to pay {rs(inv.total)}</div><div className="text-xs text-stone-500">{settings.payee_name} · {settings.upi_id}</div></div>

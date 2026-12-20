@@ -125,9 +125,9 @@ function Deck({ d, range, controls, canMoney }) {
           {s.bullets?.length > 0 && <ul className="text-sm text-stone-700 list-disc pl-5 space-y-1">{s.bullets.map((b, bi) => <li key={bi}>{b}</li>)}</ul>}
           {s.charts?.length > 0 && <div className="grid md:grid-cols-2 gap-3">{s.charts.map((c) => <ChartCanvas key={c.title} spec={c} height={260} />)}</div>}
           {s.table && (
-            <table className="w-full text-sm"><thead className="text-xs uppercase text-stone-500"><tr>{s.table.columns.map((c, ci) => <th key={ci} className={`py-1.5 ${ci ? "text-right" : "text-left"}`}>{c.label}</th>)}</tr></thead>
+            <div className="overflow-x-auto max-w-full"><table className="w-full text-sm"><thead className="text-xs uppercase text-stone-500"><tr>{s.table.columns.map((c, ci) => <th key={ci} className={`py-1.5 ${ci ? "text-right" : "text-left"}`}>{c.label}</th>)}</tr></thead>
               <tbody className="divide-y divide-stone-100">{s.table.rows.map((r, ri) => <tr key={ri}>{r.map((v, ci) => <td key={ci} className={`py-1.5 ${ci ? "text-right font-mono" : ""}`}>{String(v)}</td>)}</tr>)}
-                {s.table.rows.length === 0 && <tr><td colSpan={s.table.columns.length} className="py-3 text-stone-400">No open orders.</td></tr>}</tbody></table>
+                {s.table.rows.length === 0 && <tr><td colSpan={s.table.columns.length} className="py-3 text-stone-400">No open orders.</td></tr>}</tbody></table></div>
           )}
         </Card>
       ))}

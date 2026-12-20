@@ -192,8 +192,8 @@ function Scheduled() {
     <div className="space-y-4">
       <Card className="p-4">
         <h3 className="text-sm font-semibold mb-2">Automatic schedule (India time)</h3>
-        <table className="w-full text-sm"><thead><tr><th className="text-left px-3 py-2 text-xs uppercase">When</th><th className="text-left px-3 py-2 text-xs uppercase">What the AI manager prepares</th></tr></thead>
-          <tbody className="divide-y divide-stone-100">{SCHEDULE.map(([t, w]) => <tr key={t}><td className="px-3 py-1.5 whitespace-nowrap font-medium">{t}</td><td className="px-3 py-1.5">{w}</td></tr>)}</tbody></table>
+        <div className="overflow-x-auto max-w-full"><table className="w-full text-sm"><thead><tr><th className="text-left px-3 py-2 text-xs uppercase">When</th><th className="text-left px-3 py-2 text-xs uppercase">What the AI manager prepares</th></tr></thead>
+          <tbody className="divide-y divide-stone-100">{SCHEDULE.map(([t, w]) => <tr key={t}><td className="px-3 py-1.5 whitespace-nowrap font-medium">{t}</td><td className="px-3 py-1.5">{w}</td></tr>)}</tbody></table></div>
         <p className="text-xs text-stone-400 mt-2">Sundays are skipped for the daily reports. Reports appear below and are also sent on WhatsApp to the numbers marked “receive reports”.</p>
       </Card>
       {error && <p className="text-sm text-rose-600">{error}</p>}

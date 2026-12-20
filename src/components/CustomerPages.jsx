@@ -81,14 +81,14 @@ export function AgreementPage() {
           <span className="text-xs text-stone-500">{data.customer_name}</span>
         </div>
         <p className="text-xs text-stone-500 mb-3">Ordered {data.order_date || "—"} · Delivery by {data.due_date || "to be confirmed"}</p>
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
           <thead className="text-xs text-stone-500 uppercase"><tr><th className="text-left py-1">Item</th><th className="text-right">Qty</th><th className="text-right">Rate</th><th className="text-right">Amount</th></tr></thead>
           <tbody className="divide-y divide-stone-100">
             {items.map((i, k) => (
               <tr key={k}><td className="py-1.5">{i.description}</td><td className="text-right font-mono">{i.quantity}</td><td className="text-right font-mono">{i.rate ? money(i.rate) : "—"}</td><td className="text-right font-mono">{i.rate ? money(Number(i.quantity) * Number(i.rate)) : "—"}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         {subtotal > 0 && (
           <div className="text-sm mt-2 space-y-0.5 text-right">
             <div>Subtotal <span className="font-mono ml-2">{money(subtotal)}</span></div>
@@ -339,14 +339,14 @@ export function DeliveryPage() {
             <div key={l} className="border border-stone-100 rounded-lg py-2"><div className="text-stone-400">{l}</div><div className={`text-lg font-semibold font-mono ${c}`}>{v}</div></div>
           ))}
         </div>
-        <table className="w-full text-xs mt-4">
+        <div className="overflow-x-auto max-w-full"><table className="w-full text-xs mt-4">
           <thead className="text-stone-500 uppercase"><tr><th className="text-left py-1">Item</th><th className="text-right">Ordered</th><th className="text-right">Sent</th><th className="text-right">Accepted</th><th className="text-right">Yet to send</th></tr></thead>
           <tbody className="divide-y divide-stone-100">
             {items.map((i, k) => (
               <tr key={k}><td className="py-1.5">{i.description}</td><td className="text-right font-mono">{i.ordered}</td><td className="text-right font-mono">{i.dispatched}</td><td className="text-right font-mono">{i.accepted}</td><td className="text-right font-mono">{Math.max(0, Number(i.ordered) - Number(i.dispatched))}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </Card>}
 
 

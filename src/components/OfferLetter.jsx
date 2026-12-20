@@ -128,7 +128,7 @@ export function OfferLetterModal({ employee, onClose }) {
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Probation (months)">
             <input type="number" min="0" className={inputCls} value={f.probation_months} onChange={(e) => setF({ ...f, probation_months: e.target.value })} />
           </Field>

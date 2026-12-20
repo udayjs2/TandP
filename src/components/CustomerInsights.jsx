@@ -86,12 +86,12 @@ export default function CustomerInsights() {
         <h3 className="font-semibold">Why orders were late (RCA)</h3>
         {causeStats.length > 0 && (
           <Card className="p-4">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
               <thead className="text-xs text-stone-500 uppercase"><tr><th className="text-left py-1">Reason</th><th className="text-right">Orders</th><th className="text-right">Days lost</th></tr></thead>
               <tbody className="divide-y divide-stone-100">
                 {causeStats.map((c) => <tr key={c.cause}><td className="py-1.5">{c.cause}</td><td className="text-right font-mono">{c.orders}</td><td className="text-right font-mono">{c.days || "—"}</td></tr>)}
               </tbody>
-            </table>
+            </table></div>
           </Card>
         )}
         <div className="grid gap-2">

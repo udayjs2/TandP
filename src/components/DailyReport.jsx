@@ -211,7 +211,7 @@ export default function DailyReport() {
           <h3 className="font-semibold text-sm">Orders worked on {date}</h3>
           <span className="text-xs text-stone-500">{workedOrders.length} order{workedOrders.length === 1 ? "" : "s"} · {dayWorkers} people assigned{showCost ? ` · labour ${fmtMoney(dayCost)}` : ""}</span>
         </div>
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto max-w-full"><table className="w-full text-sm">
           <thead className="bg-stone-50 text-stone-500 text-xs uppercase">
             <tr>
               <th className="text-left px-4 py-2">Order</th><th className="text-right px-4 py-2">Pieces</th><th className="text-right px-4 py-2">People</th>
@@ -230,7 +230,7 @@ export default function DailyReport() {
             ))}
             {workedOrders.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-center text-stone-400">No order activity recorded on this day.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
         <p className="px-4 py-2 text-[11px] text-stone-400">
           People come from Orders → Manpower assignments and the Operation log. {showCost ? "Labour cost = each person's daily wage (base salary ÷ days in month), shared across the orders they worked on that day." : "Labour cost is visible to Admin and HR only."}
           {work.error ? <span className="text-rose-600"> {work.error}</span> : null}
