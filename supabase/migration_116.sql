@@ -23,6 +23,35 @@ begin
   return new;
 end $$;
 
+-- the ship/complete gate also lets a force close through (flag is set only inside force_close_order)
+create or replace function block_ship_without_quality()
+returns trigger language plpgsql as $$
+begin
+  if coalesce(current_setting('app.force_close', true), '') = 'on' then
+    return new;
+  end if;
+  if new.status = 'Shipped' and old.status is distinct from 'Shipped' then
+    if new.quality_status <> 'Approved' then
+      raise exception 'Quality approval is required before this order can be shipped';
+    end if;
+    if new.dispatch_status <> 'Approved' then
+      raise exception 'Dispatch approval (Production Manager, then General Manager) is required before this order can be shipped';
+    end if;
+  end if;
+  if new.status = 'Rejected by Customer' and old.status is distinct from 'Rejected by Customer' then
+    if old.status <> 'Shipped' then
+      raise exception 'Only a Shipped order can be marked Rejected by Customer';
+    end if;
+    if auth.uid() is not null and my_role() not in ('admin','gm','pm') then
+      raise exception 'Only the Admin, Production Manager or General Manager can mark an order Rejected by Customer';
+    end if;
+  end if;
+  if new.status = 'Completed' and old.status is distinct from 'Completed' and old.status not in ('Shipped','Rejected by Customer') then
+    raise exception 'The order must be Shipped before it can be marked Completed (delivered to the customer)';
+  end if;
+  return new;
+end $$;
+
 -- ADMIN ONLY (role = 'admin' exactly; HR and GM are refused): close an order without QC and dispatch
 create or replace function force_close_order(p_order_id uuid, p_remarks text)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -47,3 +76,5 @@ begin
 end $$;
 revoke all on function force_close_order(uuid, text) from public;
 grant execute on function force_close_order(uuid, text) to authenticated;
+
+notify pgrst, 'reload schema';

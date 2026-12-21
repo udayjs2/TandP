@@ -42,6 +42,7 @@ export default function Orders({ profile }) {
   const [view, setView] = useState("active"); // active | completed | master
   const [rejectOrder, setRejectOrder] = useState(null);
   const [forceOrder, setForceOrder] = useState(null);
+  const [backOrder, setBackOrder] = useState(null);
   const [q, setQ] = useState("");
   const [monthF, setMonthF] = useState(""); // "" = all months, else YYYY-MM (by order date)
   const [sortKey, setSortKey] = useState("date");
@@ -367,6 +368,9 @@ export default function Orders({ profile }) {
                             ⚠ Update the delivery details — {unsentPieces(o).sent} of {unsentPieces(o).ordered} pieces logged
                           </button>
                         )}
+                        {["admin", "hr", "pm", "gm"].includes(profile?.role) && o.status === "Not Started" && o.lead_id && o.agreement_status !== "Agreed" && (
+                          <button onClick={() => setBackOrder(o)} data-testid="btn-back-to-lead" className="mt-1.5 block text-[10px] font-medium rounded px-2 py-0.5 border border-amber-400 text-amber-800 bg-amber-50 hover:bg-amber-100" title="The customer has not accepted or is not responding">Customer not responding…</button>
+                        )}
                         {profile?.role === "admin" && o.status !== "Completed" && (
                           <button onClick={() => setForceOrder(o)} data-testid="btn-force-close" className="mt-1.5 block text-[10px] font-medium rounded px-2 py-0.5 border border-stone-400 text-stone-700 hover:bg-stone-100" title="Admin only: close an old order that was dispatched before the software was used">Force close…</button>
                         )}
@@ -499,6 +503,7 @@ export default function Orders({ profile }) {
       {modal && <OrderModal order={modal} rcaBlocked={!!modal.id && needsRca(modal)} onClose={() => setModal(null)} onSave={save} count={orders.length} canLinkSales={["admin", "hr", "gm", "pm", "sales_manager"].includes(profile?.role)} isAdmin={profile?.role === "admin"} />}
       {progressOrder && <ProgressModal order={progressOrder} onClose={() => setProgressOrder(null)} profile={profile} />}
       {deliveryOrder && <DeliveryModal order={deliveryOrder} onClose={() => setDeliveryOrder(null)} profile={profile} />}
+      {backOrder && <BackToLeadModal order={backOrder} onClose={() => setBackOrder(null)} onDone={() => { setBackOrder(null); load(); }} />}
       {forceOrder && profile?.role === "admin" && <ForceCloseModal order={forceOrder} onClose={() => setForceOrder(null)} onDone={() => { setForceOrder(null); load(); }} />}
       {rejectOrder && <CustomerRejectModal order={rejectOrder} onClose={() => setRejectOrder(null)} onDone={() => { setRejectOrder(null); load(); }} />}
       {trackOrder && <TrackingLinkModal order={trackOrder} onClose={() => setTrackOrder(null)} />}
@@ -1097,6 +1102,46 @@ function CustomerRejectModal({ order, onClose, onDone }) {
         <div className="flex justify-end gap-2 mt-3">
           <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
           <Btn type="submit" disabled={saving || reason.trim().length < 3}>{saving ? "Saving…" : "Mark Rejected by Customer"}</Btn>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function BackToLeadModal({ order, onClose, onDone }) {
+  const [outcome, setOutcome] = useState("back");
+  const [reason, setReason] = useState("Customer not responding");
+  const [saving, setSaving] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (reason.trim().length < 3) return;
+    setSaving(true);
+    const { data, error } = await supabase.rpc("return_order_to_lead", { p_order: order.id, p_outcome: outcome, p_reason: reason });
+    setSaving(false);
+    if (error || data?.ok === false) return alert(`Couldn't update:\n${error?.message || data?.error}`);
+    alert(outcome === "back" ? `${order.order_number} was removed from Production and the lead (${data?.lead || ""}) is back in CRM & Sales with a follow-up action.` : `${order.order_number} was removed and the lead (${data?.lead || ""}) is marked Lost.`);
+    onDone();
+  };
+  const opt = (v, title, text) => (
+    <label className={`flex gap-2 items-start rounded-lg border p-2.5 cursor-pointer ${outcome === v ? "border-indigo-500 bg-indigo-50" : "border-stone-200"}`}>
+      <input type="radio" name="bk" checked={outcome === v} onChange={() => setOutcome(v)} className="mt-1" data-testid={`bk-${v}`} />
+      <span><span className="block text-sm font-semibold text-stone-800">{title}</span><span className="block text-xs text-stone-600">{text}</span></span>
+    </label>
+  );
+  return (
+    <Modal title={`Customer not responding — ${order.order_number}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="text-sm text-stone-600 mb-3">Production has not started. The order is taken out of Production (a copy is kept) and its lead in CRM & Sales is updated.</p>
+        <div className="space-y-2 mb-3">
+          {opt("back", "Send back to lead", "The lead returns to Interested / Quotation Sent and a follow-up action is created for the salesperson in 3 days.")}
+          {opt("lost", "Discard — mark the lead Lost", "No response any more. The lead is closed as Lost with this reason and its open actions are cancelled. It can be re-opened later in Leads.")}
+        </div>
+        <Field label="Reason (required)">
+          <textarea required rows={2} className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="bk-reason" />
+        </Field>
+        <div className="flex justify-end gap-2 mt-3">
+          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+          <Btn type="submit" disabled={saving || reason.trim().length < 3} data-testid="bk-save">{saving ? "Saving…" : outcome === "back" ? "Send back to lead" : "Mark lead Lost"}</Btn>
         </div>
       </form>
     </Modal>

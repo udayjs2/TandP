@@ -1430,3 +1430,11 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - Orders → **Force close…** (visible to role Admin only; HR/GM/PM do not see it and the database refuses them). Opens a box that requires remarks (min 5 characters), then sets the order to **Completed** without QC approval, dispatch approval or the late-order RCA.
 - Stored on the order: `force_closed`, `force_close_remarks`, `force_closed_by`, `force_closed_at`; the order row shows "Force closed by … on …: remarks".
 - QC and dispatch fields are left untouched (not faked as approved). Run `supabase/migration_116.sql` first.
+- (v173 fix) migration_116 now also lets a force close past the "must be Shipped before Completed" gate (`block_ship_without_quality`). Re-run migration_116.sql (safe to run twice).
+
+## v174 — Customer not responding: send the order back to the lead, or mark the lead Lost (migration_117)
+- Orders → **Customer not responding…** (Admin/HR/PM/GM; shown only on a Not Started order that came from a lead and whose agreement is not Agreed). Two choices, reason required:
+  - **Send back to lead:** order leaves Production; lead returns to Interested (or Quotation Sent if it had a quotation value), and a follow-up action in 3 days is created for the lead's salesperson.
+  - **Discard — mark the lead Lost:** order leaves Production, lead set to Lost with the reason, its open actions cancelled. Can be re-opened in Leads.
+- A note is added to the lead's activity history. A copy of the removed order is kept in `orders_returned`.
+- Blocked if any cutting, progress, assignment, delivery or dispatch lot exists for the order. Run `supabase/migration_117.sql` first.
