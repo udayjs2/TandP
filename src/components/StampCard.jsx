@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Gift, Check, Bell, BellOff, Loader2, Share, PlusSquare, Sparkles, Smartphone, Copy, MessageCircle } from "lucide-react";
-import { supabase } from "../supabaseClient";
+import { stampClient as supabase } from "../stampClient";
 
 // Customer-facing digital stamp card. Opened from the QR code on the shop table (?stamp=1&t=<shop token>),
 // or from the home-screen icon / a reminder notification (?stamp=1&c=<card code>).
@@ -136,11 +136,12 @@ export default function StampCard() {
 
         {!busy && !card && !token && (
           <form onSubmit={login} className="bg-white rounded-2xl shadow p-5" data-testid="stamp-login">
-            <h1 className="text-lg font-bold text-center" style={{ color: NAVY }}>Welcome back</h1>
-            <p className="text-sm text-stone-600 text-center mt-1 mb-4">Enter the mobile number you registered with to open your stamp card.</p>
+            <div className="text-[11px] uppercase tracking-widest text-center text-stone-400">T&P Rewards</div>
+            <h1 className="text-xl font-bold text-center" style={{ color: NAVY }}>Customer login</h1>
+            <p className="text-sm text-stone-600 text-center mt-1 mb-4">Enter the mobile number you registered with at our shop.</p>
             <label className="block text-xs font-medium text-stone-600 mb-1">Mobile number</label>
             <input required inputMode="numeric" className="w-full border border-stone-300 rounded-lg px-3 py-2.5 mb-4" style={{ fontSize: 16 }} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" placeholder="10-digit number" data-testid="stamp-login-phone" />
-            <button disabled={busy} className="w-full rounded-xl py-3 text-white font-semibold disabled:opacity-50" style={{ background: NAVY }} data-testid="stamp-login-go">Open my card</button>
+            <button disabled={busy} className="w-full rounded-xl py-3 text-white font-semibold disabled:opacity-50" style={{ background: NAVY }} data-testid="stamp-login-go">Login</button>
             <p className="text-[11px] text-stone-500 text-center mt-3">New here? Scan the QR code on the table at our shop to get your card and first stamp.</p>
           </form>
         )}

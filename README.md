@@ -1465,3 +1465,30 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - Per-customer manifest scope `/card`; reminder notifications open `/card?c=…`.
 - **Reprint the table QR** from Retail → Stamp card (its address changed to `/card?t=…`; the old QR still works too).
 - Run `supabase/migration_120.sql`.
+
+## v179 — Old stamp-card Home Screen icons open the card, not the ERP login (no migration)
+- If a phone has a saved stamp card, nobody is signed in to the ERP there, and the app is opened from the Home Screen at "/", it now goes straight to `/card`. (Android: the old icon shares storage, so it works without re-adding. iPhone Home Screen apps have separate storage, so those customers use the link below or re-add.)
+- The ERP login screen has a button **"Are you a customer? Open your T&P stamp card →"** (`/card`), where the customer logs in with the mobile number.
+- `/card` now switches to the stamp-card manifest and "T&P Rewards" title in `index.html` before anything loads, so "Add to Home screen" always installs the card (not the ERP).
+- The card page footer has a small "Staff sign in" link back to the ERP.
+
+## v180 — Separate customer login page (no migration)
+- Customers and staff no longer share a login page. Staff: the ERP address `/` (email + password, unchanged). Customers: **`/card`** — a "Customer login" page (mobile number only) that opens their stamp card; new customers join by scanning the table QR.
+- Removed the "customer" button from the staff login and the "Staff sign in" link from the customer page.
+- Retail → Stamp card shows the customer login link (with copy button); the printed table card says "Already a member? Log in at …/card".
+- (v179) An old Android Home Screen icon that still opens `/` on a phone with a saved card and no ERP sign-in is sent to `/card`; staff phones with an ERP sign-in are never redirected.
+
+## v181 — Security hardening (migration_121)
+**Why:** the public Supabase key sits in every phone's app, and the database allowed *anyone* to create an account (role `user`) and then read most ERP tables (orders, employees, payroll, attendance, invoices…) directly through the API. A hacked customer phone, or any stranger, could do that.
+**What changed**
+1. **Sign-up is by invitation only** (`handle_new_user`): after the first account, an email must be invited by the Admin in User Management before it can create an account. Everyone else gets "Sign-up is by invitation only". Turn off with `update app_security set invite_only = false;` (not recommended).
+2. **Anonymous visitors can call only the customer functions** (`public_*` pages, attendance punch, stamp card). Every other database function is closed to them, and anonymous table access is revoked.
+3. **Stamp-card guess protection:** 8 wrong mobile numbers / wrong QR tries in 15 minutes from one phone → blocked for 15 minutes; max 6 new cards per phone per hour.
+4. The customer card uses its own anonymous connection (`stampClient`) and never uses an ERP sign-in.
+5. **Security headers** (vercel.json): no MIME sniffing, no framing by other sites, HTTPS-only (HSTS), strict referrer, camera/location only for this site.
+6. `select * from security_audit();` (Admin, in the SQL editor) lists tables without row-level security, functions callable without signing in, whether invite-only is ON, and accounts with the plain `user` role.
+**Do these in the Supabase dashboard (cannot be done from code)**
+- Authentication → Providers → Email: turn **on "Confirm email"**; Authentication → Settings: set a **minimum password length of 10**, turn on **leaked-password protection** and **CAPTCHA** if available.
+- Authentication → Users: delete any account you do not recognise, then review User Management for unknown staff.
+- Settings → API: if the service-role key was ever pasted anywhere public, **rotate it**.
+- Content-Security-Policy is NOT added (the app loads Tailwind from a CDN, which a strict policy would break).

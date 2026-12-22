@@ -23,7 +23,9 @@ export default function LoginScreen() {
   };
 
   const friendly = (msg = "") =>
-    /rate limit/i.test(msg)
+    /database error saving new user|invitation only/i.test(msg)
+      ? "Sign-up is by invitation only. Ask the Admin to invite your email address in User Management first, then create your account with that same email."
+      : /rate limit/i.test(msg)
       ? "Too many emails were sent recently, so the email service has paused for a while. Please wait about an hour and try again, or ask an admin to set up a custom email (SMTP) service in Supabase."
       : msg;
 

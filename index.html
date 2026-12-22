@@ -6,12 +6,23 @@
     <title>T&amp;P Textiles — Workshop Management</title>
     <link rel="icon" href="/logo-mark-navy.png" />
     <link rel="manifest" href="/manifest.json" />
+    <script>
+      // The customer stamp card (/card) installs as its own app, never as the ERP.
+      (function () {
+        if (location.pathname.replace(/\/+$/, "") === "/card") {
+          var c = new URLSearchParams(location.search).get("c");
+          document.querySelector('link[rel="manifest"]').href = "/api/stamp-manifest" + (c ? "?c=" + encodeURIComponent(c) : "");
+          document.title = "T&P Rewards";
+        }
+      })();
+    </script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#1F2A44" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="T&amp;P Textiles" />
+    <script>if (location.pathname.replace(/\/+$/, "") === "/card") document.querySelector('meta[name="apple-mobile-web-app-title"]').content = "T&P Rewards";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;600;700&display=swap" rel="stylesheet" />
     <script src="https://cdn.tailwindcss.com"></script>

@@ -24,7 +24,7 @@ function TableCard({ url, s, onClose }) {
           <div className="text-base mt-1 text-stone-700">Every visit = 1 stamp</div>
           <div className="mx-auto my-5 inline-block rounded-2xl p-3 border-2" style={{ borderColor: NAVY }} dangerouslySetInnerHTML={{ __html: qrSvg(url, { size: 260, margin: 1 }) }} />
           <div className="rounded-2xl py-3 px-4 text-white text-xl font-bold" style={{ background: NAVY }}>{s.stamps_needed} stamps = {s.reward_text.toUpperCase()}</div>
-          <div className="text-sm mt-4 text-stone-600">Open your phone camera, point it at the QR code and tap the link.<br />Works on Android and iPhone — no app needed.</div>
+          <div className="text-sm mt-4 text-stone-600">Open your phone camera, point it at the QR code and tap the link.<br />Works on Android and iPhone — no app needed.<br />Already a member? Log in with your mobile number at <b>{window.location.host}/card</b></div>
         </div>
       </div>
     </PrintSheet>
@@ -112,6 +112,7 @@ export default function StampAdmin({ profile }) {
             <Btn onClick={() => setPrinting(true)} data-testid="stamp-print"><Printer size={14} /> Print table card</Btn>
             <Btn variant="ghost" onClick={() => { navigator.clipboard?.writeText(url); }}><Copy size={14} /> Copy link</Btn>
           </div>
+          <div className="mt-3 pt-3 border-t border-stone-200 w-full text-xs text-stone-600" data-testid="stamp-login-link">Customer login page (mobile number only):<div className="font-mono break-all mt-0.5">{window.location.origin}/card</div><button className="mt-1 underline text-indigo-700" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/card`)}>Copy login link</button></div>
         </Card>
 
         <Card className="p-4">
