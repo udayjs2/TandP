@@ -119,9 +119,9 @@ export const sizeNum = (sz, kind = "tshirt") => {
   const m = t.match(/\d+(?:\.\d+)?/);
   return m ? Number(m[0]) : 0;
 };
-export function teeDims(n) {
+export function teeDims(n, full = false) {
   const chest = n * 2.54;
-  return { chest, length: 0.68 * chest + 8, sleeve: 0.24 * chest + 5, bicep: 0.37 * chest + 4 };
+  return { chest, length: 0.68 * chest + 8, sleeve: full ? 0.62 * chest + 6 : 0.24 * chest + 5, bicep: 0.37 * chest + 4 };
 }
 export function pantDims(n) {
   const waist = n * 2.54, hip = waist + 16;
@@ -129,9 +129,9 @@ export function pantDims(n) {
   return { waist, hip, outseam, inseam: outseam - 0.2 * 2.54 * 9, rise: 0.25 * outseam };
 }
 // cut area in cm² (before marker loss)
-export function pieceArea(kind, n) {
+export function pieceArea(kind, n, full = false) {
   if (kind === "tshirt") {
-    const d = teeDims(n);
+    const d = teeDims(n, full);
     return 2 * (d.chest / 2 + 3) * (d.length + 3) + 2 * d.bicep * (d.sleeve + 2);
   }
   if (kind === "pant") {
@@ -145,10 +145,10 @@ const MARKER_EFF = 0.88; // share of the fabric that ends up in the garment (res
 export const WASTAGE = 0.03; // extra for defects / end-bits
 
 // kg and metres for one piece
-export function fabricPerPiece(kind, size, { type, gsm, calib = 1, width = 150 }) {
+export function fabricPerPiece(kind, size, { type, gsm, calib = 1, width = 150, full = false }) {
   const n = sizeNum(size, kind);
   if (!n) return { kg: 0, m: 0 };
-  const area = pieceArea(kind, n) / MARKER_EFF; // cm²
+  const area = pieceArea(kind, n, full) / MARKER_EFF; // cm²
   const g = Number(gsm) || DEFAULT_GSM[type] || 180;
   const kg = (area / 10000) * (g / 1000) * fabricFactor(type) * calib * (1 + WASTAGE);
   const m = area / Math.max(60, Number(width) || 150) / 100 * (1 + WASTAGE);
@@ -228,7 +228,7 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
     if (total > 0) {
       const calib = calibMap[norm(tshirt.fabric_type)]?.factor || 1;
       let kg = 0;
-      Object.entries(counts).forEach(([sz, q]) => { kg += (Number(q) || 0) * fabricPerPiece("tshirt", sz, { type: tshirt.fabric_type, gsm: tshirt.gsm, calib }).kg; });
+      Object.entries(counts).forEach(([sz, q]) => { kg += (Number(q) || 0) * fabricPerPiece("tshirt", sz, { type: tshirt.fabric_type, gsm: tshirt.gsm, calib, full: tshirt.sleeve_length === "full" }).kg; });
       const split = teeColourSplit(tshirt);
       split.forEach((sp) => add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric${split.length > 1 ? ` (${sp.part})` : ""} — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${sp.color || ""}`.replace(/\s+/g, " ").trim(),
         required: round(kg * sp.share, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: sp.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null }));

@@ -16,6 +16,12 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
   const balanceDue = total - advanceReceived;
   const [deliveries, setDeliveries] = useState([]);
   const [pays, setPays] = useState([]);
+  // Split what was received on this invoice: the first payment on the order is the Advance; everything after it is
+  // "Payments Received". Never more than the amount allocated to this invoice (advance_received), so totals always add up.
+  const firstPay = pays.length ? Number(pays[0].amount) || 0 : 0;
+  const advanceOnly = pays.length ? Math.min(firstPay, advanceReceived) : advanceReceived;
+  const laterPayments = Math.max(0, advanceReceived - advanceOnly);
+  const fullyPaid = !isProforma && balanceDue <= 0.5 && advanceReceived > 0;
   useEffect(() => {
     if (!invoice.linked_order_id) return;
     // Dispatch details are printed only when "Include previous dispatch details" is ticked on the invoice.
@@ -81,7 +87,7 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
         </table>
 
         <div className="flex justify-between text-sm mb-3">
-          <span><span className="text-stone-500">Due date: </span>{fmtDMY(invoice.due_date) || "—"}</span>
+          {fullyPaid ? <span /> : <span><span className="text-stone-500">Due date: </span>{fmtDMY(invoice.due_date) || "—"}</span>}
           <span><span className="text-stone-500">Status: </span>{invoice.status}</span>
         </div>
 
@@ -124,14 +130,26 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
                 <td className="border border-stone-800 text-right py-2 px-2 font-semibold">{fmtMoney(total)}</td>
               </tr>
             )}
-            {advanceReceived > 0 && (
+            {advanceOnly > 0 && (
               <tr>
                 <td colSpan={hasGst ? 5 : 3} className="border border-stone-800 text-right py-2 px-2 font-semibold">Advance Received</td>
-                <td className="border border-stone-800 text-right py-2 px-2 font-semibold">−{fmtMoney(advanceReceived)}</td>
+                <td className="border border-stone-800 text-right py-2 px-2 font-semibold">−{fmtMoney(advanceOnly)}</td>
               </tr>
             )}
+            {laterPayments > 0 && (
+              <>
+                <tr>
+                  <td colSpan={hasGst ? 5 : 3} className="border border-stone-800 text-right py-2 px-2 font-semibold">Payments Received</td>
+                  <td className="border border-stone-800 text-right py-2 px-2 font-semibold">−{fmtMoney(laterPayments)}</td>
+                </tr>
+                <tr>
+                  <td colSpan={hasGst ? 5 : 3} className="border border-stone-800 text-right py-2 px-2 font-semibold">Total Received</td>
+                  <td className="border border-stone-800 text-right py-2 px-2 font-semibold">{fmtMoney(advanceReceived)}</td>
+                </tr>
+              </>
+            )}
             <tr>
-              <td colSpan={hasGst ? 5 : 3} className="border border-stone-800 text-right py-2 px-2 font-bold bg-stone-50">{balanceDue < 0 ? "Excess Received (credit)" : "Balance Due"}</td>
+              <td colSpan={hasGst ? 5 : 3} className="border border-stone-800 text-right py-2 px-2 font-bold bg-stone-50">{balanceDue < 0 ? "Excess Received (credit)" : fullyPaid ? "Balance (paid in full)" : "Balance Due"}</td>
               <td className="border border-stone-800 text-right py-2 px-2 font-bold bg-stone-50">{fmtMoney(balanceDue)}</td>
             </tr>
           </tbody>
@@ -162,7 +180,6 @@ export default function PrintInvoice({ invoice, settings, onClose }) {
                 {pays.map((p, k) => (
                   <tr key={k}><td className="border border-stone-800 py-1.5 px-2">{k === 0 ? "Advance" : `Payment ${k + 1}`}</td><td className="border border-stone-800 py-1.5 px-2">{fmtDMY(p.payment_date)}</td><td className="border border-stone-800 py-1.5 px-2">{p.mode}</td><td className="border border-stone-800 text-right py-1.5 px-2">{fmtMoney(p.amount)}</td></tr>
                 ))}
-                <tr><td colSpan={3} className="border border-stone-800 text-right py-1.5 px-2 font-semibold">Total received</td><td className="border border-stone-800 text-right py-1.5 px-2 font-semibold">{fmtMoney(pays.reduce((t, p) => t + Number(p.amount || 0), 0))}</td></tr>
               </tbody>
             </table>
           </div>

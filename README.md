@@ -1438,3 +1438,9 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
   - **Discard — mark the lead Lost:** order leaves Production, lead set to Lost with the reason, its open actions cancelled. Can be re-opened in Leads.
 - A note is added to the lead's activity history. A copy of the removed order is kept in `orders_returned`.
 - Blocked if any cutting, progress, assignment, delivery or dispatch lot exists for the order. Run `supabase/migration_117.sql` first.
+
+## v175 — Invoice payment lines + full-sleeve T-shirt (no migration)
+- **Invoice (print):** the money summary now reads: Invoice total → **Advance Received** (the first payment on the order only) → **Payments Received** (every later part/full payment, shown only if there are any) → **Total Received** → **Balance Due**. Previously the total received was printed as "Advance Received" and then repeated in the payment table. The payment-details table no longer repeats a total row.
+- A fully paid invoice shows "Balance (paid in full) ₹0" and **no due date**.
+- Amounts never exceed what is allocated to the invoice (`advance_received`), so totals always add up.
+- **Order Spec → T-shirt:** new "Sleeve length" (Half sleeve / Full sleeve (full hands)). The T-shirt picture draws long sleeves with the cuffs, cuff tipping and sleeve stripes at the wrist; the Order print shows the sleeve type; fabric-need estimate uses a longer sleeve for full hands. Stored in the spec JSON (`sleeve_length`), existing orders stay half sleeve.

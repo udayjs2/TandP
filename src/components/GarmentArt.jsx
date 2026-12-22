@@ -18,7 +18,13 @@ export function TeeArt({ spec = {}, width = 220 }) {
   const three = spec.block_layout === "three";
   const upper = multi ? hx(spec, "color_upper", body) : body, mid = multi ? hx(spec, "color_mid", body) : body, lower = multi ? hx(spec, "color_lower", body) : body;
   const sleeve = spec.sleeve_color || spec.sleeve_color_hex ? hx(spec, "sleeve_color", multi ? upper : body) : (multi ? upper : body);
-  const sleeveL = [[62, 34], [18, 78], [44, 104], [64, 88]];
+  const full = spec.sleeve_length === "full"; // full hands (long sleeves)
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const oTop = [62, 34], oEnd = [14, 160], iTop = [64, 88], iEnd = [38, 170];
+  const sleeveL = full ? [oTop, oEnd, iEnd, iTop] : [[62, 34], [18, 78], [44, 104], [64, 88]];
+  const bodyPath = full
+    ? "M62 34 L92 24 Q120 44 148 24 L178 34 L226 160 L202 170 L176 88 L176 198 L64 198 L64 88 L38 170 L14 160 Z"
+    : "M62 34 L92 24 Q120 44 148 24 L178 34 L222 78 L196 104 L176 88 L176 198 L64 198 L64 88 L44 104 L18 78 Z";
   const sleeveR = sleeveL.map(([x, y]) => [240 - x, y]);
   const teeStripe = spec.tee_stripes ? hx(spec, "tee_stripe_color", "#d0302f") : null;
   const nS = Math.min(3, Math.max(1, Number(spec.tee_stripe_count) || 1));
@@ -28,9 +34,9 @@ export function TeeArt({ spec = {}, width = 220 }) {
   const L = [[90, 22], [118, 26], [112, 50], [84, 34]];
   const R = L.map(([x, y]) => [240 - x, y]);
   const poly = (pts) => pts.map((p) => p.join(",")).join(" ");
-  const cuffL = [[18, 78], [44, 104], [37, 111], [11, 85]];
+  const cuffL = full ? [lerp(oTop, oEnd, 0.88), lerp(iTop, iEnd, 0.88), iEnd, oEnd] : [[18, 78], [44, 104], [37, 111], [11, 85]];
   const cuffR = cuffL.map(([x, y]) => [240 - x, y]);
-  const stripeL = (t) => [[18 - 7 * t, 78 + 7 * t], [44 - 7 * t, 104 + 7 * t]];
+  const stripeL = (t) => [lerp(cuffL[0], cuffL[3], t), lerp(cuffL[1], cuffL[2], t)];
   const mir = (l) => l.map(([x, y]) => [240 - x, y]);
   return (
     <svg viewBox="0 0 240 215" width={width} role="img" aria-label="T-shirt illustration" data-art="tshirt" xmlns="http://www.w3.org/2000/svg">
@@ -39,24 +45,26 @@ export function TeeArt({ spec = {}, width = 220 }) {
         <clipPath id="clR"><polygon points={poly(R)} /></clipPath>
         <clipPath id="ccL"><polygon points={poly(cuffL)} /></clipPath>
         <clipPath id="ccR"><polygon points={poly(cuffR)} /></clipPath>
-        <clipPath id="bodyClip"><path d="M62 34 L92 24 Q120 44 148 24 L178 34 L222 78 L196 104 L176 88 L176 198 L64 198 L64 88 L44 104 L18 78 Z" /></clipPath>
+        <clipPath id="bodyClip"><path d={bodyPath} /></clipPath>
         <clipPath id="slL"><polygon points={poly(sleeveL)} /></clipPath>
         <clipPath id="slR"><polygon points={poly(sleeveR)} /></clipPath>
         <clipPath id="torso"><rect x="64" y="24" width="112" height="174" /></clipPath>
       </defs>
-      <path d="M62 34 L92 24 Q120 44 148 24 L178 34 L222 78 L196 104 L176 88 L176 198 L64 198 L64 88 L44 104 L18 78 Z" fill={body} stroke={out} strokeWidth="1.6" strokeLinejoin="round" />
+      <path d={bodyPath} fill={body} stroke={out} strokeWidth="1.6" strokeLinejoin="round" />
       {multi && <g clipPath="url(#bodyClip)"><g clipPath="url(#torso)" data-blocks="1">
         <rect x="60" y="20" width="120" height={three ? 66 : 90} fill={upper} />
         {three ? <><rect x="60" y="86" width="120" height="50" fill={mid} /><rect x="60" y="136" width="120" height="66" fill={lower} /></> : <rect x="60" y="110" width="120" height="92" fill={lower} />}
       </g></g>}
       <polygon points={poly(sleeveL)} fill={sleeve} stroke={out} strokeWidth="1.2" strokeLinejoin="round" />
       <polygon points={poly(sleeveR)} fill={sleeve} stroke={out} strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M62 34 L92 24 Q120 44 148 24 L178 34 L222 78 L196 104 L176 88 L176 198 L64 198 L64 88 L44 104 L18 78 Z" fill="none" stroke={out} strokeWidth="1.6" strokeLinejoin="round" />
+      <path d={bodyPath} fill="none" stroke={out} strokeWidth="1.6" strokeLinejoin="round" />
       {teeStripe && (place === "chest" || place === "both") && <g clipPath="url(#torso)" data-tee-stripes="chest">{Array.from({ length: nS }).map((_, i) => <rect key={i} x="64" y={96 + i * 9} width="112" height="4" fill={teeStripe} />)}</g>}
       {teeStripe && (place === "sleeves" || place === "both") && Array.from({ length: nS }).map((_, i) => {
+        const f = full ? 0.3 + i * 0.12 : 0;
         const sft = 10 + i * 7;
-        return <g key={i} data-tee-stripes="sleeve"><g clipPath="url(#slL)"><line x1={18 + sft} y1={78 - sft} x2={44 + sft} y2={104 - sft} stroke={teeStripe} strokeWidth="3" /></g>
-          <g clipPath="url(#slR)"><line x1={240 - (18 + sft)} y1={78 - sft} x2={240 - (44 + sft)} y2={104 - sft} stroke={teeStripe} strokeWidth="3" /></g></g>;
+        const a1 = full ? lerp(oTop, oEnd, f) : [18 + sft, 78 - sft], a2 = full ? lerp(iTop, iEnd, f) : [44 + sft, 104 - sft];
+        return <g key={i} data-tee-stripes="sleeve"><g clipPath="url(#slL)"><line x1={a1[0]} y1={a1[1]} x2={a2[0]} y2={a2[1]} stroke={teeStripe} strokeWidth="3" /></g>
+          <g clipPath="url(#slR)"><line x1={240 - a1[0]} y1={a1[1]} x2={240 - a2[0]} y2={a2[1]} stroke={teeStripe} strokeWidth="3" /></g></g>;
       })}
       <path d="M64 188 L176 188" stroke={out} strokeWidth="0.8" strokeDasharray="3 2" opacity=".5" />
       {/* cuffs */}

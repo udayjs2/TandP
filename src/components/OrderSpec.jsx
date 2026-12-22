@@ -10,7 +10,7 @@ import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
 
 const EMPTY = {
-  tshirt: { enabled: true, tshirt_type: "Round neck", collar_type: "Round neck rib (crew)", fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, collar_tipping_type: "single", cuff_tipping_type: "single", tipping_color: "", cuff_tipping_color: "", placket_color: "", sleeve_color: "", multi_color: false, block_layout: "two", color_upper: "", color_mid: "", color_lower: "", tee_stripes: false, tee_stripe_color: "", tee_stripe_count: 1, tee_stripe_place: "chest", note: "" },
+  tshirt: { enabled: true, tshirt_type: "Round neck", collar_type: "Round neck rib (crew)", fabric_type: "Single jersey", gsm: "", color: "", collar_color: "", cuff_color: "", tipping: false, collar_tipping_type: "single", cuff_tipping_type: "single", tipping_color: "", cuff_tipping_color: "", placket_color: "", sleeve_color: "", sleeve_length: "half", multi_color: false, block_layout: "two", color_upper: "", color_mid: "", color_lower: "", tee_stripes: false, tee_stripe_color: "", tee_stripe_count: 1, tee_stripe_place: "chest", note: "" },
   pant: { enabled: true, fabric_type: "Twill", gsm: "", color: "", closure: "zip", patch: false, patch_type: "Logo patch", patch_shape: "round", patch_place: "hip", patch_color: "", stripes: false, stripe_color: "", stripe_count: 1, piping: false, piping_color: "", note: "" },
 };
 
@@ -252,6 +252,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
                   <Field label="Collar type"><select className={inputCls} value={s.collar_type || ""} onChange={(e) => set({ collar_type: e.target.value })} disabled={!canEdit} aria-label="Collar type" data-testid="collar-type"><option value="">— select —</option>{COLLAR_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
                   <ColorField label="Collar colour" spec={s} k="collar_color" set={set} />
                   <ColorField label="Cuffs colour" spec={s} k="cuff_color" set={set} />
+                  <Field label="Sleeve length"><select className={inputCls} value={s.sleeve_length || "half"} onChange={(e) => set({ sleeve_length: e.target.value })} disabled={!canEdit} aria-label="Sleeve length" data-testid="sleeve-length"><option value="half">Half sleeve (half hands)</option><option value="full">Full sleeve (full hands)</option></select></Field>
                   <ColorField label="Sleeves (hands) colour" spec={s} k="sleeve_color" set={set} />
                   <ColorField label="Placket colour" spec={s} k="placket_color" set={set} />
                   <div className="col-span-2 md:col-span-3 mb-3"><span className="block text-xs font-medium text-stone-600 mb-1">Body colours</span><Toggle checked={s.multi_color} onChange={(v) => set({ multi_color: v })}>T-shirt has more than one colour on the body</Toggle></div>
