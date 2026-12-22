@@ -5,7 +5,7 @@ export default function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.status(200).send(JSON.stringify({
     name: "T&P Rewards", short_name: "T&P Rewards", description: "Your T&P Textiles stamp card",
-    start_url: `/?stamp=1${c ? `&c=${c}` : ""}`, scope: "/", display: "standalone", background_color: "#2f3f87", theme_color: "#2f3f87",
+    id: "/card", start_url: `/card${c ? `?c=${c}` : ""}`, scope: "/card", display: "standalone", background_color: "#2f3f87", theme_color: "#2f3f87",
     icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }, { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
   }));
 }

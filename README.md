@@ -1458,3 +1458,10 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - **New sale:** "Referral" box — enter the friend's mobile + code → Apply → 10% off that first bill (discount field locks). The referrer earns ₹100 when the friend's bill is marked Paid; cancelling the bill cancels the reward. Rules: new customer's first purchase only, one use per friend mobile, not your own code.
 - **Using the reward:** when a customer with earned rewards is on New sale (by mobile), a tick box uses ₹100 per reward as discount on the bill (whole rewards only), or staff hand it over from the Referrals list.
 - Run `supabase/migration_119.sql` first (after migration_118).
+
+## v178 — Stamp card opens on its own page; login with mobile number (migration_120)
+- The stamp card now lives at **`/card`** (vercel rewrite added). The table QR is `/card?t=<token>`; a customer's own link is `/card?c=<code>`. The Home Screen icon opens `/card`, not the ERP login (old `?stamp=1` links still work).
+- **Login with the registered mobile number only** (no OTP/password): on the card page without a QR, the customer types the mobile number → `stamp_login` returns their card. A number with no card is told to scan the QR at the shop. New customers still register by scanning the table QR.
+- Per-customer manifest scope `/card`; reminder notifications open `/card?c=…`.
+- **Reprint the table QR** from Retail → Stamp card (its address changed to `/card?t=…`; the old QR still works too).
+- Run `supabase/migration_120.sql`.

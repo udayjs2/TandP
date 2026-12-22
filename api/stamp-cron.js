@@ -24,7 +24,7 @@ export default async function handler(req, res) {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:sales@tandp.co.in", pub, priv);
   let sent = 0, dropped = 0;
   await Promise.all(due.map(async (c) => {
-    const payload = JSON.stringify({ title: s.miss_title || "We miss you!", body: s.miss_body || "New arrivals are in at T&P.", url: `/?stamp=1&c=${c.card_code}`, tag: "stamp-miss" });
+    const payload = JSON.stringify({ title: s.miss_title || "We miss you!", body: s.miss_body || "New arrivals are in at T&P.", url: `/card?c=${c.card_code}`, tag: "stamp-miss" });
     try {
       await webpush.sendNotification({ endpoint: c.push_endpoint, keys: { p256dh: c.push_p256dh, auth: c.push_auth } }, payload);
       sent++;

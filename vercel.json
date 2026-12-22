@@ -29,5 +29,11 @@
       "path": "/api/stamp-cron",
       "schedule": "30 4 * * *"
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/card",
+      "destination": "/index.html"
+    }
   ]
 }

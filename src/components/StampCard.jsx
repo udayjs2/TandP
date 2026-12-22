@@ -45,7 +45,7 @@ export default function StampCard() {
   const remember = (c) => {
     try { localStorage.setItem(LS, c); } catch { /* private mode */ }
     setCode(c);
-    try { window.history.replaceState({}, "", `/?stamp=1&c=${c}`); } catch { /* ignore */ }
+    try { window.history.replaceState({}, "", `/card?c=${c}`); } catch { /* ignore */ }
   };
   const load = async (c) => {
     const { data: r } = await supabase.rpc("stamp_card", { p_code: c });
@@ -63,10 +63,10 @@ export default function StampCard() {
     return () => window.removeEventListener("beforeinstallprompt", onPrompt);
   }, []);
   useEffect(() => {
-    if (!code) return;
     let l = document.querySelector('link[rel="manifest"]');
     if (!l) { l = document.createElement("link"); l.rel = "manifest"; document.head.appendChild(l); }
-    l.href = `/api/stamp-manifest?c=${encodeURIComponent(code)}`;
+    l.href = `/api/stamp-manifest${code ? `?c=${encodeURIComponent(code)}` : ""}`;
+    const t = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (t) t.content = "T&P Rewards";
   }, [code]);
 
   const scan = async (c) => {
@@ -93,6 +93,12 @@ export default function StampCard() {
   useEffect(() => { if (code && data?.card) supabase.rpc("stamp_referral", { p_code: code }).then(({ data: r }) => setRf(r?.ok ? r : null)); }, [code, data?.card?.stamps, data?.card?.total_visits]); // eslint-disable-line
   useEffect(() => { (async () => { try { const reg = await navigator.serviceWorker?.ready; setPushOn(!!(reg && (await reg.pushManager.getSubscription()))); } catch { /* ignore */ } })(); }, [data]);
 
+  const login = async (e) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    const { data: r, error } = await supabase.rpc("stamp_login", { p_phone: form.phone });
+    if (error || !r?.ok) { setBusy(false); return setMsg({ kind: "err", text: r?.error || "Something went wrong. Please try again." }); }
+    remember(r.code); await load(r.code); setBusy(false);
+  };
   const join = async (e) => {
     e.preventDefault(); setBusy(true); setMsg(null);
     const { data: r, error } = await supabase.rpc("stamp_join", { p_token: token, p_name: form.name, p_phone: form.phone });
@@ -128,16 +134,26 @@ export default function StampCard() {
 
         {busy && !card && <div className="flex justify-center py-10 text-stone-400"><Loader2 className="animate-spin" /></div>}
 
-        {!busy && !card && (
+        {!busy && !card && !token && (
+          <form onSubmit={login} className="bg-white rounded-2xl shadow p-5" data-testid="stamp-login">
+            <h1 className="text-lg font-bold text-center" style={{ color: NAVY }}>Welcome back</h1>
+            <p className="text-sm text-stone-600 text-center mt-1 mb-4">Enter the mobile number you registered with to open your stamp card.</p>
+            <label className="block text-xs font-medium text-stone-600 mb-1">Mobile number</label>
+            <input required inputMode="numeric" className="w-full border border-stone-300 rounded-lg px-3 py-2.5 mb-4" style={{ fontSize: 16 }} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" placeholder="10-digit number" data-testid="stamp-login-phone" />
+            <button disabled={busy} className="w-full rounded-xl py-3 text-white font-semibold disabled:opacity-50" style={{ background: NAVY }} data-testid="stamp-login-go">Open my card</button>
+            <p className="text-[11px] text-stone-500 text-center mt-3">New here? Scan the QR code on the table at our shop to get your card and first stamp.</p>
+          </form>
+        )}
+
+        {!busy && !card && token && (
           <form onSubmit={join} className="bg-white rounded-2xl shadow p-5" data-testid="stamp-join">
             <h1 className="text-lg font-bold text-center" style={{ color: NAVY }}>Get your stamp card</h1>
             <p className="text-sm text-stone-600 text-center mt-1 mb-4">Collect {need} stamps — one for each visit — and get {info.reward_text}.</p>
-            {!token && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 mb-3">Please scan the QR code on the table at our shop to start your card.</p>}
             <label className="block text-xs font-medium text-stone-600 mb-1">Your name</label>
             <input required className="w-full border border-stone-300 rounded-lg px-3 py-2.5 mb-3" style={{ fontSize: 16 }} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" data-testid="stamp-name" />
             <label className="block text-xs font-medium text-stone-600 mb-1">Mobile number</label>
             <input required inputMode="numeric" className="w-full border border-stone-300 rounded-lg px-3 py-2.5 mb-4" style={{ fontSize: 16 }} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" placeholder="10-digit number" data-testid="stamp-phone" />
-            <button disabled={busy || !token} className="w-full rounded-xl py-3 text-white font-semibold disabled:opacity-50" style={{ background: NAVY }} data-testid="stamp-start">{busy ? "Please wait…" : "Start my card & add first stamp"}</button>
+            <button disabled={busy} className="w-full rounded-xl py-3 text-white font-semibold disabled:opacity-50" style={{ background: NAVY }} data-testid="stamp-start">{busy ? "Please wait…" : "Start my card & add first stamp"}</button>
             <p className="text-[11px] text-stone-500 text-center mt-3">Already have a card? Enter the same mobile number and your stamps will come back.</p>
           </form>
         )}

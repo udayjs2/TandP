@@ -55,7 +55,7 @@ export default function StampAdmin({ profile }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const url = s ? `${window.location.origin}/?stamp=1&t=${s.shop_token}` : "";
+  const url = s ? `${window.location.origin}/card?t=${s.shop_token}` : "";
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const stats = useMemo(() => ({
     cards: cards.length,
