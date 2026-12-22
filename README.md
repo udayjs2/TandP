@@ -1444,3 +1444,17 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - A fully paid invoice shows "Balance (paid in full) ₹0" and **no due date**.
 - Amounts never exceed what is allocated to the invoice (`advance_received`), so totals always add up.
 - **Order Spec → T-shirt:** new "Sleeve length" (Half sleeve / Full sleeve (full hands)). The T-shirt picture draws long sleeves with the cuffs, cuff tipping and sleeve stripes at the wrist; the Order print shows the sleeve type; fabric-need estimate uses a longer sleeve for full hands. Stored in the spec JSON (`sleeve_length`), existing orders stay half sleeve.
+
+## v176 — Digital stamp card for the retail shop (migration_118)
+- **Customer side (no app):** `/?stamp=1&t=<shop token>` — the table QR. First time: name + mobile → card created and first stamp added. Every later scan adds 1 stamp (max once per day). 5 stamps → card complete → "1 free dress ready" shown on the card. Works on Android and iPhone; the card can be added to the Home Screen (per-customer manifest `/api/stamp-manifest`).
+- **Lock-screen reminder:** customer taps "Remind me on my lock screen" (web push). `api/stamp-cron.js` (daily 04:30 UTC, Vercel cron) sends "We miss you! New arrivals are in at T&P…" to customers away more than 90 days (once per 90 days). Uses the existing VAPID keys + `CRON_SECRET`. On iPhone the card must be added to the Home Screen first (iOS 16.4+).
+- **Staff side:** Retail → **Stamp card** tab: stats, the QR (print a table card), customer list with **Give free dress** and manual **+ stamp**; Admin/Finance can change stamps needed, reward text, away-days, reminder message, and make a new QR (old printed QR stops working). Shop latitude/longitude/100 m are stored for a future phone-wallet card.
+- Not included (needs accounts): Apple Wallet / Google Wallet pass and the "within 100 m of the shop" lock-screen message — a web page cannot read location in the background; that needs a Wallet pass.
+- Run `supabase/migration_118.sql` first.
+
+## v177 — Retail: Referral & reward module (migration_119)
+- Every customer who visits (stamp card created, or a retail bill with a mobile number) gets a personal referral code (`TP` + 5 characters); existing customers are back-filled. The code shows on the customer's stamp card with a WhatsApp share button.
+- **Retail → Referrals:** stats; offer settings (friend discount %, reward ₹ — Admin/Finance); **Referrals** list (referrer, friend, bill, status Waiting for payment → Reward ready → Reward given / Cancelled, "Give ₹100" button); **Customer codes** list with WhatsApp / copy to send each customer their code.
+- **New sale:** "Referral" box — enter the friend's mobile + code → Apply → 10% off that first bill (discount field locks). The referrer earns ₹100 when the friend's bill is marked Paid; cancelling the bill cancels the reward. Rules: new customer's first purchase only, one use per friend mobile, not your own code.
+- **Using the reward:** when a customer with earned rewards is on New sale (by mobile), a tick box uses ₹100 per reward as discount on the bill (whole rewards only), or staff hand it over from the Referrals list.
+- Run `supabase/migration_119.sql` first (after migration_118).

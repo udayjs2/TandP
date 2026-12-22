@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Store, LayoutDashboard, ScanLine, FileText, Users, BarChart3, Settings, Trash2, Plus, Printer, CheckCircle2, Ban, ChevronRight, Shirt } from "lucide-react";
+import { Store, LayoutDashboard, ScanLine, FileText, Users, BarChart3, Settings, Trash2, Plus, Gift, Share2, Printer, CheckCircle2, Ban, ChevronRight, Shirt } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { fetchAll } from "../lib/fetchAll";
 import { todayStr } from "../lib/helpers";
@@ -8,6 +8,8 @@ import ScanBox from "./ScanBox";
 import RetailInvoicePrint from "./retail/RetailInvoicePrint";
 import RetailReport from "./reports/RetailReport";
 import Shop from "./retail/Shop";
+import StampAdmin from "./retail/StampAdmin";
+import Referrals from "./retail/Referrals";
 import { NAVY, rs, dmy, UpiQr, STATUS_LABEL, STATUS_CLS } from "./retail/common";
 
 const NAV = [
@@ -15,6 +17,8 @@ const NAV = [
   { id: "sale", label: "New sale", icon: ScanLine },
   { id: "invoices", label: "Invoices", icon: FileText },
   { id: "customers", label: "Customers", icon: Users },
+  { id: "stamps", label: "Stamp card", icon: Gift },
+  { id: "referrals", label: "Referrals", icon: Share2 },
   { id: "reporting", label: "Reporting", icon: BarChart3 },
   { id: "config", label: "Configuration", icon: Settings, adminOnly: true },
   { id: "products", label: "Products", icon: Shirt },
@@ -63,6 +67,8 @@ export default function Retail({ profile }) {
           {tab === "products" && <Shop profile={profile} section="all" />}
           {tab === "invoices" && <InvoiceList invoices={invoices} onOpen={setOpen} />}
           {tab === "customers" && <Customers invoices={invoices} />}
+          {tab === "stamps" && <StampAdmin profile={profile} />}
+          {tab === "referrals" && <Referrals profile={profile} />}
           {tab === "reporting" && <RetailReport />}
           {tab === "config" && canConfig && <Config settings={settings} onSaved={load} />}
         </div>
@@ -156,6 +162,10 @@ function NewSale({ settings, profile, onDone }) {
   const [cust, setCust] = useState({ name: "", phone: "" });
   const [notes, setNotes] = useState("");
   const [disc, setDisc] = useState("");
+  const [refCode, setRefCode] = useState("");
+  const [ref, setRef] = useState(null);         // result of checking the referral code: { ok, referrer, pct, reward } | { ok:false, error }
+  const [credit, setCredit] = useState(null);   // reward credit of the customer: { count, amount, unit }
+  const [useCredit, setUseCredit] = useState(false);
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [lastKid, setLastKid] = useState(null); // the T&P Kids dress just scanned (photo + price card; the photo is never printed)
@@ -191,7 +201,24 @@ function NewSale({ settings, profile, onDone }) {
   const upd = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const sub = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0), 0);
   const gst0 = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unit_price) || 0) * (Number(l.gst_rate) || 0) / 100, 0);
-  const dp = Math.min(100, Math.max(0, Number(disc) || 0));
+  const phone10 = String(cust.phone || "").replace(/\D/g, "").slice(-10);
+  useEffect(() => { // reward credit the customer has earned by referring friends
+    setUseCredit(false);
+    if (phone10.length !== 10) { setCredit(null); return; }
+    let live = true;
+    supabase.rpc("referral_credit", { p_phone: phone10 }).then(({ data }) => { if (live) setCredit(data?.ok && data.count > 0 ? data : null); });
+    return () => { live = false; };
+  }, [phone10]);
+  useEffect(() => { setRef(null); }, [refCode, phone10]);
+  const checkRef = async () => {
+    const { data, error } = await supabase.rpc("referral_check", { p_code: refCode, p_phone: phone10 });
+    setRef(error ? { ok: false, error: error.message } : data);
+    if (data?.ok) setUseCredit(false);
+  };
+  const refOk = !!ref?.ok;
+  const creditK = useCredit && credit && !refOk ? Math.min(credit.count, Math.floor(sub / (Number(credit.unit) || 100))) : 0;
+  const manualDp = Math.min(100, Math.max(0, Number(disc) || 0));
+  const dp = refOk ? Number(ref.pct) : creditK > 0 && sub > 0 ? (creditK * Number(credit.unit)) / sub * 100 : manualDp;
   const discAmt = Math.round(sub * dp) / 100;       // discount comes off first, GST is charged on what is left
   const gst = gst0 * (1 - dp / 100);
 
@@ -201,9 +228,13 @@ function NewSale({ settings, profile, onDone }) {
     setBusy(true);
     const payload = lines.map((l) => ({ kind: l.kind, order_id: l.order_id || null, item_description: l.item_description || null, size: l.size || null, product_id: l.product_id || null, kids_size_id: l.kids_size_id || null, description: l.description, qty: Number(l.qty), unit_price: Number(l.unit_price) || 0, gst_rate: Number(l.gst_rate) || 0 }));
     const { data, error } = await supabase.rpc("retail_create_invoice", { p_customer: cust.name || null, p_phone: cust.phone || null, p_lines: payload, p_notes: notes || null, p_discount: dp });
+    if (error || !data?.ok) { setBusy(false); return setMsg({ bad: true, text: error?.message || data?.error || "Could not create invoice" }); }
+    let warn = "";
+    if (refOk) { const { data: r } = await supabase.rpc("referral_record", { p_invoice: data.id, p_code: refCode }); if (!r?.ok) warn = `Invoice created, but the referral was not recorded: ${r?.error}`; }
+    if (creditK > 0) { const { data: r } = await supabase.rpc("referral_use_credit", { p_invoice: data.id, p_phone: phone10, p_count: creditK }); if (!r?.ok) warn = `Invoice created, but the reward credit was not marked as used: ${r?.error}`; }
     setBusy(false);
-    if (error || !data?.ok) return setMsg({ bad: true, text: error?.message || data?.error || "Could not create invoice" });
-    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setDisc(""); setMsg(null); setLastKid(null);
+    if (warn) alert(warn);
+    setLines([]); setCust({ name: "", phone: "" }); setNotes(""); setDisc(""); setRefCode(""); setRef(null); setCredit(null); setUseCredit(false); setMsg(null); setLastKid(null);
     onDone({ id: data.id });
   };
 
@@ -251,11 +282,23 @@ function NewSale({ settings, profile, onDone }) {
           </div>))}
           {!lines.length && <p className="text-sm text-stone-400 text-center py-6">Nothing scanned yet.</p>}
         </div>
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2 space-y-1.5" data-testid="referral-box">
+          <div className="text-xs font-semibold text-indigo-900">Referral</div>
+          <div className="flex gap-2">
+            <input className={`${inputCls} flex-1 uppercase`} placeholder="Friend's referral code (e.g. TPK7M2Q)" value={refCode} onChange={(e) => setRefCode(e.target.value.toUpperCase())} data-testid="ref-code" />
+            <Btn variant="ghost" onClick={checkRef} disabled={!refCode.trim()} data-testid="ref-check">Apply</Btn>
+          </div>
+          {ref && <p className={`text-xs ${ref.ok ? "text-emerald-700" : "text-rose-600"}`} data-testid="ref-msg">{ref.ok ? `Code of ${ref.referrer} — ${ref.pct}% off this first purchase. ${ref.referrer} earns ${rs(ref.reward)} once this bill is paid.` : ref.error}</p>}
+          {credit && !refOk && (
+            <label className="flex items-center gap-2 text-xs text-stone-700" data-testid="credit-box"><input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} data-testid="credit-use" />
+              <span>This customer has <b>{rs(credit.amount)}</b> referral reward ({credit.count} × {rs(credit.unit)}) — use it as discount on this bill{useCredit && creditK < credit.count ? ` (${creditK} of ${credit.count} fits this bill)` : ""}</span></label>
+          )}
+        </div>
         <Field label="Notes"><input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
         <div className="text-sm space-y-0.5 border-t pt-2">
           <div className="flex justify-between"><span>Sub-total</span><span className="font-mono">{rs(sub)}</span></div>
-          <div className="flex justify-between items-center"><label htmlFor="r-disc">Discount %</label><input id="r-disc" data-testid="retail-discount" type="number" min="0" max="100" step="any" className={`${inputCls} w-24 text-right`} value={disc} onChange={(e) => setDisc(e.target.value)} placeholder="0" /></div>
-          {discAmt > 0 && <div className="flex justify-between text-emerald-700"><span>Discount ({dp}%)</span><span className="font-mono">−{rs(discAmt)}</span></div>}
+          <div className="flex justify-between items-center"><label htmlFor="r-disc">Discount %</label><input id="r-disc" data-testid="retail-discount" disabled={refOk || creditK > 0} type="number" min="0" max="100" step="any" className={`${inputCls} w-24 text-right`} value={disc} onChange={(e) => setDisc(e.target.value)} placeholder="0" /></div>
+          {discAmt > 0 && <div className="flex justify-between text-emerald-700"><span>Discount ({Math.round(dp * 100) / 100}%)</span><span className="font-mono">−{rs(discAmt)}</span></div>}
           <div className="flex justify-between"><span>GST</span><span className="font-mono">{rs(gst)}</span></div>
           <div className="flex justify-between font-bold text-base"><span>Total</span><span className="font-mono" data-testid="retail-total">{rs(sub - discAmt + gst)}</span></div>
         </div>
