@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, AlertTriangle, CheckCircle2, Users, RefreshCw, Sparkles } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, Modal, Field, inputCls, Btn } from "./ui";
+import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import { todayStr, orderItemsRequired, computeOrderProjection, estimateRateFromOperations, STANDARD_GARMENT_OPERATIONS } from "../lib/helpers";
 
 export default function Planner() {
+  const [pq, setPq] = useState("");
   const [orders, setOrders] = useState([]);
   const [progressByOrder, setProgressByOrder] = useState({});
   const [rates, setRates] = useState([]);
@@ -245,7 +246,7 @@ export default function Planner() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {rates.map((r) => (
+              {rates.filter((r) => matchQ(pq, r.garment_type)).map((r) => (
                 <tr key={r.id} className="hover:bg-stone-50">
                   <td className="px-4 py-2">{r.garment_type}</td>
                   <td className="px-4 py-2 text-right font-mono text-stone-500">{r.operations || "—"}</td>
@@ -279,8 +280,9 @@ export default function Planner() {
       {/* Pipeline */}
       <div>
         <h3 className="font-semibold text-sm mb-2">Pipeline — sorted by due date</h3>
+        <SearchBox value={pq} onChange={setPq} placeholder="Search order no., customer, garment…" className="max-w-xl mb-3" />
         <div className="grid gap-3">
-          {projections.map(({ order, projection }) => (
+          {projections.filter(({ order }) => matchQ(pq, order.order_number, order.customer_name, order.status, order.items)).map(({ order, projection }) => (
             <PipelineCard key={order.id} order={order} projection={projection} onResourcesChange={(v) => updateResources(order.id, v)} />
           ))}
           {projections.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No active orders in the pipeline.</Card>}

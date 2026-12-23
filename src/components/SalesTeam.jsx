@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Upload, X, Check, Users2, Wallet, Store, Target, PackageSearch, BadgeIndianRupee, Calculator, ListChecks, Shirt } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, Field, inputCls, Btn, Modal } from "./ui";
+import { Card, Field, inputCls, Btn, Modal, SearchBox, matchQ } from "./ui";
 import { fmtMoney, monthKey, todayStr, EXPENSE_CATEGORIES, TRANSPORT_MODES, EXPENSE_STATUS_COLORS } from "../lib/helpers";
 import CustomerManagement from "./CustomerManagement";
 import Vendors from "./Vendors";
@@ -41,6 +41,7 @@ export default function SalesTeam({ profile, initial }) {
 
 // ==================== ADMIN VIEW ====================
 function AdminSalesTeam() {
+  const [cq, setCq] = useState("");
   const [mk, setMk] = useState(monthKey());
   const [salesEmployees, setSalesEmployees] = useState([]);
   const [rows, setRows] = useState({});
@@ -147,6 +148,7 @@ function AdminSalesTeam() {
             Expense claims {pendingCount > 0 && <span className="text-xs font-normal text-amber-700 bg-amber-100 rounded-full px-2 py-0.5 ml-1">{pendingCount} pending</span>}
           </h3>
         </div>
+        <SearchBox value={cq} onChange={setCq} placeholder="Search employee, category, order, date, status…" className="max-w-xl mb-3" />
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-stone-50 text-stone-500 text-xs uppercase">
@@ -161,7 +163,7 @@ function AdminSalesTeam() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {claims.map((c) => (
+              {claims.filter((c) => matchQ(cq, employeeName(c.employee_id), c.category, c.transport_mode, c.description, orderLabel(c.linked_order_id), c.expense_date, c.status, c.amount)).map((c) => (
                 <tr key={c.id} className="hover:bg-stone-50 cursor-pointer" onClick={() => setViewClaim(c)}>
                   <td className="px-4 py-2.5 font-medium">{employeeName(c.employee_id)}</td>
                   <td className="px-4 py-2.5">{c.category}{c.transport_mode ? ` · ${c.transport_mode}` : ""}<div className={`text-[10px] ${c.paid_from === "Advance" ? "text-indigo-700" : "text-amber-700"}`}>{c.paid_from === "Advance" ? "From advance" : "Own money"}</div></td>
@@ -243,6 +245,7 @@ function ClaimReviewModal({ claim, employeeName, orderLabel, onClose, onSetStatu
 
 // ==================== STAFF VIEW ====================
 export function MyExpenses({ profile }) {
+  const [cq, setCq] = useState("");
   const [claims, setClaims] = useState([]);
   const [orders, setOrders] = useState([]);
   const [advances, setAdvances] = useState([]);
@@ -326,8 +329,9 @@ export function MyExpenses({ profile }) {
           })}
         </div>
       )}
+      <SearchBox value={cq} onChange={setCq} placeholder="Search my claims — category, order, date, status…" className="max-w-xl" />
       <div className="grid gap-2">
-        {claims.map((c) => (
+        {claims.filter((c) => matchQ(cq, c.category, c.transport_mode, c.description, orderLabel(c.linked_order_id), c.expense_date, c.status, c.amount)).map((c) => (
           <Card key={c.id} className="p-3.5">
             <div className="flex items-start justify-between gap-3">
               <div>

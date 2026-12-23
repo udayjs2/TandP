@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Ruler, Upload, Camera, Download, Search, Plus, Pencil, Trash2, X, FileSpreadsheet, GraduationCap } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { fetchAll } from "../lib/fetchAll";
-import { Card, StatCard, Field, inputCls, Btn } from "./ui";
+import { Card, StatCard, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import CuttingSheet from "./CuttingSheet";
 import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSize, normClass, cleanText, TEMPLATE_HEADERS } from "../lib/measurements";
 
@@ -11,7 +11,7 @@ import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSi
 const SCAN_ENABLED = import.meta.env?.VITE_MEASUREMENT_SCAN === "on";
 const MANAGE_ROLES = ["admin", "hr", "gm", "pm", "cutting_master", "sales_manager"];
 const NATURAL = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
-const dupKey = (s) => `${cleanText(s.student_name ?? s.name).toLowerCase()}|${String(s.class_name ?? "").toLowerCase()}|${String(s.section ?? "").toLowerCase()}`;
+const dupKey = (s) => `${cleanText(s.student_name ?? s.name).toLowerCase()}|${cleanText(s.class_name ?? "").toLowerCase()}|${cleanText(s.section ?? "").toLowerCase()}`;
 
 function WideModal({ title, onClose, children, wide = "max-w-4xl" }) {
   return (
@@ -47,6 +47,8 @@ export default function Measurements({ profile }) {
   const [orders, setOrders] = useState([]);
   const [items, setItems] = useState([]);
   const [orderId, setOrderId] = useState("");
+  const [oq, setOq] = useState("");
+  const [showDone, setShowDone] = useState(false);
   const [students, setStudents] = useState([]);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -77,7 +79,7 @@ export default function Measurements({ profile }) {
     } catch (e) { setErr(e.message); }
     setLoading(false);
   };
-  useEffect(() => { loadBase().then((sc) => { if (sc.length && !orderId) setOrderId(sc[0].id); }); /* eslint-disable-next-line */ }, []);
+  useEffect(() => { loadBase().then((sc) => { const live = sc.filter((o) => o.status !== "Completed"); if (sc.length && !orderId) setOrderId((live[0] || sc[0]).id); }); /* eslint-disable-next-line */ }, []);
   useEffect(() => { setF({ q: "", roll: "", cls: "", sec: "", item: "", size: "" }); setLimit(100); loadSchool(orderId); /* eslint-disable-next-line */ }, [orderId]);
   const reload = () => loadSchool(orderId);
 
@@ -125,6 +127,28 @@ export default function Measurements({ profile }) {
     download(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "measurement_template.xlsx");
   };
 
+  // students listed twice (same name + class + section): keep the one with the most sizes, move any sizes the
+  // other copies had that it lacks, then delete the extra copies
+  const dupGroups = useMemo(() => { const g = {}; students.forEach((s) => { (g[dupKey(s)] = g[dupKey(s)] || []).push(s); }); return Object.values(g).filter((x) => x.length > 1); }, [students]);
+  const mergeDuplicates = async () => {
+    const extra = dupGroups.reduce((t, g) => t + g.length - 1, 0);
+    if (!window.confirm(`${dupGroups.length} students are listed more than once (${extra} extra entries). Merge them? The entry with the most measurements is kept; sizes missing from it are copied across; the extra entries are removed.`)) return;
+    try {
+      for (const g of dupGroups) {
+        const cnt = (st) => Object.keys(recBy[st.id] || {}).length;
+        const [keep, ...rest] = [...g].sort((a, b) => cnt(b) - cnt(a) || String(a.created_at || "").localeCompare(String(b.created_at || "")));
+        for (const d of rest) {
+          for (const r of Object.values(recBy[d.id] || {})) {
+            if (!recBy[keep.id]?.[r.item]) { const { error } = await supabase.from("measurement_records").update({ student_id: keep.id }).eq("id", r.id); if (error) throw error; }
+          }
+          if (!keep.roll_no && d.roll_no) await supabase.from("measurement_students").update({ roll_no: d.roll_no }).eq("id", keep.id);
+          const { error } = await supabase.from("measurement_students").delete().eq("id", d.id); if (error) throw error;
+        }
+      }
+    } catch (e) { alert(`Couldn't finish merging:\n${e.message}`); }
+    reload();
+  };
+
   const removeStudent = async (s) => {
     if (!window.confirm(`Delete ${s.student_name} and their measurements?`)) return;
     const { error } = await supabase.from("measurement_students").delete().eq("id", s.id);
@@ -151,9 +175,20 @@ export default function Measurements({ profile }) {
           <div className="flex items-center gap-2 flex-wrap">
             <GraduationCap size={16} className="text-stone-500" />
             <span className="text-sm text-stone-600">Order</span>
-            <select className={`${inputCls} w-auto min-w-[18rem]`} value={orderId} onChange={(e) => setOrderId(e.target.value)} aria-label="Order">
-              {orders.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}{o.status ? ` (${o.status})` : ""}</option>)}
-            </select>
+            {(() => {
+              // search by order no. / school / status; finished (Completed) orders stay hidden unless asked for
+              const listed = orders.filter((o) => (showDone || o.status !== "Completed" || o.id === orderId) && matchQ(oq, o.order_number, o.customer_name, o.status));
+              const hiddenDone = orders.filter((o) => o.status === "Completed").length;
+              return (<>
+                <SearchBox value={oq} onChange={setOq} placeholder="Search school / order no.…" className="w-56" />
+                <select className={`${inputCls} w-auto min-w-[18rem]`} value={orderId} onChange={(e) => setOrderId(e.target.value)} aria-label="Order" data-testid="meas-order">
+                  {listed.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}{o.status ? ` (${o.status})` : ""}</option>)}
+                  {listed.length === 0 && <option value="">No matching orders</option>}
+                </select>
+                {hiddenDone > 0 && <label className="text-xs text-stone-600 inline-flex items-center gap-1.5"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} data-testid="meas-showdone" /> Show completed orders ({hiddenDone})</label>}
+                <span className="text-xs text-stone-400" data-testid="meas-listed">{listed.length} order{listed.length === 1 ? "" : "s"}</span>
+              </>);
+            })()}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -168,6 +203,7 @@ export default function Measurements({ profile }) {
             <Btn variant="ghost" onClick={() => setModal({ kind: "import" })}><Upload size={14} /> Import Excel / CSV</Btn>
             {SCAN_ENABLED && <Btn variant="ghost" onClick={() => setModal({ kind: "scan" })}><Camera size={14} /> Scan paper sheets</Btn>}
             <Btn variant="ghost" onClick={exportExcel}><Download size={14} /> Export Excel</Btn>
+            {canManage && dupGroups.length > 0 && <Btn variant="ghost" onClick={mergeDuplicates}><span data-testid="merge-dups">Merge {dupGroups.length} duplicate student{dupGroups.length === 1 ? "" : "s"}</span></Btn>}
             <Btn variant="ghost" onClick={downloadTemplate}><FileSpreadsheet size={14} /> Blank template</Btn>
           </div>
 
@@ -413,8 +449,12 @@ function StudentModal({ school, student, record, items, existing, profile, onClo
 }
 
 // ---------------------------------------------------------------- shared: write many students + their records
-async function importEntries(school, entries, existing, profile, items, { updateExisting = true, onProgress } = {}) {
-  const have = new Map(existing.map((s) => [dupKey(s), s.id]));
+async function importEntries(school, entries, existingStale, profile, items, { updateExisting = true, onProgress } = {}) {
+  // always compare with what is in the database right now (the screen's list can be out of date, e.g. after the
+  // customer uploaded their own list from the order link) so the same student is never added twice
+  let existing = existingStale;
+  try { existing = await fetchAll(() => supabase.from("measurement_students").select("id, student_name, class_name, section, roll_no").eq("order_id", school.id).order("created_at")); } catch { /* keep the screen's list */ }
+  const have = new Map(); existing.forEach((s) => { const k = dupKey(s); if (!have.has(k)) have.set(k, s.id); });
   const seen = new Set();
   const fresh = [], again = [];
   entries.forEach((e) => {

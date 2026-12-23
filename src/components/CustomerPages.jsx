@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Upload, Download, Loader2, ArrowLeft, Star, ThumbsUp, ThumbsDown, CheckCircle2, PackagePlus } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
-import { readTableFromFile, rosterFromTable, ROSTER_HEADERS } from "../lib/measurements";
+import { readTableFromFile, autoMap, buildEntries, TEMPLATE_HEADERS } from "../lib/measurements";
 import { FEEDBACK_ITEMS, DELIVERY_TIMINGS } from "../lib/helpers";
 
 const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
@@ -254,10 +254,10 @@ export function DeliveryPage() {
   const [mf, setMf] = useState({ q: "", cls: "", sec: "", roll: "" });
   const [imp, setImp] = useState(null);
   const reloadMeas = () => supabase.rpc("public_order_measurements", { p_order_number: order, p_tracking_code: code }).then(({ data: d }) => setMeas(d || null));
-  const saveBook = async (rows, fname) => {
+  const saveBook = async (rows, fname, headers = TEMPLATE_HEADERS(meas?.items || [])) => {
     const mod = await import("exceljs/dist/exceljs.min.js"); const ExcelJS = mod.default || mod;
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Students");
-    ws.addRow(ROSTER_HEADERS); rows.forEach((r) => ws.addRow(r));
+    ws.addRow(headers); rows.forEach((r) => ws.addRow(r));
     ws.getRow(1).font = { bold: true }; ws.columns.forEach((c) => (c.width = 18)); ws.getColumn(1).width = 30;
     const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -265,15 +265,18 @@ export function DeliveryPage() {
   const pickFile = async (file) => {
     if (!file) return;
     try {
-      const t = await readTableFromFile(file); const r = rosterFromTable(t);
-      setImp(r.found.name && r.entries.length ? { ...r, msg: "" } : { entries: [], found: r.found, msg: "Could not find a \"Student Name\" column with students. Please use the template." });
+      const t = await readTableFromFile(file);
+      const map = autoMap(t.headers, meas?.items || []);
+      const entries = buildEntries(t.rows, map);
+      const found = { name: map.some((m) => m.kind === "name"), class: map.some((m) => m.kind === "class"), section: map.some((m) => m.kind === "section"), roll: map.some((m) => m.kind === "roll") };
+      setImp(found.name && entries.length ? { entries, found, msg: "" } : { entries: [], found, msg: "Could not find a \"Student Name\" column with students. Please use the template." });
     } catch (e) { setImp({ entries: [], found: {}, msg: "Could not read this file: " + e.message }); }
   };
   const submitRoster = async () => {
     setImp((x) => ({ ...x, busy: true, msg: "" }));
-    const { data: d, error } = await supabase.rpc("public_import_students", { p_order_number: order, p_tracking_code: code, p_students: imp.entries.map((e) => ({ name: e.name, class_name: e.class_name, section: e.section, roll_no: e.roll_no })) });
+    const { data: d, error } = await supabase.rpc("public_import_students", { p_order_number: order, p_tracking_code: code, p_students: imp.entries.map((e) => ({ name: e.student.name, class_name: e.student.class_name, section: e.student.section, roll_no: e.student.roll_no, records: e.records })) });
     if (error || !d) { setImp((x) => ({ ...x, busy: false, msg: error ? error.message : "Not allowed." })); return; }
-    await reloadMeas(); setImp({ entries: [], found: {}, done: `${d.added} student${d.added === 1 ? "" : "s"} added${d.skipped ? `, ${d.skipped} already in the list or blank (skipped)` : ""}.` });
+    await reloadMeas(); setImp({ entries: [], found: {}, done: `${d.added} student${d.added === 1 ? "" : "s"} added${d.updated ? `, ${d.updated} already in the list updated with their sizes` : ""}${d.skipped ? `, ${d.skipped} blank or repeated rows skipped` : ""}.` });
   };
   useEffect(() => {
     if (tab === "measurements" && meas === undefined) supabase.rpc("public_order_measurements", { p_order_number: order, p_tracking_code: code }).then(({ data: d }) => setMeas(d || null));
@@ -366,7 +369,7 @@ export function DeliveryPage() {
             <h3 className="font-semibold text-sm mb-2">Students &amp; measurements <span className="text-stone-400 font-normal">· {shown.length} of {students.length} students</span></h3>
             <div className="flex flex-wrap gap-2 mb-3">
               <button onClick={() => saveBook([], "student_list_template.xlsx")} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50"><Download size={13} /> Download blank template</button>
-              <button disabled={!students.length} onClick={() => saveBook(students.map((st) => [st.name, st.class_name || "", st.section || "", st.roll_no || ""]), `${meas.order_number}_students.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50 disabled:opacity-40"><Download size={13} /> Export student list</button>
+              <button disabled={!students.length} onClick={() => saveBook(students.map((st) => [st.name, st.class_name || "", st.section || "", st.roll_no || "", ...(meas.items || []).flatMap((it) => { const r = st.records?.[it.name]; return [r?.size || "", ...(it.fields || []).map((f) => r?.m?.[f] || "")]; })]), `${meas.order_number}_students.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50 disabled:opacity-40"><Download size={13} /> Export student list</button>
               <label className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-900 text-white px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-indigo-950"><Upload size={13} /> Import Excel
                 <input type="file" accept=".xlsx,.csv" className="hidden" data-testid="roster-file" onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ""; }} /></label>
             </div>
@@ -375,14 +378,14 @@ export function DeliveryPage() {
               <div className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs" data-testid="roster-preview">
                 {imp.msg && <p className="text-rose-700 mb-1">{imp.msg}</p>}
                 {imp.entries.length > 0 && <>
-                  <p className="font-medium text-indigo-900 mb-1">{imp.entries.length} students found{!imp.found.class ? " — no Class column" : ""}{!imp.found.roll ? " — no Roll Number column" : ""}</p>
-                  <ul className="text-stone-600 mb-2">{imp.entries.slice(0, 5).map((e, i) => <li key={i}>{e.name} · {[e.class_name, e.section].filter(Boolean).join(" ") || "—"}{e.roll_no ? ` · Roll ${e.roll_no}` : ""}</li>)}{imp.entries.length > 5 && <li>…and {imp.entries.length - 5} more</li>}</ul>
+                  <p className="font-medium text-indigo-900 mb-1">{imp.entries.length} students found{imp.entries.some((e) => e.records.length) ? ` (${imp.entries.filter((e) => e.records.length).length} with sizes)` : " — no garment size columns"}{!imp.found.class ? " — no Class column" : ""}{!imp.found.roll ? " — no Roll Number column" : ""}</p>
+                  <ul className="text-stone-600 mb-2">{imp.entries.slice(0, 5).map((e, i) => <li key={i}>{e.student.name} · {[e.student.class_name, e.student.section].filter(Boolean).join(" ") || "—"}{e.student.roll_no ? ` · Roll ${e.student.roll_no}` : ""}{e.records.length ? ` · ${e.records.map((r) => `${r.item} ${r.size || ""}`.trim()).join(", ")}` : ""}</li>)}{imp.entries.length > 5 && <li>…and {imp.entries.length - 5} more</li>}</ul>
                   <button disabled={imp.busy} onClick={submitRoster} className="rounded-lg bg-indigo-900 text-white px-3 py-1.5 font-medium disabled:opacity-60">{imp.busy ? "Uploading…" : "Upload these students"}</button>{" "}
                 </>}
                 <button onClick={() => setImp(null)} className="text-stone-500 underline">Cancel</button>
               </div>
             )}
-            {students.length === 0 ? <p className="text-sm text-stone-400">No students yet. Download the template, fill in Student Name, Class, Section and Roll Number, then import it here.</p> : (
+            {students.length === 0 ? <p className="text-sm text-stone-400">No students yet. Download the template, fill in Student Name, Class, Section, Roll Number and the garment sizes, then import it here.</p> : (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
                   <input className={inputCls} placeholder="Student name" value={mf.q} onChange={(e) => setMf({ ...mf, q: e.target.value })} aria-label="Student name" />

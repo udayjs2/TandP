@@ -6,6 +6,7 @@ import { Card, Modal, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import ScanBox from "./ScanBox";
 import { fmtMoney, todayStr, itemsTotal, gstBreakup, invoiceTotal } from "../lib/helpers";
 import PrintInvoice from "./PrintInvoice";
+import DateFilterBar, { useDateFilter } from "./DateFilter";
 
 export default function Invoices({ isAdmin }) {
   const [invoices, setInvoices] = useState([]);
@@ -18,6 +19,7 @@ export default function Invoices({ isAdmin }) {
   const [deliveries, setDeliveries] = useState([]);
   const [view, setView] = useState("open"); // open | paid
   const [q, setQ] = useState("");
+  const df = useDateFilter("date-desc");
   const today = todayStr();
 
   // Payments logged against an order are applied to that order's invoices, oldest first.
@@ -140,10 +142,17 @@ export default function Invoices({ isAdmin }) {
     const amount = amountOf(i);
     return i.status === "Paid" || (amount > 0 && amount - (paidById[i.id] || 0) <= 0);
   };
-  const openInvoices = invoices.filter((i) => !paidFlag(i));
-  const paidInvoices = invoices.filter(paidFlag);
+  // issue-date filter (month / range) and sort; tab counts follow it
+  const inPeriodInv = invoices.filter((i) => df.inPeriod(i.issue_date));
+  const openInvoices = inPeriodInv.filter((i) => !paidFlag(i));
+  const paidInvoices = inPeriodInv.filter(paidFlag);
+  const sortInv = (list) => [...list].sort((a, b) => {
+    const [k, dir] = df.sort.split("-");
+    const x = k === "amount" ? amountOf(a) - amountOf(b) : (a.issue_date || "").localeCompare(b.issue_date || "") || (a.created_at || "").localeCompare(b.created_at || "");
+    return dir === "asc" ? x : -x;
+  });
   const needle = q.trim().toLowerCase();
-  const shownInvoices = (view === "open" ? openInvoices : paidInvoices).filter(
+  const shownInvoices = sortInv(view === "open" ? openInvoices : paidInvoices).filter(
     (i) => !needle || [i.invoice_number, i.customer_name, i.issue_date, i.status].some((v) => String(v || "").toLowerCase().includes(needle))
   );
 
@@ -173,6 +182,9 @@ export default function Invoices({ isAdmin }) {
           </Btn>
         </div>
       </div>
+      <DateFilterBar f={df} tid="inv-df" dateLabel="Invoice date"
+        sortOptions={[["date-desc", "Date: newest first"], ["date-asc", "Date: oldest first"], ["amount-desc", "Amount: high to low"], ["amount-asc", "Amount: low to high"]]}
+        count={`${shownInvoices.length} invoices · ${fmtMoney(shownInvoices.reduce((t, i) => t + amountOf(i), 0))}${df.active ? ` · ${df.label}` : ""}`} />
       <input className={inputCls} placeholder="Search by invoice number, customer or date…" value={q} onChange={(e) => setQ(e.target.value)} />
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">

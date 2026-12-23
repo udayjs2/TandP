@@ -1569,3 +1569,19 @@ On laptops, picking a screen from the left menu flyout (or a dashboard shortcut 
 
 ## v194 — Purchase requests: date filter + sorting
 New bar above the status chips: Created = All dates / A month (month picker, defaults to the current month) / Date range (From–To), and Sort = date newest/oldest, amount high→low/low→high. Uses the day the request was created (India time). Status counts, the list and the PDF/Excel/PowerPoint export follow the chosen dates and order. No migration.
+
+## v195 — Payments & Invoices: month / date-range filter + sort
+Shared `src/components/DateFilter.jsx` (All dates / A month / Date range + sort).
+- Finance → Payments: filter by payment date; shows a "Payments received — <period>" table (date, order, mode, amount) with the period total, and the order list narrows to orders that received money in that period.
+- Finance → Invoices: filter by invoice (issue) date; tab counts and the list follow it, with count and total of the filtered invoices; sort by date or amount.
+No migration.
+
+## v196 — Customer-link import now includes sizes; no more duplicate students (migration_126)
+**Run `supabase/migration_126.sql`.**
+- Customer order link (Measurements tab): the template, export and import now carry every garment's size and measurement columns, same as the in-app sheet. `public_import_students` saves them (only items that exist in Measurement items).
+- Importing again never adds the same student twice: a student with the same name + class + section (roll no equal or blank) is updated with the new sizes. Applies to the customer link; the in-app import now also compares with the live database list (not the possibly stale screen) before adding.
+- Measurements (staff): "Merge N duplicate students" button appears when a school has repeated students (e.g. the empty customer-uploaded entry + the measured one). It keeps the entry with most sizes, copies across missing sizes, removes the extras.
+
+## v197 — Measurements: search + active orders only; search added to more lists
+- Measurements: search box above the order picker (order no. / school / status). Completed orders are hidden; tick "Show completed orders (N)" to see them. Not-started and in-progress orders stay. The first active order opens by default.
+- Search added to lists that had none: Sales Team expense claims (admin table and "my claims"), Planner (rates + pipeline), Customer Insights (feedback + delay reasons), Order Profitability. Every other list already had search (orders, inventory, finance, HR, payroll, leads, customers, purchase requests, etc.); small reference tables (size charts) and print views were left alone. No migration.

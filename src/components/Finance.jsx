@@ -6,6 +6,7 @@ import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, Tre
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, StatCard, SearchBox, matchQ } from "./ui";
 import Invoices from "./Invoices";
+import DateFilterBar, { useDateFilter } from "./DateFilter";
 import { exportPurchaseOrders, prStatusText } from "../lib/purchaseExport";
 import ActualCostModal from "./ActualCost";
 import { fmtMoney, todayStr, monthKey, daysInMonth, EXPENDITURE_CATEGORIES, PAYMENT_MODES, computeLaborCost, findDuplicateExpenditures } from "../lib/helpers";
@@ -617,6 +618,7 @@ function ExpenditureModal({ exp, orders, investors, onClose, onSave }) {
 
 // ==================== ORDER PROFITABILITY ====================
 function OrderProfitability() {
+  const [oq, setOq] = useState("");
   const [orders, setOrders] = useState([]);
   const [financeByOrder, setFinanceByOrder] = useState({});
   const [revenueByOrder, setRevenueByOrder] = useState({});
@@ -742,6 +744,7 @@ function OrderProfitability() {
         <StatCard label="Total cost" value={fmtMoney(totals.cost)} tone="warn" />
         <StatCard label="Total profit (after commission)" value={fmtMoney(totals.profit)} tone={totals.profit >= 0 ? "good" : "bad"} />
       </div>
+      <SearchBox value={oq} onChange={setOq} placeholder="Search order no., customer, status…" className="max-w-xl" />
       <p className="text-xs text-stone-400">
         Revenue is each order's invoiced amount before GST (GST collected belongs to the government, not to the order's income;
         advance payments are part of the invoiced amount, see the Payments tab). Raw material cost is what the order actually
@@ -752,7 +755,7 @@ function OrderProfitability() {
         type the numbers in manually instead.
       </p>
       <div className="grid gap-3">
-        {rows.map(({ order, fin, autoLabor, laborCost, autoMaterial, materialCost, materialBasis, boughtMaterial, unpriced, comm, commFromProfit, revenue, advancePending, totalCost, profit, margin }) => (
+        {rows.filter(({ order }) => matchQ(oq, order.order_number, order.customer_name, order.status)).map(({ order, fin, autoLabor, laborCost, autoMaterial, materialCost, materialBasis, boughtMaterial, unpriced, comm, commFromProfit, revenue, advancePending, totalCost, profit, margin }) => (
           <Card key={order.id} className="p-4">
             <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
               <div className="font-semibold text-sm flex items-center gap-2">{order.order_number} — {order.customer_name}
@@ -1068,11 +1071,13 @@ function Payments({ profile }) {
   const [invoicedByOrder, setInvoicedByOrder] = useState({});
   const [paymentOrder, setPaymentOrder] = useState(null);
   const [q, setQ] = useState("");
+  const [payRows, setPayRows] = useState([]);
+  const df = useDateFilter("date-desc");
 
   const load = async () => {
     const [{ data: ord }, { data: pay }, { data: inv }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status, due_date").order("order_date", { ascending: false }),
-      supabase.from("order_payments").select("order_id, amount"),
+      supabase.from("order_payments").select("order_id, amount, payment_date, mode, created_at"),
       supabase.from("invoices").select("linked_order_id, amount").neq("invoice_type", "proforma").not("linked_order_id", "is", null),
     ]);
     const invd = {};
@@ -1082,6 +1087,7 @@ function Payments({ profile }) {
     const totals = {};
     (pay || []).forEach((p) => (totals[p.order_id] = (totals[p.order_id] || 0) + Number(p.amount || 0)));
     setPaymentsByOrder(totals);
+    setPayRows(pay || []);
   };
 
   useEffect(() => {
@@ -1095,10 +1101,36 @@ function Payments({ profile }) {
   }, []);
 
   const grandTotal = Object.values(paymentsByOrder).reduce((s, v) => s + v, 0);
+  // payments received inside the chosen month / range, sorted
+  const orderOf = Object.fromEntries(orders.map((o) => [o.id, o]));
+  const periodPays = payRows.filter((p) => df.inPeriod(p.payment_date)).sort((a, b) => {
+    const [k, dir] = df.sort.split("-");
+    const x = k === "amount" ? Number(a.amount || 0) - Number(b.amount || 0) : String(a.payment_date || "").localeCompare(String(b.payment_date || "")) || String(a.created_at || "").localeCompare(String(b.created_at || ""));
+    return dir === "asc" ? x : -x;
+  });
+  const periodTotal = periodPays.reduce((t, p) => t + Number(p.amount || 0), 0);
+  const paidOrderIds = new Set(periodPays.map((p) => p.order_id));
 
   return (
     <div className="space-y-4">
       <StatCard label="Total advance/payments received (all orders)" value={fmtMoney(grandTotal)} icon={CreditCard} tone="good" />
+      <DateFilterBar f={df} tid="pay-df" dateLabel="Payment date"
+        sortOptions={[["date-desc", "Date: newest first"], ["date-asc", "Date: oldest first"], ["amount-desc", "Amount: high to low"], ["amount-asc", "Amount: low to high"]]}
+        count={`${periodPays.length} payments · ${fmtMoney(periodTotal)}${df.active ? ` · ${df.label}` : ""}`} />
+      {df.active && (
+        <Card className="overflow-x-auto" data-testid="pay-period">
+          <div className="px-4 py-2.5 border-b border-stone-100 text-sm font-semibold">Payments received — {df.label} <span className="font-mono text-emerald-700 ml-2">{fmtMoney(periodTotal)}</span></div>
+          <table className="w-full text-sm">
+            <thead className="bg-stone-50 text-stone-500 text-xs uppercase"><tr><th className="text-left px-4 py-2">Date</th><th className="text-left px-4 py-2">Order</th><th className="text-left px-4 py-2">Mode</th><th className="text-right px-4 py-2">Amount</th></tr></thead>
+            <tbody className="divide-y divide-stone-100">
+              {periodPays.map((p, i) => (
+                <tr key={p.id || i} data-testid="pay-period-row"><td className="px-4 py-2 text-stone-600">{p.payment_date || "—"}</td><td className="px-4 py-2">{orderOf[p.order_id] ? `${orderOf[p.order_id].order_number} — ${orderOf[p.order_id].customer_name}` : "—"}</td><td className="px-4 py-2 text-stone-500">{p.mode || "—"}</td><td className="px-4 py-2 text-right font-mono">{fmtMoney(p.amount)}</td></tr>
+              ))}
+              {periodPays.length === 0 && <tr><td colSpan={4} className="px-4 py-6 text-center text-stone-400">No payments received in this period.</td></tr>}
+            </tbody>
+          </table>
+        </Card>
+      )}
       <p className="text-xs text-stone-400">
         Log advance and milestone payments received directly against an order here. This moved from the Orders tab since
         Orders is now also open to Production Manager, General Manager and Team Lead — payment amounts stay restricted to Finance.
@@ -1118,7 +1150,7 @@ function Payments({ profile }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
-            {orders.filter((o) => matchQ(q, o.order_number, o.customer_name, o.status, o.payment_status, o.payment_due_date)).map((o) => {
+            {orders.filter((o) => (!df.active || paidOrderIds.has(o.id)) && matchQ(q, o.order_number, o.customer_name, o.status, o.payment_status, o.payment_due_date)).map((o) => {
               const invoiced = invoicedByOrder[o.id] || 0;
               const received = paymentsByOrder[o.id] || 0;
               const balance = invoiced - received;

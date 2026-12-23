@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { supabase, fetchAll } from "../lib/fetchAll";
-import { Card, StatCard } from "./ui";
+import { Card, StatCard, SearchBox, matchQ } from "./ui";
 import { FEEDBACK_ITEMS, DELAY_CAUSES } from "../lib/helpers";
 
 // Insights -> "Feedback & delays": what customers said, and why late orders were late.
 export default function CustomerInsights() {
+  const [iq, setIq] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
@@ -64,8 +65,9 @@ export default function CustomerInsights() {
             })}
           </div>
         </Card>
+        <SearchBox value={iq} onChange={setIq} placeholder="Search feedback & delay reasons — order, customer, comment…" className="max-w-xl" />
         <div className="grid gap-2">
-          {fb.map((f) => {
+          {fb.filter((f) => matchQ(iq, orders[f.order_id]?.order_number, orders[f.order_id]?.customer_name, f.comment, f.comments, f.notes, f.submitted_by, f.created_at)).map((f) => {
             const o = orders[f.order_id];
             return (
               <Card key={f.id} className="p-3.5 text-sm">
@@ -95,7 +97,7 @@ export default function CustomerInsights() {
           </Card>
         )}
         <div className="grid gap-2">
-          {rca.map((r) => {
+          {rca.filter((r) => matchQ(iq, orders[r.order_id]?.order_number, orders[r.order_id]?.customer_name, r.notes, r.note, r.causes)).map((r) => {
             const o = orders[r.order_id];
             return (
               <Card key={r.id} className="p-3.5 text-sm">
