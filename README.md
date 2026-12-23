@@ -1566,3 +1566,6 @@ New `src/components/SubIcon.jsx`: ~55 hand-drawn SVG illustrations on a soft rou
 
 ## v193 — Laptop: opened screens use the full window
 On laptops, picking a screen from the left menu flyout (or a dashboard shortcut / favourite / search result) hides the left pane. The top bar then shows a back arrow (goes back one step, finally to the Dashboard) and the three-line menu button, which opens the same slide-out menu as on phones. Choosing Dashboard from that menu restores the left pane. Phones are unchanged (bottom tab bar kept). No migration.
+
+## v194 — Purchase requests: date filter + sorting
+New bar above the status chips: Created = All dates / A month (month picker, defaults to the current month) / Date range (From–To), and Sort = date newest/oldest, amount high→low/low→high. Uses the day the request was created (India time). Status counts, the list and the PDF/Excel/PowerPoint export follow the chosen dates and order. No migration.

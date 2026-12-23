@@ -1302,6 +1302,11 @@ export function PurchaseRequests({ profile }) {
   const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches);
   const [expBusy, setExpBusy] = useState("");
   const [fix, setFix] = useState(null);
+  const [dMode, setDMode] = useState("all"); // all | month | range
+  const [dMonth, setDMonth] = useState(new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7));
+  const [dFrom, setDFrom] = useState("");
+  const [dTo, setDTo] = useState("");
+  const [sortBy, setSortBy] = useState("date-desc");
   const canFix = ["admin", "gm", "pm"].includes(role);
   // received fabric whose Inventory posting added nothing (the old form posted 0 kg / 0 m)
   const broken = rows.filter((r) => r.category === "Fabric" && r.received_at && (!r.inventory_posted || /\+\s*0\s*kg\s*\/\s*0\s*m/i.test(r.inventory_posted)));
@@ -1358,11 +1363,24 @@ export function PurchaseRequests({ profile }) {
 
   const inTransit = (r) => r.status === "Approved" && !r.received_at;
   const openRow = !wide ? rows.find((r) => r.id === openId) : null;
-  const shown = rows.filter((r) =>
+  // date filter (by the day the request was created, India time) + sort order
+  const istDay = (v) => (v ? new Date(new Date(v).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10) : "");
+  const dated = rows.filter((r) => {
+    const d = istDay(r.created_at);
+    if (dMode === "month") return !dMonth || d.slice(0, 7) === dMonth;
+    if (dMode === "range") return (!dFrom || d >= dFrom) && (!dTo || d <= dTo);
+    return true;
+  }).sort((a, b) => {
+    const t = (r) => new Date(r.created_at || 0).getTime();
+    const [k, dir] = sortBy.split("-");
+    const x = k === "amount" ? Number(a.amount || 0) - Number(b.amount || 0) : t(a) - t(b);
+    return dir === "asc" ? x : -x;
+  });
+  const shown = dated.filter((r) =>
     (filter === "All" ? true : filter === "Awaiting delivery" ? inTransit(r) : filter === "Received" ? !!r.received_at : r.status === filter) && matchQ(q, r, orderLabel(r.order_id), prNo(r))
   );
   const selRow = shown.find((r) => r.id === selId) || shown[0] || null;
-  const countFor = (f) => (f === "Awaiting delivery" ? rows.filter(inTransit).length : f === "Received" ? rows.filter((r) => r.received_at).length : rows.filter((r) => r.status === f).length);
+  const countFor = (f) => (f === "Awaiting delivery" ? dated.filter(inTransit).length : f === "Received" ? dated.filter((r) => r.received_at).length : dated.filter((r) => r.status === f).length);
   const openInvoice = async (r) => {
     const { data, error } = await supabase.storage.from("bills").createSignedUrl(r.invoice_path, 300);
     if (error) return alert(error.message);
@@ -1468,19 +1486,48 @@ export function PurchaseRequests({ profile }) {
         {!isFinanceRole && <Btn onClick={() => setModal(true)}><Plus size={15} /> New purchase request</Btn>}
       </div>
 
+      <div className="flex items-end gap-3 flex-wrap rounded-xl border border-stone-200 bg-white px-3 py-2.5" data-testid="pr-datefilter">
+        <label className="text-[11px] text-stone-500 flex flex-col gap-1">Created
+          <select className={`${inputCls} !py-1.5 !text-sm`} value={dMode} onChange={(e) => { setDMode(e.target.value); setSelId(null); }} data-testid="pr-dmode">
+            <option value="all">All dates</option><option value="month">A month</option><option value="range">Date range</option>
+          </select>
+        </label>
+        {dMode === "month" && (
+          <label className="text-[11px] text-stone-500 flex flex-col gap-1">Month
+            <input type="month" className={`${inputCls} !py-1.5 !text-sm`} value={dMonth} onChange={(e) => { setDMonth(e.target.value); setSelId(null); }} data-testid="pr-dmonth" />
+          </label>
+        )}
+        {dMode === "range" && (<>
+          <label className="text-[11px] text-stone-500 flex flex-col gap-1">From
+            <input type="date" className={`${inputCls} !py-1.5 !text-sm`} value={dFrom} max={dTo || undefined} onChange={(e) => { setDFrom(e.target.value); setSelId(null); }} data-testid="pr-dfrom" />
+          </label>
+          <label className="text-[11px] text-stone-500 flex flex-col gap-1">To
+            <input type="date" className={`${inputCls} !py-1.5 !text-sm`} value={dTo} min={dFrom || undefined} onChange={(e) => { setDTo(e.target.value); setSelId(null); }} data-testid="pr-dto" />
+          </label>
+        </>)}
+        <label className="text-[11px] text-stone-500 flex flex-col gap-1">Sort
+          <select className={`${inputCls} !py-1.5 !text-sm`} value={sortBy} onChange={(e) => setSortBy(e.target.value)} data-testid="pr-sort">
+            <option value="date-desc">Date: newest first</option><option value="date-asc">Date: oldest first</option>
+            <option value="amount-desc">Amount: high to low</option><option value="amount-asc">Amount: low to high</option>
+          </select>
+        </label>
+        {dMode !== "all" && <button type="button" onClick={() => { setDMode("all"); setDFrom(""); setDTo(""); }} className="text-xs text-[#2f3f87] underline pb-2" data-testid="pr-dclear">Clear dates</button>}
+        <span className="text-xs text-stone-500 pb-2 ml-auto" data-testid="pr-dcount">{dated.length} of {rows.length} requests</span>
+      </div>
+
       <div className="flex items-center gap-2 flex-wrap" aria-label="Purchase request status" data-testid="pr-nav">
         {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
           <button key={f} onClick={() => { setFilter(f); setSelId(null); }} data-testid={`pr-filter-${f.replace(/\s+/g, "-").toLowerCase()}`}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm border transition-colors ${filter === f ? "text-white border-transparent font-medium" : "bg-white border-stone-300 text-stone-700 hover:bg-stone-50"}`} style={filter === f ? { background: "#2f3f87" } : undefined}>
-            {f}<span className={`text-[11px] px-1.5 rounded-full ${filter === f ? "bg-white/25" : "bg-stone-100 text-stone-600"}`}>{f === "All" ? rows.length : countFor(f)}</span>
+            {f}<span className={`text-[11px] px-1.5 rounded-full ${filter === f ? "bg-white/25" : "bg-stone-100 text-stone-600"}`}>{f === "All" ? dated.length : countFor(f)}</span>
           </button>
         ))}
         <span className="flex-1" />
         <div className="flex items-center gap-1.5" data-testid="pr-export">
-          <span className="text-xs text-stone-500 mr-1 hidden sm:inline">Export all {rows.length}:</span>
+          <span className="text-xs text-stone-500 mr-1 hidden sm:inline">Export {dMode === "all" ? "all" : "these"} {dated.length}:</span>
           {[["pdf", "PDF"], ["xlsx", "Excel"], ["pptx", "PowerPoint"]].map(([k, l]) => (
-            <button key={k} type="button" disabled={!!expBusy || !rows.length} data-testid={`pr-export-${k}`}
-              onClick={async () => { setExpBusy(k); try { await exportPurchaseOrders(k, rows, { prNo, orderLabel, investorLabel }); } catch (e) { alert(`Couldn't create the ${l} file: ${e?.message || e}`); } setExpBusy(""); }}
+            <button key={k} type="button" disabled={!!expBusy || !dated.length} data-testid={`pr-export-${k}`}
+              onClick={async () => { setExpBusy(k); try { await exportPurchaseOrders(k, dated, { prNo, orderLabel, investorLabel }); } catch (e) { alert(`Couldn't create the ${l} file: ${e?.message || e}`); } setExpBusy(""); }}
               className="inline-flex items-center gap-1 text-xs font-medium border border-stone-300 bg-white hover:bg-stone-50 rounded-lg px-2.5 py-1.5 disabled:opacity-50">
               {expBusy === k ? <Loader2 size={12} className="animate-spin" /> : k === "pdf" ? <FileText size={12} /> : k === "xlsx" ? <FileSpreadsheet size={12} /> : <Presentation size={12} />} {l}
             </button>
