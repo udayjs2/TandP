@@ -7,12 +7,13 @@ import { fmtMoney, monthKey, todayStr } from "../lib/helpers";
 import TeamsToday from "./TeamsToday";
 import ReceivedMaterials from "./ReceivedMaterials";
 import TodayPanel from "./TodayPanel";
+import Favorites from "./Favorites";
 import { peopleOf, isSalesPerson } from "../lib/orgRoles";
 import { PRIORITY_STYLE, TL_STATUS_STYLE, byPriority, fetchOutputs } from "../lib/assignments";
 
 const fmtD = (iso) => { const [y, m, d] = String(iso || "").split("-"); return d ? `${d}/${m}/${y}` : "—"; };
 
-export default function Dashboard({ profile, go = () => {} }) {
+export default function Dashboard({ profile, go = () => {}, favs, tabs = [], subIds = {} }) {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
 
@@ -121,6 +122,7 @@ export default function Dashboard({ profile, go = () => {} }) {
 
   return (
     <div className="space-y-6">
+      {favs && <Favorites favs={favs} tabs={tabs} subIds={subIds} profile={profile} go={go} />}
       <TodayPanel profile={profile} go={go} />
       <AlertTicker profile={profile} />
       <ReceivedMaterials profile={profile} />

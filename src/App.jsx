@@ -2,8 +2,7 @@ import { loadHolidays } from "./lib/holidays";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
-  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon,
-} from "lucide-react";
+  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
 import Header, { Sidebar, BottomNav } from "./components/Header";
@@ -46,6 +45,7 @@ import Quality from "./components/Quality";
 import Reports from "./components/Reports";
 import Measurements from "./components/Measurements";
 import ModuleShell from "./components/ModuleShell";
+import { useFavorites } from "./lib/favorites";
 import { MODULE_ROLES } from "./lib/helpers";
 
 // Full access roles: Admin and HR (HR was explicitly made equal to Admin)
@@ -84,6 +84,7 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdVoice, setCmdVoice] = useState(false);
   const [recovering, setRecovering] = useState(false); // opened from a password-reset email
+  const favs = useFavorites(profile?.id);
   const [grants, setGrants] = useState([]); // extra modules the Admin granted to this user
 
   useEffect(() => {
@@ -203,6 +204,7 @@ export default function App() {
   // Granted modules open with all their sub-tabs; otherwise sub-tabs follow the user's role.
   const pick = (moduleId, defs) => (grants.includes(moduleId) ? defs : defs.filter((t) => t.roles.includes(role)));
 
+  const subIds = { production: pick("production", productionTabs).map((t) => t.id), hr: pick("hr", hrTabs).map((t) => t.id), inventory: pick("inventory", inventoryTabs).map((t) => t.id), approvals: [...(["admin", "gm", "pm"].includes(role) ? ["approvals"] : []), "deletes", ...(["admin", "gm", "pm", "hr"].includes(role) ? ["oplog"] : [])] };
   const visibleTabs = TABS.filter((t) => t.roles.includes(role) || (t.id !== "users" && grants.includes(t.id)));
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : visibleTabs[0]?.id;
 
@@ -214,24 +216,24 @@ export default function App() {
     <div className="min-h-screen bg-stone-50 text-stone-900 lg:flex">
       <ReceivedPopup profile={profile} onView={() => setTab("dashboard")} />
       <DeleteApprovalToast />
-      <Sidebar tabs={visibleTabs} tab={activeTab} setTab={setTab} open={menuOpen} onClose={() => setMenuOpen(false)} profile={profile} onLogout={logout} />
+      <Sidebar tabs={visibleTabs} tab={activeTab} setTab={setTab} go={go} subIds={subIds} favs={favs} open={menuOpen} onClose={() => setMenuOpen(false)} profile={profile} onLogout={logout} />
       <div className="flex-1 min-w-0">
       <Header profile={profile} saving={false} onMenu={() => setMenuOpen(true)} onSearch={() => { setCmdVoice(false); setCmdOpen(true); }} onVoice={() => { setCmdVoice(true); setCmdOpen(true); }} />
       <main className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-8">
-        {activeTab === "dashboard" && <Dashboard profile={profile} go={go} />}
+        {activeTab === "dashboard" && <Dashboard profile={profile} go={go} favs={favs} tabs={visibleTabs} subIds={subIds} />}
         {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} key={`p${nav.tab === "production" ? nav.n : 0}`} initial={nav.tab === "production" && nav.sub ? nav.sub : (() => { try { return sessionStorage.getItem("tp_bundle") ? "cutting" : undefined; } catch { return undefined; } })()} />}
         {activeTab === "hr" && <ModuleShell title="HR & Workforce Management" subtitle="Employees, attendance, leave, payroll and staff advances." tabs={pick("hr", hrTabs)} key={`h${nav.tab === "hr" ? nav.n : 0}`} initial={nav.tab === "hr" && nav.sub ? nav.sub : undefined} />}
-        {activeTab === "sales" && <SalesTeam profile={profile} />}
+        {activeTab === "sales" && <SalesTeam profile={profile} key={`s${nav.tab === "sales" ? nav.n : 0}`} initial={nav.tab === "sales" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Approvals waiting for you, delete requests and the operational log." key={`a${nav.tab === "approvals" ? nav.n : 0}`} initial={nav.tab === "approvals" && nav.sub ? nav.sub : undefined} tabs={[
           ...(["admin", "gm", "pm"].includes(profile?.role) ? [{ id: "approvals", label: "Approvals", icon: ClipboardCheck, render: () => <Approvals profile={profile} /> }] : []),
           { id: "deletes", label: "Delete requests", icon: Trash2, render: () => <DeleteApprovals profile={profile} /> },
           ...(["admin", "gm", "pm", "hr"].includes(profile?.role) ? [{ id: "oplog", label: "Operational Log", icon: ScrollText, render: () => <OperationalLog /> }] : []),
         ]} />}
         {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} key={`i${nav.tab === "inventory" ? nav.n : 0}`} initial={nav.tab === "inventory" && nav.sub ? nav.sub : undefined} />}
-        {activeTab === "retail" && <Retail profile={profile} />}
-        {activeTab === "compass" && <Compass profile={profile} />}
-        {activeTab === "finance" && <Finance profile={profile} />}
-        {activeTab === "reports" && <Reports profile={profile} />}
+        {activeTab === "retail" && <Retail profile={profile} key={`r${nav.tab === "retail" ? nav.n : 0}`} initial={nav.tab === "retail" && nav.sub ? nav.sub : undefined} />}
+        {activeTab === "compass" && <Compass profile={profile} key={`c${nav.tab === "compass" ? nav.n : 0}`} initial={nav.tab === "compass" && nav.sub ? nav.sub : undefined} />}
+        {activeTab === "finance" && <Finance profile={profile} key={`f${nav.tab === "finance" ? nav.n : 0}`} initial={nav.tab === "finance" && nav.sub ? nav.sub : undefined} />}
+        {activeTab === "reports" && <Reports profile={profile} key={`x${nav.tab === "reports" ? nav.n : 0}`} initial={nav.tab === "reports" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "ai" && <AiManager profile={profile} />}
         {activeTab === "users" && canUsers && <UserManagement profile={profile} />}
       </main>

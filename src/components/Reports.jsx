@@ -23,7 +23,7 @@ import ManagementPresentation from "./reports/ManagementPresentation";
 import ExpenseReview from "./reports/ExpenseReview";
 import RetailReport from "./reports/RetailReport";
 
-export default function Reports({ profile }) {
+export default function Reports({ profile, initial }) {
   const role = profile?.role;
   const FULL = ["admin", "hr"];
   const defs = [
@@ -56,6 +56,7 @@ export default function Reports({ profile }) {
       title="Reports & Analytics"
       subtitle="Business, sales, production, quality, HR, inventory, finance and delivery reports — each can be downloaded as PDF, PowerPoint or Excel."
       tabs={tabs}
+      initial={initial}
     />
   );
 }

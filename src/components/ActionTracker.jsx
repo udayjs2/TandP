@@ -7,6 +7,7 @@ import SearchSelect from "./SearchSelect";
 import { todayStr } from "../lib/helpers";
 import { isSalesPerson } from "../lib/orgRoles";
 import { extractActions, normKey } from "../lib/leadActions";
+import MachineServiceAlert from "./MachineServiceAlert";
 import ActionCharts, { STATUS_LBL, STATUS_COL, STATUS_ORDER } from "./ActionCharts";
 
 // Action tracker: what has to be done next on each lead, by whom, by when, and how far it has got.
@@ -337,6 +338,7 @@ export default function ActionTracker({ profile }) {
   return (
     <div className="space-y-4" data-testid="action-tracker">
       {err && <p className="text-sm text-rose-600">{err}</p>}
+      {["admin", "hr", "gm", "pm"].includes(profile?.role) && <MachineServiceAlert profile={profile} />}
       <Card className="p-3 sm:p-4">
         <div className="flex items-center gap-2 flex-wrap mb-3">
           <div className="font-semibold flex items-center gap-1.5 mr-2" style={{ color: "#2f3f87" }}><ListChecks size={16} /> Actions</div>

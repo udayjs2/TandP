@@ -1525,3 +1525,19 @@ New top-level module **T&P Compass** (Admin, GM, PM, Finance, HR can open it; ot
 - Free: uses the browser's built-in speech recognition and speech synthesis, no account or key (`src/lib/voice.js`). Chrome / Edge / Android Chrome work best; Safari support is partial; the mic is hidden where the browser has no speech recognition.
 - Privacy note: Chrome and Edge send the audio to the browser maker's speech service to turn it into text. Nothing is sent to T&P's database; the factory data used to answer stays in the app.
 - Recognition is set to Indian English. Telugu / Hindi spoken commands are not included (they would need a reviewed list of Telugu / Hindi command words).
+
+## v186 — Machine service alert, minimizable day-end report, new report icon (no migration)
+- **Machine service alert** (Sales Team → Action Tracker, shown to admin / HR / GM / PM): from the **25th to the last day of every month** (28/29/30/31 handled automatically) a banner lists every machine line from Inventory → Machines that has no service date in the current month. It turns red on the last two days. Admin / GM / PM can tap **Serviced** on a line, or **Mark all serviced today**; this writes today's date into the machine's existing *Last service date* (the same field you edit in Inventory). When every line is done the banner turns green and the list closes. The minimize arrow hides the list for the rest of that month on that device. Logic in `src/lib/machineService.js`.
+- **Day-end report**: a **Minimize / Open** button on the card (remembered on that device). Minimized, it shows just the title, date and generated time.
+- **New icon** for the day-end report (`src/components/ReportIcon.jsx`): navy tile (same navy as the app) with a white report sheet, rising bars and a gold tick.
+
+## v188 — Menu opens a second pane (UI only, no migration; replaces the Home screen of v187)
+- The separate **Home** screen is removed. Instead, click a module in the left menu (for example **Production Management**) and a **second pane** slides out beside the menu listing that module's screens in groups. Click a screen to open it; the pane then closes by itself. It also closes on Esc or a click outside, and "Open <module>" at its top opens the module as before.
+- Dashboard and Floor Display have no screens inside, so they open directly.
+- Phones: tapping a module in the menu drawer expands its screens underneath; picking one opens it and closes the drawer.
+- Shows only the screens your role can open. Group lists and role rules: `src/lib/homeCatalog.js` (add new screens there to have them listed).
+
+## v189 — Favourites (migration_124)
+- Open the left menu, click a module, and tap the **star** beside a screen (or beside "Open <module>"). Tap again to remove. Up to 12 per person.
+- **My favourites** card at the top of each person's Dashboard: one click opens the module or screen. Anything the person can no longer open is simply left out.
+- Favourites belong to the person and follow them to any phone or computer (`user_favorites`, each person sees only their own). If migration_124 has not been run yet, favourites still work but are kept in that browser only; they are not copied to the database later.

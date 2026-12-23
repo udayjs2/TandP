@@ -14,7 +14,7 @@ import Commission from "./Commission";
 import PriceEstimate from "./PriceEstimate";
 import Materials from "./Materials";
 
-export default function SalesTeam({ profile }) {
+export default function SalesTeam({ profile, initial }) {
   const role = profile?.role;
   const isAdmin = ["admin", "hr", "gm", "pm"].includes(role);
   const isSales = role === "sales" || role === "sales_manager";
@@ -34,6 +34,7 @@ export default function SalesTeam({ profile }) {
       title="CRM & Sales"
       subtitle="Track every customer from the first marketing visit to the finished order, and the salesperson's commission."
       tabs={tabs}
+      initial={initial}
     />
   );
 }

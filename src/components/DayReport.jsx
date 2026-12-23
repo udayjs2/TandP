@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { FileText, Copy, Check, Send, RefreshCw, Loader2 } from "lucide-react";
+import { Copy, Check, Send, RefreshCw, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import ReportIcon from "./ReportIcon";
 import { supabase } from "../supabaseClient";
 import { Card, Btn, inputCls } from "./ui";
 import { todayStr } from "../lib/helpers";
@@ -20,6 +21,8 @@ export default function DayReport({ profile }) {
   const [msg, setMsg] = useState("");
   const [copied, setCopied] = useState("");
   const tried = useRef(false);
+  const [min, setMin] = useState(() => { try { return localStorage.getItem("tp_dayreport_min") === "1"; } catch { return false; } });
+  const toggleMin = () => { const n = !min; setMin(n); try { localStorage.setItem("tp_dayreport_min", n ? "1" : "0"); } catch { /* ignore */ } };
 
   const load = async () => {
     const { data } = await supabase.from("day_reports").select("*").eq("report_date", date).maybeSingle();
@@ -71,19 +74,28 @@ export default function DayReport({ profile }) {
 
   return (
     <Card className="p-4">
-      <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-        <h3 className="font-semibold text-sm flex items-center gap-1.5"><FileText size={14} className="text-indigo-700" /> Day-end report</h3>
+      <div className={`flex items-center justify-between gap-2 flex-wrap ${min ? "" : "mb-3"}`}>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ReportIcon size={34} />
+          <div className="min-w-0">
+            <h3 className="font-semibold text-sm leading-tight">Day-end report</h3>
+            {min && <p className="text-xs text-stone-400 truncate" data-testid="report-min-note">{report ? `${date.split("-").reverse().join("-")} · generated ${when}` : "Not generated yet"}</p>}
+          </div>
+        </div>
         <div className="flex items-center gap-2">
-          <input type="date" aria-label="Report date" className={`${inputCls} !w-auto !py-1`} value={date} max={todayStr()} onChange={(e) => { setReport(undefined); setDate(e.target.value); }} />
-          {canGenerate && (
+          {!min && <input type="date" aria-label="Report date" className={`${inputCls} !w-auto !py-1`} value={date} max={todayStr()} onChange={(e) => { setReport(undefined); setDate(e.target.value); }} />}
+          {!min && canGenerate && (
             <Btn onClick={() => generate(false)} disabled={busy}>
               {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {report ? "Regenerate" : "Generate"} day report
             </Btn>
           )}
+          <button type="button" onClick={toggleMin} className="inline-flex items-center gap-1 border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50" aria-label={min ? "Open day-end report" : "Minimize day-end report"} aria-expanded={!min} data-testid="report-min">
+            {min ? <><ChevronDown size={14} /> Open</> : <><ChevronUp size={14} /> Minimize</>}
+          </button>
         </div>
       </div>
       {msg && <p className="text-xs text-rose-600 mb-2">{msg}</p>}
-      {report === undefined ? (
+      {min ? null : report === undefined ? (
         <p className="text-sm text-stone-400">Loading…</p>
       ) : report === null ? (
         <p className="text-sm text-stone-500">

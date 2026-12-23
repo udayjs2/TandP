@@ -382,7 +382,7 @@ function CompassDashboard({ d }) {
 }
 
 // ---------- module ----------
-export default function Compass({ profile }) {
+export default function Compass({ profile, initial }) {
   const role = profile?.role;
   const canManage = role === "admin";
   const canUpdate = ["admin", "gm", "pm"].includes(role);
@@ -428,7 +428,7 @@ export default function Compass({ profile }) {
   ];
   return (
     <>
-      <ModuleShell title="T&P Compass" subtitle="The yearly product plan: what is planned each month, how far along it is, and where we are off course." tabs={tabs} />
+      <ModuleShell title="T&P Compass" subtitle="The yearly product plan: what is planned each month, how far along it is, and where we are off course." tabs={tabs} initial={initial} />
       {modal?.kind === "plan" && <PlanModal plan={modal.plan} year={year} lines={lines} canManage={canManage} canUpdate={canUpdate} today={today} settings={settings} rcas={rcas} profile={profile} onClose={() => setModal(null)} onSaved={done} onRca={(p) => setModal({ kind: "rca", plan: p })} />}
       {modal?.kind === "rca" && <RcaModal plan={modal.plan} st={stFor(modal.plan)} profile={profile} onClose={() => setModal(null)} onSaved={done} />}
     </>

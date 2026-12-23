@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { Loader2, Bell, BellOff, Menu, X, Search, MoreHorizontal, LogOut, Mic } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, Bell, BellOff, Menu, X, Search, MoreHorizontal, LogOut, Mic, ChevronRight, ChevronDown, Star } from "lucide-react";
 import { pushSupported, pushConfigured, pushState, enablePush, disablePush } from "../lib/push";
 import { ROLE_LABELS } from "../lib/helpers";
 import { speechSupported } from "../lib/voice";
+import { groupsFor } from "../lib/homeCatalog";
 
 function PushBell({ profile }) {
   const [st, setSt] = useState("off");
@@ -30,20 +31,62 @@ function PushBell({ profile }) {
 const NAVY = "#2f3f87";
 
 // the left menu: every module the signed-in person can open (nothing is hidden behind other screens)
-export function Sidebar({ tabs, tab, setTab, open, onClose, profile, onLogout }) {
-  const list = (
+// The screens of one module, grouped. Picking one opens it and closes the pane.
+function SubScreens({ m, groups, pick, favs }) {
+  const star = (sub) => favs ? (
+    <button type="button" onClick={(e) => { e.stopPropagation(); favs.toggle(m.id, sub).then((r) => r?.error && alert(r.error)); }} aria-label={favs.has(m.id, sub) ? "Remove from favourites" : "Add to favourites"} aria-pressed={favs.has(m.id, sub)} title={favs.has(m.id, sub) ? "Remove from favourites" : "Add to favourites"} data-testid="fav-star" className="shrink-0 p-1 rounded hover:bg-white/10">
+      <Star size={14} className={favs.has(m.id, sub) ? "text-amber-300" : "text-indigo-300"} fill={favs.has(m.id, sub) ? "currentColor" : "none"} />
+    </button>) : null;
+  return (
+    <div className="space-y-4" data-testid="sidebar-subpane">
+      <div className="flex items-center justify-between gap-2"><button type="button" onClick={() => pick(m.id, "")} className="flex items-center gap-1 text-[15px] font-semibold text-white hover:underline text-left" data-testid="sub-open-module">Open {m.label} <ChevronRight size={14} className="text-sky-300" /></button>{star("")}</div>
+      {groups.map((g) => (
+        <div key={g.heading}>
+          <div className="text-[13px] font-semibold text-white mb-1">{g.heading}</div>
+          <ul className="space-y-0.5">
+            {g.items.map((i) => <li key={i.id} className="flex items-center -mx-2 hover:bg-white/10 rounded"><button type="button" onClick={() => pick(m.id, i.id)} className="flex-1 text-left text-[13px] text-sky-200 hover:text-white px-2 py-1" data-testid="sub-link">{i.label}</button>{star(i.id)}</li>)}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Sidebar({ tabs, tab, setTab, go, subIds = {}, favs, open, onClose, profile, onLogout }) {
+  const [flyout, setFlyout] = useState(null); // module whose screens are showing in the second pane
+  const wrap = useRef(null);
+  const groupsOf = (id) => groupsFor(id, profile?.role, subIds[id]);
+  useEffect(() => {
+    if (!flyout) return;
+    const out = (e) => { if (wrap.current && wrap.current.offsetParent !== null && !wrap.current.contains(e.target)) setFlyout(null); };
+    const esc = (e) => { if (e.key === "Escape") setFlyout(null); };
+    document.addEventListener("mousedown", out); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("keydown", esc); };
+  }, [flyout]);
+  const pick = (id, sub) => { setFlyout(null); (go || ((t) => setTab(t)))(id, sub); onClose?.(); };
+  const clickModule = (t, mobile) => {
+    if (!groupsOf(t.id).length) { setFlyout(null); setTab(t.id); onClose?.(); return; }
+    setFlyout((f) => (f === t.id ? null : t.id));
+    if (!mobile) return;
+  };
+  const list = (mobile) => (
     <nav className="flex-1 overflow-y-auto py-2 px-2 space-y-0.5" aria-label="Main menu">
       {tabs.map((t) => {
-        const Icon = t.icon; const active = tab === t.id;
+        const Icon = t.icon; const active = tab === t.id; const has = groupsOf(t.id).length > 0; const isOpen = flyout === t.id;
         return (
-          <button key={t.id} onClick={() => { setTab(t.id); onClose?.(); }} aria-current={active ? "page" : undefined}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-left transition-colors ${active ? "bg-white/15 text-white font-medium" : "text-indigo-100/80 hover:bg-white/10 hover:text-white"}`}>
-            <Icon size={16} strokeWidth={1.75} className="shrink-0" /><span className="truncate">{t.label}</span>
-          </button>
+          <div key={t.id}>
+            <button onClick={() => clickModule(t, mobile)} aria-current={active ? "page" : undefined} aria-expanded={has ? isOpen : undefined} data-testid="menu-module"
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-left transition-colors ${active || isOpen ? "bg-white/15 text-white font-medium" : "text-indigo-100/80 hover:bg-white/10 hover:text-white"}`}>
+              <Icon size={16} strokeWidth={1.75} className="shrink-0" /><span className="truncate flex-1">{t.label}</span>
+              {has && (mobile ? (isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <ChevronRight size={14} className="opacity-60" />)}
+            </button>
+            {mobile && isOpen && <div className="ml-3 mt-1 mb-2 pl-3 border-l border-white/20"><SubScreens m={t} groups={groupsOf(t.id)} pick={pick} favs={favs} /></div>}
+          </div>
         );
       })}
     </nav>
   );
+  const flyTab = tabs.find((t) => t.id === flyout);
   const brand = (
     <div className="flex items-center gap-2 px-4 pt-4 pb-3">
       <img src="/logo-mark-white.png" alt="T&P Textiles" className="h-7 w-auto" />
@@ -59,13 +102,23 @@ export function Sidebar({ tabs, tab, setTab, open, onClose, profile, onLogout })
   );
   return (
     <>
-      <aside className="hidden lg:flex flex-col w-56 shrink-0 h-screen sticky top-0" style={{ background: NAVY }}>{brand}{list}{foot}</aside>
+      <div ref={wrap} className="hidden lg:block relative shrink-0 w-56 z-40">
+        <aside className="flex flex-col w-56 h-screen sticky top-0" style={{ background: NAVY }}>{brand}{list(false)}{foot}</aside>
+        {flyTab && (
+          <div className="absolute top-0 left-56 h-full w-72 pointer-events-none">
+            <div className="sticky top-0 h-screen overflow-y-auto p-5 shadow-2xl pointer-events-auto" style={{ background: "linear-gradient(160deg,#222d63,#1a2352)" }} role="menu" aria-label={`${flyTab.label} screens`} data-testid="sidebar-flyout">
+              <div className="text-xl font-light text-white mb-4">{flyTab.label}</div>
+              <SubScreens m={flyTab} groups={groupsOf(flyTab.id)} pick={pick} favs={favs} />
+            </div>
+          </div>
+        )}
+      </div>
       {open && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
           <aside className="relative w-64 max-w-[80vw] h-full flex flex-col" style={{ background: NAVY }}>
             <button onClick={onClose} aria-label="Close menu" className="absolute top-3 right-3 text-indigo-200"><X size={18} /></button>
-            {brand}{list}{foot}
+            {brand}{list(true)}{foot}
           </aside>
         </div>
       )}

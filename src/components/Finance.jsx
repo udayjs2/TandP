@@ -18,14 +18,14 @@ const SUB_TABS = [
   { id: "loans", label: "Loans", icon: Banknote },
 ];
 
-export default function Finance({ profile }) {
+export default function Finance({ profile, initial }) {
   // Admin and Finance: everything. (Purchase Requests live in Inventory & Procurement, Advances in HR & Workforce.)
   const role = profile?.role;
   const fullAccess = ["admin", "finance"].includes(role);
   const allowed = fullAccess ? SUB_TABS.map((t) => t.id) : [];
   const limited = !fullAccess;
   const tabs = SUB_TABS.filter((t) => allowed.includes(t.id));
-  const [sub, setSub] = useState(allowed[0] === "overview" ? "overview" : allowed[0]);
+  const [sub, setSub] = useState(initial && allowed.includes(initial) ? initial : allowed[0] === "overview" ? "overview" : allowed[0]);
   return (
     <div className="space-y-4">
       <div>

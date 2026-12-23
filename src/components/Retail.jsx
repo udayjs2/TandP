@@ -25,8 +25,8 @@ const NAV = [
 ];
 const DEFAULT_SETTINGS = { shop_name: "T&P Textiles — Retail", address: "", phone: "", gst_number: "", upi_id: "paytmqr5d4wiq@ptys", payee_name: "ROYAL DINIYS", default_gst: 0, footer_note: "" };
 
-export default function Retail({ profile }) {
-  const [tab, setTab] = useState("dashboard");
+export default function Retail({ profile, initial }) {
+  const [tab, setTab] = useState(NAV.some((n) => n.id === initial && (!n.adminOnly || ["admin", "finance"].includes(profile?.role))) ? initial : "dashboard");
   const [invoices, setInvoices] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [err, setErr] = useState("");
