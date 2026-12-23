@@ -2,11 +2,12 @@ import { loadHolidays } from "./lib/holidays";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
-  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText,
+  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon,
 } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
-import Header from "./components/Header";
+import Header, { Sidebar, BottomNav } from "./components/Header";
+import CommandBar from "./components/CommandBar";
 import Dashboard from "./components/Dashboard";
 import Retail from "./components/Retail";
 import { KidsStock } from "./components/Kids";
@@ -15,6 +16,7 @@ import Employees from "./components/Employees";
 import Orders from "./components/Orders";
 import Attendance from "./components/Attendance";
 import Payroll from "./components/Payroll";
+import Compass from "./components/Compass";
 import SalesTeam, { MyExpenses } from "./components/SalesTeam";
 import Finance, { PurchaseRequests } from "./components/Finance";
 import UserManagement from "./components/UserManagement";
@@ -62,6 +64,7 @@ const TABS = [
   { id: "inventory", label: "Inventory & Procurement", icon: Boxes, roles: MODULE_ROLES.inventory },
   { id: "finance", label: "Finance & Accounts", icon: Landmark, roles: MODULE_ROLES.finance },
   { id: "retail", label: "Retail", icon: Store, roles: MODULE_ROLES.retail },
+  { id: "compass", label: "T&P Compass", icon: CompassIcon, roles: MODULE_ROLES.compass },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, roles: MODULE_ROLES.approvals },
   { id: "reports", label: "Reports & Analytics", icon: LineChart, roles: MODULE_ROLES.reports },
   // AI Factory Manager menu hidden for now. To re-enable, uncomment the next line:
@@ -76,6 +79,10 @@ export default function App() {
   const [session, setSession] = useState(undefined); // undefined = loading, null = logged out
   const [profile, setProfile] = useState(null);
   const [tab, setTab] = useState("dashboard");
+  const [nav, setNav] = useState({ tab: "", sub: "", n: 0 }); // where a Dashboard shortcut wants to land (module + sub-tab)
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdVoice, setCmdVoice] = useState(false);
   const [recovering, setRecovering] = useState(false); // opened from a password-reset email
   const [grants, setGrants] = useState([]); // extra modules the Admin granted to this user
 
@@ -125,6 +132,14 @@ export default function App() {
       .subscribe();
     return () => supabase.removeChannel(ch);
   }, [profile?.id]);
+
+  const go = (t, sub = "") => { setTab(t); setNav({ tab: t, sub, n: Date.now() }); };
+  // Ctrl+K / Cmd+K opens search and ask
+  useEffect(() => {
+    const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setCmdVoice(false); setCmdOpen((o) => !o); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
 
   const logout = async () => {
     await supabase.auth.signOut();
@@ -196,27 +211,33 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900">
+    <div className="min-h-screen bg-stone-50 text-stone-900 lg:flex">
       <ReceivedPopup profile={profile} onView={() => setTab("dashboard")} />
       <DeleteApprovalToast />
-      <Header tabs={visibleTabs} tab={activeTab} setTab={setTab} profile={profile} onLogout={logout} saving={false} />
-      <main className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {activeTab === "dashboard" && <Dashboard profile={profile} />}
-        {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} initial={(() => { try { return sessionStorage.getItem("tp_bundle") ? "cutting" : undefined; } catch { return undefined; } })()} />}
-        {activeTab === "hr" && <ModuleShell title="HR & Workforce Management" subtitle="Employees, attendance, leave, payroll and staff advances." tabs={pick("hr", hrTabs)} />}
+      <Sidebar tabs={visibleTabs} tab={activeTab} setTab={setTab} open={menuOpen} onClose={() => setMenuOpen(false)} profile={profile} onLogout={logout} />
+      <div className="flex-1 min-w-0">
+      <Header profile={profile} saving={false} onMenu={() => setMenuOpen(true)} onSearch={() => { setCmdVoice(false); setCmdOpen(true); }} onVoice={() => { setCmdVoice(true); setCmdOpen(true); }} />
+      <main className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-8">
+        {activeTab === "dashboard" && <Dashboard profile={profile} go={go} />}
+        {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} key={`p${nav.tab === "production" ? nav.n : 0}`} initial={nav.tab === "production" && nav.sub ? nav.sub : (() => { try { return sessionStorage.getItem("tp_bundle") ? "cutting" : undefined; } catch { return undefined; } })()} />}
+        {activeTab === "hr" && <ModuleShell title="HR & Workforce Management" subtitle="Employees, attendance, leave, payroll and staff advances." tabs={pick("hr", hrTabs)} key={`h${nav.tab === "hr" ? nav.n : 0}`} initial={nav.tab === "hr" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "sales" && <SalesTeam profile={profile} />}
-        {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Approvals waiting for you, delete requests and the operational log." tabs={[
+        {activeTab === "approvals" && <ModuleShell title="Approvals" subtitle="Approvals waiting for you, delete requests and the operational log." key={`a${nav.tab === "approvals" ? nav.n : 0}`} initial={nav.tab === "approvals" && nav.sub ? nav.sub : undefined} tabs={[
           ...(["admin", "gm", "pm"].includes(profile?.role) ? [{ id: "approvals", label: "Approvals", icon: ClipboardCheck, render: () => <Approvals profile={profile} /> }] : []),
           { id: "deletes", label: "Delete requests", icon: Trash2, render: () => <DeleteApprovals profile={profile} /> },
           ...(["admin", "gm", "pm", "hr"].includes(profile?.role) ? [{ id: "oplog", label: "Operational Log", icon: ScrollText, render: () => <OperationalLog /> }] : []),
         ]} />}
-        {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} />}
+        {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} key={`i${nav.tab === "inventory" ? nav.n : 0}`} initial={nav.tab === "inventory" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "retail" && <Retail profile={profile} />}
+        {activeTab === "compass" && <Compass profile={profile} />}
         {activeTab === "finance" && <Finance profile={profile} />}
         {activeTab === "reports" && <Reports profile={profile} />}
         {activeTab === "ai" && <AiManager profile={profile} />}
         {activeTab === "users" && canUsers && <UserManagement profile={profile} />}
       </main>
+      </div>
+      <BottomNav tabs={visibleTabs} tab={activeTab} setTab={setTab} onMore={() => setMenuOpen(true)} />
+      {cmdOpen && <CommandBar tabs={visibleTabs} setTab={setTab} go={go} profile={profile} startVoice={cmdVoice} onClose={() => setCmdOpen(false)} />}
     </div>
   );
 }

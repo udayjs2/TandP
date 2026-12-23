@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Shirt, Download, Printer, Send, CheckCircle2, AlertTriangle, Pencil, Trash2, Save } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { Card, Field, inputCls, Btn, WideModal } from "./ui";
+import { Card, Field, inputCls, Btn, WideModal, Modal, SearchBox, matchQ } from "./ui";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg, downloadSvgPng } from "./GarmentArt";
 import { SizePlanEditor, spreadQuantity, toPlain, toKeyed, totalOf } from "./SizePlan";
 import { TSHIRT_TYPES, COLLAR_TYPES, PATCH_TYPES, PATCH_SHAPES, PATCH_PLACES, OTHER_TYPES, STRIPE_PLACES, isBottom, stripePlace, otherLabel, otherItemOf, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
@@ -29,6 +29,41 @@ function ColorField({ label, spec, k, set }) {
 
 function Toggle({ checked, onChange, children }) {
   return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />{children}</label>;
+}
+
+// Choose a fabric / item from the WHOLE inventory with a search box (the suggested matches come first).
+function InventoryPicker({ line, fabrics, items, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const isFab = line.group === "Fabric";
+  const suggested = new Set((line.candidates || []).map((c) => c.row.id));
+  const rows = (isFab ? fabrics : items).map((r) => isFab
+    ? { id: r.id, label: `${r.fabric_type} ${r.color || ""} ${r.weight_gsm ? r.weight_gsm + " gsm" : ""}`.replace(/\s+/g, " ").trim(), stock: `${r.stock_kg ?? 0} kg${Number(r.stock_meters) ? ` · ${r.stock_meters} m` : ""}`, hay: `${r.fabric_type} ${r.color || ""} ${r.weight_gsm || ""}` }
+    : { id: r.id, label: r.name, stock: `${r.quantity} ${r.unit || ""}`, hay: `${r.name} ${r.category || ""}` });
+  const shown = rows.filter((r) => matchQ(q, r.hay)).sort((a, b) => (suggested.has(b.id) ? 1 : 0) - (suggested.has(a.id) ? 1 : 0));
+  const cur = value === "none" ? "Not in inventory" : value ? (rows.find((r) => r.id === value)?.label || "Chosen item") : line.pickedIds.length ? `Auto (${line.pickedIds.length} match${line.pickedIds.length > 1 ? "es" : ""})` : "Auto: none found";
+  const pick = (v) => { onChange(v); setOpen(false); setQ(""); };
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="text-xs border border-stone-300 rounded px-2 py-1 max-w-[210px] truncate text-left bg-white hover:border-stone-400" aria-label={isFab ? "Match fabric" : "Match item"} title="Click to search the inventory">{cur} ▾</button>
+      {open && (
+        <Modal title={`Choose ${isFab ? "fabric" : "item"} from inventory · ${line.label}`} onClose={() => { setOpen(false); setQ(""); }}>
+          <SearchBox value={q} onChange={setQ} placeholder={isFab ? "Search fabric, colour or GSM…" : "Search item…"} className="mb-2" />
+          <div className="flex gap-2 mb-2"><Btn variant="ghost" onClick={() => pick(undefined)}>Auto match</Btn><Btn variant="ghost" onClick={() => pick("none")}>Not in inventory</Btn></div>
+          <div className="max-h-[50vh] overflow-y-auto divide-y divide-stone-100 border border-stone-200 rounded-lg" data-picker-list>
+            {shown.map((r) => (
+              <button type="button" key={r.id} onClick={() => pick(r.id)} className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-sm text-left hover:bg-indigo-50 ${value === r.id ? "bg-indigo-50" : ""}`}>
+                <span className="min-w-0 truncate">{r.label}{suggested.has(r.id) && <span className="ml-2 text-[10px] text-emerald-700 bg-emerald-50 rounded-full px-1.5">suggested</span>}</span>
+                <span className="text-xs text-stone-500 whitespace-nowrap">{r.stock}</span>
+              </button>
+            ))}
+            {!shown.length && <p className="px-3 py-4 text-sm text-stone-500">Nothing in inventory matches "{q}".</p>}
+          </div>
+          <p className="text-[11px] text-stone-400 mt-2">{shown.length} of {rows.length} shown</p>
+        </Modal>
+      )}
+    </>
+  );
 }
 
 export default function OrderSpecModal({ order, profile, onClose }) {
@@ -360,19 +395,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
                           <td className="px-2 py-1.5"><div className="font-medium">{l.label}</div><div className="text-[11px] text-stone-400">{l.group}{l.pieces ? ` · ${l.pieces} pcs` : ""}{l.altRequired ? ` · ≈ ${l.altRequired} ${l.altUnit}` : ""}{l.calib ? ` · calibrated ×${l.calib.factor.toFixed(2)} from ${l.calib.pcs} pcs cut before` : ""}</div></td>
                           <td className="px-2 text-right font-mono whitespace-nowrap">{l.required} {l.unit}</td>
                           <td className="px-2">
-                            {l.group === "Fabric" ? (
-                              <select className="text-xs border border-stone-300 rounded px-1 py-1 max-w-[210px]" value={choice[l.id] || "auto"} onChange={(e) => setChoice({ ...choice, [l.id]: e.target.value === "auto" ? undefined : e.target.value })} aria-label="Match fabric">
-                                <option value="auto">{l.pickedIds.length ? `Auto (${l.pickedIds.length} match${l.pickedIds.length > 1 ? "es" : ""})` : "Auto — none found"}</option>
-                                {l.candidates.map((c) => <option key={c.row.id} value={c.row.id}>{c.row.fabric_type} {c.row.color || ""} {c.row.weight_gsm || ""}gsm · {c.row.stock_kg}kg</option>)}
-                                <option value="none">Not in inventory</option>
-                              </select>
-                            ) : (
-                              <select className="text-xs border border-stone-300 rounded px-1 py-1 max-w-[210px]" value={choice[l.id] || "auto"} onChange={(e) => setChoice({ ...choice, [l.id]: e.target.value === "auto" ? undefined : e.target.value })} aria-label="Match item">
-                                <option value="auto">{l.pickedIds.length ? "Auto" : "Auto — none found"}</option>
-                                {invItems.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.quantity} {r.unit}</option>)}
-                                <option value="none">Not in inventory</option>
-                              </select>
-                            )}
+                            <InventoryPicker line={l} fabrics={fabrics} items={invItems} value={choice[l.id]} onChange={(v) => setChoice({ ...choice, [l.id]: v })} />
                           </td>
                           <td className="px-2 text-right font-mono whitespace-nowrap">{l.have} {l.haveUnit}</td>
                           <td className="px-2 text-right font-mono whitespace-nowrap">{l.short > 0 ? <b className="text-rose-700">{l.short} {l.haveUnit}</b> : "—"}</td>

@@ -10881,3 +10881,247 @@ begin
 end $$;
 revoke execute on function security_audit() from anon;
 notify pgrst, 'reload schema';
+-- migration_122.sql — v182: T&P Compass (yearly product plan, progress, deviation and RCA).
+-- Safe to run twice. Run after migration_121.sql.
+
+create table if not exists compass_lines (
+  name text primary key,
+  color text not null default 'blue',
+  sort int not null default 100
+);
+create table if not exists compass_plans (
+  id uuid primary key default gen_random_uuid(),
+  year int not null default 2027,
+  line text not null references compass_lines(name) on update cascade,
+  title text not null,
+  start_date date not null,
+  end_date date not null,
+  progress numeric not null default 0 check (progress between 0 and 100),
+  status text not null default 'Open',            -- Open | Done | Cancelled
+  owner text,
+  notes text,
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (end_date >= start_date)
+);
+create index if not exists compass_plans_year_idx on compass_plans(year, line);
+create table if not exists compass_progress_log (
+  id bigint generated always as identity primary key,
+  plan_id uuid not null references compass_plans(id) on delete cascade,
+  progress numeric not null,
+  note text,
+  by_name text,
+  at timestamptz not null default now()
+);
+create table if not exists compass_rca (
+  id uuid primary key default gen_random_uuid(),
+  plan_id uuid not null references compass_plans(id) on delete cascade,
+  cause text not null,
+  why text not null,
+  prevention text,
+  owner text,
+  new_target date,
+  progress_at_time numeric,
+  expected_at_time numeric,
+  by_name text,
+  at timestamptz not null default now()
+);
+create table if not exists compass_settings (
+  id int primary key default 1 check (id = 1),
+  risk_gap numeric not null default 10,       -- behind plan by this many points = At risk
+  deviate_gap numeric not null default 25     -- behind plan by this many points = Deviating
+);
+insert into compass_settings(id) values (1) on conflict do nothing;
+
+alter table compass_lines enable row level security;
+alter table compass_plans enable row level security;
+alter table compass_progress_log enable row level security;
+alter table compass_rca enable row level security;
+alter table compass_settings enable row level security;
+
+create or replace function compass_can_view() returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(my_role() in ('admin','gm','pm','finance','hr'), false)
+$$;
+create or replace function compass_can_update() returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(my_role() in ('admin','gm','pm'), false)
+$$;
+create or replace function compass_can_manage() returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(my_role() = 'admin', false)
+$$;
+
+do $$ declare t text; begin
+  foreach t in array array['compass_lines','compass_plans','compass_progress_log','compass_rca','compass_settings'] loop
+    execute format('drop policy if exists %I on %I', t||'_view', t);
+    execute format('create policy %I on %I for select to authenticated using (compass_can_view())', t||'_view', t);
+  end loop;
+end $$;
+-- Admin manages lines, plans and settings; Admin, GM and PM record progress and RCA
+drop policy if exists compass_lines_manage on compass_lines;
+create policy compass_lines_manage on compass_lines for all to authenticated using (compass_can_manage()) with check (compass_can_manage());
+drop policy if exists compass_settings_manage on compass_settings;
+create policy compass_settings_manage on compass_settings for all to authenticated using (compass_can_manage()) with check (compass_can_manage());
+drop policy if exists compass_plans_insert on compass_plans;
+create policy compass_plans_insert on compass_plans for insert to authenticated with check (compass_can_manage());
+drop policy if exists compass_plans_delete on compass_plans;
+create policy compass_plans_delete on compass_plans for delete to authenticated using (compass_can_manage());
+drop policy if exists compass_plans_update on compass_plans;
+create policy compass_plans_update on compass_plans for update to authenticated using (compass_can_update()) with check (compass_can_update());
+drop policy if exists compass_log_insert on compass_progress_log;
+create policy compass_log_insert on compass_progress_log for insert to authenticated with check (compass_can_update());
+drop policy if exists compass_rca_insert on compass_rca;
+create policy compass_rca_insert on compass_rca for insert to authenticated with check (compass_can_update());
+
+-- GM and PM may only change progress, status and notes; the Admin changes everything
+create or replace function compass_guard_update() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  if not compass_can_manage() then
+    if new.line is distinct from old.line or new.title is distinct from old.title or new.start_date is distinct from old.start_date
+       or new.end_date is distinct from old.end_date or new.year is distinct from old.year or new.owner is distinct from old.owner then
+      raise exception 'Only the Admin can change the title, dates, owner or line of a plan. You can update progress, status and notes.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists compass_plans_guard on compass_plans;
+create trigger compass_plans_guard before update on compass_plans for each row execute function compass_guard_update();
+
+-- ---------- 2027 plan (only when no 2027 plan exists yet) ----------
+insert into compass_lines(name, color, sort) values
+  ('Women''s wear','purple',10), ('Kids wear','teal',20), ('Festive collection','green',30),
+  ('Women''s sports (own brand)','purple',40), ('Kids sports (own brand)','teal',50),
+  ('School uniforms','blue',60), ('VSEM uniforms','blue',70), ('Export','coral',80),
+  ('Job work','amber',90), ('Own brand','pink',100), ('Night wear','gray',110)
+on conflict (name) do nothing;
+
+do $$
+begin
+  if exists (select 1 from compass_plans where year = 2027) then return; end if;
+  insert into compass_plans(year, line, title, start_date, end_date)
+  select 2027, v.line, v.title, make_date(2027, v.m, 1), (make_date(2027, v.m, 1) + interval '1 month - 1 day')::date
+  from (values
+    ('Women''s wear','Women''s wear introduction',1), ('Women''s wear','Continue women''s wear',2), ('Women''s wear','Summer collection',3),
+    ('Kids wear','Continue kids wear',2), ('Kids wear','Summer collection',3),
+    ('Festive collection','Festive collection',8), ('Festive collection','Festive collection',9), ('Festive collection','Festive collection',11),
+    ('Women''s sports (own brand)','Women''s sports wear',7), ('Women''s sports (own brand)','Women''s sports wear',8), ('Women''s sports (own brand)','Women''s sports wear',9),
+    ('Women''s sports (own brand)','Women''s sports wear',10), ('Women''s sports (own brand)','Women''s sports wear',11), ('Women''s sports (own brand)','Women''s sports wear',12),
+    ('Kids sports (own brand)','Kids sports wear',7), ('Kids sports (own brand)','Kids sports wear',8), ('Kids sports (own brand)','Kids sports wear',9),
+    ('Kids sports (own brand)','Kids sports wear',10), ('Kids sports (own brand)','Kids sports wear',11), ('Kids sports (own brand)','Kids sports wear',12),
+    ('School uniforms','Uniform marketing',2), ('School uniforms','Uniform marketing and stocking',3),
+    ('School uniforms','School uniforms',4), ('School uniforms','School uniforms',5), ('School uniforms','School uniforms',6),
+    ('VSEM uniforms','VSEM uniform stitching, barcode generation and packing',1),
+    ('Export','Export planning',7), ('Export','Export planning',8), ('Export','Try export',9), ('Export','Export planning',10), ('Export','Export orders',11), ('Export','Export orders',12),
+    ('Job work','Uniform job work',7), ('Job work','Uniform job work',8), ('Job work','Uniform job work',9),
+    ('Own brand','Own brand products',1), ('Own brand','Own brand products',2), ('Own brand','Own brand products',3), ('Own brand','Own brand products',4),
+    ('Own brand','Own brand products',5), ('Own brand','Own brand products',6), ('Own brand','Own brand products',7), ('Own brand','Own brand products',8),
+    ('Own brand','Own brand products',9), ('Own brand','Own brand products',10), ('Own brand','Own brand products',11), ('Own brand','Own brand products',12),
+    ('Night wear','Women''s night wear',7), ('Night wear','Women''s night wear',8), ('Night wear','Women''s night wear',9),
+    ('Night wear','Women''s night wear',10), ('Night wear','Women''s night wear',11), ('Night wear','Women''s night wear',12)
+  ) as v(line, title, m);
+end $$;
+
+grant execute on function compass_can_view(), compass_can_update(), compass_can_manage() to authenticated;
+notify pgrst, 'reload schema';
+-- migration_123.sql — v183: reminders (attendance not marked, no work assigned, hourly output missing).
+-- Safe to run twice. Run after migration_122.sql.
+
+create table if not exists reminder_settings (
+  id int primary key default 1 check (id = 1),
+  attendance_on boolean not null default true,
+  attendance_time time not null default '10:00',
+  work_on boolean not null default true,
+  work_time time not null default '10:30',
+  hourly_on boolean not null default true,
+  hourly_start int not null default 9 check (hourly_start between 0 and 23),
+  hourly_end int not null default 18 check (hourly_end between 1 and 24),
+  hourly_grace_min int not null default 10 check (hourly_grace_min between 0 and 59),
+  repeat_min int not null default 60 check (repeat_min between 15 and 480),
+  skip_sundays boolean not null default true,
+  skip_holidays boolean not null default true,
+  attendance_roles text[] not null default array['admin','hr'],
+  work_roles text[] not null default array['admin','gm','pm'],
+  hourly_roles text[] not null default array['admin','gm','pm','tl']
+);
+insert into reminder_settings(id) values (1) on conflict do nothing;
+create table if not exists reminder_log (
+  kind text not null,
+  day date not null,
+  last_sent_at timestamptz not null default now(),
+  sent_count int not null default 1,
+  primary key (kind, day)
+);
+alter table reminder_settings enable row level security;
+alter table reminder_log enable row level security;
+drop policy if exists reminder_settings_view on reminder_settings;
+create policy reminder_settings_view on reminder_settings for select to authenticated using (coalesce(my_role() in ('admin','hr','gm','pm','tl'), false));
+drop policy if exists reminder_settings_manage on reminder_settings;
+create policy reminder_settings_manage on reminder_settings for all to authenticated using (coalesce(my_role() = 'admin', false)) with check (coalesce(my_role() = 'admin', false));
+
+-- the checks themselves. Internal: the website calls reminder_status(), the scheduler calls this with the service key.
+create or replace function reminder_compute(p_now timestamptz default now()) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  s reminder_settings%rowtype;
+  ist timestamp := p_now at time zone 'Asia/Kolkata';
+  d date := (p_now at time zone 'Asia/Kolkata')::date;
+  t time := (p_now at time zone 'Asia/Kolkata')::time;
+  off boolean := false; off_reason text;
+  total int := 0; pending int := 0; pending_names jsonb := '[]'::jsonb;
+  open_orders int := 0; assigned_today int := 0; no_lead int := 0;
+  hourly jsonb := '[]'::jsonb; k int; slot text; slot_label text; r record; missing text[];
+begin
+  select * into s from reminder_settings where id = 1;
+  if not found then s.attendance_on := true; s.attendance_time := '10:00'; s.work_on := true; s.work_time := '10:30'; s.hourly_on := true; s.hourly_start := 9; s.hourly_end := 18; s.hourly_grace_min := 10; s.skip_sundays := true; s.skip_holidays := true; end if;
+  if s.skip_sundays and extract(dow from d) = 0 then off := true; off_reason := 'Sunday'; end if;
+  if not off and s.skip_holidays and exists (select 1 from holidays where date = d and kind = 'public') then off := true; off_reason := 'Holiday'; end if;
+
+  -- 1. attendance: active staff with no attendance row today
+  select count(*) into total from employees e where coalesce(e.status, 'Active') <> 'Inactive' and (e.join_date is null or e.join_date <= d);
+  select count(*), coalesce(jsonb_agg(n order by n) filter (where rn <= 8), '[]'::jsonb) into pending, pending_names
+  from (select e.name n, row_number() over (order by e.name) rn from employees e
+        where coalesce(e.status, 'Active') <> 'Inactive' and (e.join_date is null or e.join_date <= d)
+          and not exists (select 1 from attendance a where a.employee_id = e.id and a.date = d and a.status is not null)) x;
+
+  -- 2. work: open orders but nothing assigned for today, or assignments with no team lead yet
+  select count(*) into open_orders from orders where status in ('Cutting', 'Stitching', 'Finishing', 'Ironing');
+  select count(distinct order_id) into assigned_today from order_assignments where work_date = d and tl_status <> 'Declined';
+  select count(*) into no_lead from order_assignments where work_date = d and pm_status = 'Accepted' and tl_status = 'Not assigned';
+
+  -- 3. hourly output: every finished hour slot, for every order assigned today, that has no output row
+  if s.hourly_on then
+    for r in select distinct o.id, o.order_number, o.customer_name from order_assignments oa join orders o on o.id = oa.order_id where oa.work_date = d and oa.tl_status <> 'Declined' loop
+      missing := '{}';
+      for k in s.hourly_start .. s.hourly_end - 1 loop
+        if k + 1 < 24 and t >= make_time(k + 1, 0, 0) + make_interval(mins => s.hourly_grace_min) then
+          slot := lpad(k::text, 2, '0') || '-' || lpad((k + 1)::text, 2, '0');
+          if not exists (select 1 from order_progress p where p.order_id = r.id and p.date = d and p.hour_slot = slot) then
+            slot_label := (case when k % 12 = 0 then 12 else k % 12 end)::text || '–' || (case when (k + 1) % 12 = 0 then 12 else (k + 1) % 12 end)::text || case when k + 1 <= 12 then ' AM' else ' PM' end;
+            missing := missing || slot_label;
+          end if;
+        end if;
+      end loop;
+      if array_length(missing, 1) > 0 then hourly := hourly || jsonb_build_array(jsonb_build_object('order_id', r.id, 'order_number', r.order_number, 'customer', r.customer_name, 'slots', to_jsonb(missing))); end if;
+    end loop;
+  end if;
+
+  return jsonb_build_object(
+    'date', d, 'time', to_char(t, 'HH24:MI'), 'off', off, 'off_reason', off_reason,
+    'attendance', jsonb_build_object('due', s.attendance_on and not off and t >= s.attendance_time and pending > 0, 'pending', pending, 'total', total, 'names', pending_names, 'time', to_char(s.attendance_time, 'HH24:MI')),
+    'work', jsonb_build_object('due', s.work_on and not off and t >= s.work_time and open_orders > 0 and (assigned_today = 0 or no_lead > 0), 'open_orders', open_orders, 'assigned_orders', assigned_today, 'no_lead', no_lead, 'nothing_assigned', open_orders > 0 and assigned_today = 0, 'time', to_char(s.work_time, 'HH24:MI')),
+    'hourly', jsonb_build_object('due', s.hourly_on and not off and jsonb_array_length(hourly) > 0, 'orders', hourly)
+  );
+end $$;
+
+-- for the website: Admin, HR, GM, PM and Team Leads
+create or replace function reminder_status() returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(my_role() in ('admin', 'hr', 'gm', 'pm', 'tl'), false) is not true then return null; end if;
+  return reminder_compute(now());
+end $$;
+
+revoke all on function reminder_compute(timestamptz) from public, anon, authenticated;
+grant execute on function reminder_compute(timestamptz) to service_role;
+grant execute on function reminder_status() to authenticated;
+notify pgrst, 'reload schema';

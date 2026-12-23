@@ -330,7 +330,11 @@ export function matchInventory(lines, fabrics, items, choice = {}) {
     const cands = isFab ? fabricCandidates(l, fabrics) : itemCandidates(l, items);
     let picked;
     if (choice[l.id] === "none") picked = [];
-    else if (choice[l.id]) picked = cands.filter((c) => c.row.id === choice[l.id]);
+    else if (choice[l.id]) {
+      // a row picked by hand from the full inventory list may be outside the suggested matches (another fabric type, say)
+      picked = cands.filter((c) => c.row.id === choice[l.id]);
+      if (!picked.length) picked = (isFab ? fabrics : items || []).filter((r) => r.id === choice[l.id]).map((row) => ({ row, score: 0 }));
+    }
     else if (isFab) picked = cands.filter((c) => c.score >= cands[0]?.score && c.score >= 4); // every fabric row that is as good as the best
     else picked = cands.slice(0, 1);
     let have = 0, haveUnit = l.unit;

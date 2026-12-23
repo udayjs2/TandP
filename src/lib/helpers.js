@@ -262,9 +262,23 @@ export const matchGarmentRate = (description, rates = []) => {
 };
 
 export const addCalendarDays = (dateStr, days) => {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + Math.ceil(days));
-  return d.toISOString().slice(0, 10);
+  // pure date arithmetic in UTC: building a local-midnight date and then calling toISOString() moved every
+  // date one day earlier on phones and PCs set to Indian time
+  const [y, m, dd] = String(dateStr).slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, dd + Math.ceil(days))).toISOString().slice(0, 10);
+};
+
+// Working-day arithmetic for production: Sundays and public holidays are not working days.
+// Same convention as addCalendarDays (start + N days), but every Sunday / public holiday passed over is skipped.
+export const isWorkingDay = (dateStr) => {
+  const [y, m, d] = String(dateStr).slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() !== 0 && !publicHolidayOn(String(dateStr).slice(0, 10));
+};
+export const addWorkingDays = (dateStr, days) => {
+  const [y, m, d] = String(dateStr).slice(0, 10).split("-").map(Number);
+  let t = Date.UTC(y, m - 1, d);
+  for (let n = Math.ceil(days); n > 0; ) { t += 86400000; if (isWorkingDay(new Date(t).toISOString().slice(0, 10))) n--; }
+  return new Date(t).toISOString().slice(0, 10);
 };
 
 // Given an order (items, planned_resources), its completed-so-far quantities
@@ -288,7 +302,7 @@ export const computeOrderProjection = (order, completedByItem, rates, startDate)
   const totalPersonDays = breakdown.reduce((s, b) => s + (b.personDaysNeeded || 0), 0);
   const daysToComplete = resources > 0 ? totalPersonDays / resources : null;
   const projectedCompletionDate =
-    daysToComplete !== null && daysToComplete >= 0 ? addCalendarDays(startDate, daysToComplete) : null;
+    daysToComplete !== null && daysToComplete >= 0 ? addWorkingDays(startDate, daysToComplete) : null;
 
   let onTime = null;
   if (projectedCompletionDate && order.due_date) {
@@ -328,6 +342,7 @@ export const MODULE_ROLES = {
   inventory: ["admin", "hr", "gm", "pm", "cutting_master", "finance", "tl"],
   retail: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales"],
   kids: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales", "cutting_master", "tl"], // T&P Kids catalogue (Admin, Finance, GM, PM, HR, Sales Manager can edit it)
+  compass: ["admin", "gm", "pm", "finance", "hr"], // T&P Compass yearly plan: Admin edits plans; Admin, GM and PM record progress and RCA; Finance and HR view
   approvals: EVERYONE, // everyone can see their own delete requests; the approval queue and operational log are limited by role inside
   finance: ["admin", "finance"],
   reports: ["admin", "quality_manager", "sales", "sales_manager", "finance"],
@@ -342,6 +357,7 @@ export const GRANTABLE_MODULES = [
   { id: "inventory", label: "Inventory & Procurement" },
   { id: "finance", label: "Finance & Accounts" },
   { id: "retail", label: "Retail" },
+  { id: "compass", label: "T&P Compass" },
   { id: "kids", label: "T&P Kids" },
   { id: "reports", label: "Reports & Analytics" },
   { id: "approvals", label: "Approvals" },

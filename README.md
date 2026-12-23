@@ -1492,3 +1492,36 @@ Run `supabase/migration_115.sql` (adds `purchase_requests.request_no` with a seq
 - Authentication → Users: delete any account you do not recognise, then review User Management for unknown staff.
 - Settings → API: if the service-role key was ever pasted anywhere public, **rotate it**.
 - Content-Security-Policy is NOT added (the app loads Tailwind from a CDN, which a strict policy would break).
+
+## v182 — T&P Compass (migration_122) — yearly product plan
+New top-level module **T&P Compass** (Admin, GM, PM, Finance, HR can open it; other roles can be granted it in User Management).
+- **Dashboard**: plans / on track / at risk / deviating / RCA due, planned-vs-actual by month, progress by row, "Needs your attention".
+- **Year board**: one row per product line, one bar per plan across Jan–Dec; dot = status; thin strip = progress. Phones show the same plans grouped by month.
+- **Month** and **All plans & RCA** views (search, filter by row and status, RCA history).
+- **Plans**: Admin adds / edits / deletes plans and rows (type a new row name in "…or a new row"). Admin, GM and PM update progress, status and notes (each change is logged). Finance and HR view only.
+- **Deviation**: expected progress is a straight line from start date to end date. Behind by 10+ points = At risk; 25+ = Deviating (thresholds in `compass_settings`); past the end date and not 100% = Deviating. A deviating plan shows "RCA due"; it cannot be marked Done until an RCA is submitted (checked in the app, not in the database). An RCA may carry a revised target date; the plan is then measured against that date.
+- The 2027 plan is pre-loaded by the migration (53 monthly plans in 11 rows) and is editable.
+- Progress is entered by hand; it is not linked to orders or output yet.
+
+## v183 — New look, reminders, smart desk, calculation fixes (migration_123)
+- **Layout**: left navy sidebar with every module (Dashboard, Floor Display, Production, HR, CRM & Sales, Inventory, Finance, Retail, T&P Compass, Approvals, Reports, User Management); on phones a menu drawer plus a 4-item bottom bar. Nothing was removed or moved between modules.
+- **Search / ask (Ctrl+K or the bar at the top)**: opens any module, and answers "Who is absent today?", "Orders due this week", "Late orders", "Output today" from your own data.
+- **Dashboard → Today panel**: greeting, reminder cards, and a Smart desk (late orders, orders needing a higher daily rate than they are making, yesterday vs same weekday last week, Compass plans off course). All worked out in the browser from your data; no outside AI service, nothing leaves T&P.
+- **Reminders** (Admin: Dashboard → Reminders):
+  1. Attendance not marked after 10:00 (HR, Admin).
+  2. No work assigned after 10:30: open orders but no assignment today, or an assignment with no Team Leader (Admin, GM, PM).
+  3. Hourly output missing: each finished hour (9–18, 10 minutes grace) with no output row for an order assigned today (Admin, GM, PM, Team Leaders).
+  Times, hours, who gets each, Sundays/holidays and the repeat interval are editable. Shown as Dashboard cards and as push alerts on phones that turned on the bell.
+- **Push scheduler (free)**: `.github/workflows/reminders.yml` calls `/api/reminders-cron` every 20 minutes (08:30–19:30 IST, Mon–Sat). In GitHub → Settings → Secrets and variables → Actions add `APP_URL` (https://your-app.vercel.app) and `CRON_SECRET` (same value as in Vercel). It is not added to vercel.json because the hosting plan may only allow daily cron jobs. Without it, reminders still show as cards when the app is open.
+- **Calculation fixes**: (1) `addCalendarDays` moved every projected completion date one day earlier on devices set to Indian time; (2) Dashboard "Orders in progress" also counted Not Started orders, now "Open orders" with the split shown; (3) Dashboard re-ran about ten queries on every database change anywhere in the app, now at most once every 2 seconds.
+
+## v184 — Sundays off, reports in the Today panel, fabric search in Order Spec (no migration)
+- **Sundays and public holidays are not working days**: the order projection (Production → Planner, "projected completion date" and on-time check) now skips them (`addWorkingDays` in `src/lib/helpers.js`). The Smart desk already skipped Sundays; the reminders skip Sundays and holidays.
+- **Morning meeting report and Day-end report** now live in the Today panel at the top of the Dashboard (same reports, same buttons; removed from lower down the page).
+- **Order Spec → fabric / item match**: click the match box to open a search over the WHOLE inventory (fabric type, colour or GSM; suggested matches are listed first). A fabric of a different type can now be chosen by hand and its stock is used for the check. Accessories have the same search.
+
+## v185 — Voice search and voice answers (no migration)
+- A **mic button** next to the search bar (and inside the Ctrl+K box) listens and acts on what you say: "open pending approvals", "attendance", "assign work", "purchase requests", "late orders", "who is absent today", "orders due this week", "output today", or any module name. Answers to questions are also read aloud (speaker button turns that off).
+- Free: uses the browser's built-in speech recognition and speech synthesis, no account or key (`src/lib/voice.js`). Chrome / Edge / Android Chrome work best; Safari support is partial; the mic is hidden where the browser has no speech recognition.
+- Privacy note: Chrome and Edge send the audio to the browser maker's speech service to turn it into text. Nothing is sent to T&P's database; the factory data used to answer stays in the app.
+- Recognition is set to Indian English. Telugu / Hindi spoken commands are not included (they would need a reviewed list of Telugu / Hindi command words).

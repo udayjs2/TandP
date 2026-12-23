@@ -3,17 +3,16 @@ import { Users, CalendarCheck, Package, Receipt, Activity, Users2, UserCog } fro
 import { supabase } from "../supabaseClient";
 import { Card, StatCard } from "./ui";
 import AlertTicker from "./AlertTicker";
-import DayReport from "./DayReport";
 import { fmtMoney, monthKey, todayStr } from "../lib/helpers";
 import TeamsToday from "./TeamsToday";
 import ReceivedMaterials from "./ReceivedMaterials";
-import MorningReport from "./MorningReport";
+import TodayPanel from "./TodayPanel";
 import { peopleOf, isSalesPerson } from "../lib/orgRoles";
 import { PRIORITY_STYLE, TL_STATUS_STYLE, byPriority, fetchOutputs } from "../lib/assignments";
 
 const fmtD = (iso) => { const [y, m, d] = String(iso || "").split("-"); return d ? `${d}/${m}/${y}` : "—"; };
 
-export default function Dashboard({ profile }) {
+export default function Dashboard({ profile, go = () => {} }) {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
 
@@ -60,7 +59,9 @@ export default function Dashboard({ profile }) {
     const teamsWorkingToday = Object.values(teamsByOrder);
 
     const presentToday = (todaysAtt || []).filter((a) => a.status === "Present" || a.status === "Half Day").length;
-    const pendingOrders = (orders || []).filter((o) => !["Completed", "Shipped", "Rejected by Customer"].includes(o.status)).length;
+    const openOrders = (orders || []).filter((o) => !["Completed", "Shipped", "Rejected by Customer"].includes(o.status));
+    const pendingOrders = openOrders.length;
+    const notStartedOrders = openOrders.filter((o) => o.status === "Not Started").length;
     const totalTarget = (sales || []).reduce((s, r) => s + Number(r.target || 0), 0);
     const totalAchieved = (sales || []).reduce((s, r) => s + Number(r.achieved || 0), 0);
 
@@ -88,6 +89,7 @@ export default function Dashboard({ profile }) {
       employeeCount: (employees || []).length,
       presentToday,
       pendingOrders,
+      notStartedOrders,
       totalTarget,
       totalAchieved,
       salesCount: (employees || []).filter((e) => isSalesPerson(e.role)).length,
@@ -105,20 +107,23 @@ export default function Dashboard({ profile }) {
 
   useEffect(() => {
     load();
+    // many tables change all day; reload at most once every 2 seconds instead of on every single change
+    let timer = null;
+    const later = () => { clearTimeout(timer); timer = setTimeout(load, 2000); };
     const ch = supabase
       .channel("dashboard-changes")
-      .on("postgres_changes", { event: "*", schema: "public" }, load)
+      .on("postgres_changes", { event: "*", schema: "public" }, later)
       .subscribe();
-    return () => supabase.removeChannel(ch);
+    return () => { clearTimeout(timer); supabase.removeChannel(ch); };
   }, []);
 
   if (loading || !stats) return <p className="text-stone-500 text-sm">Loading dashboard…</p>;
 
   return (
     <div className="space-y-6">
+      <TodayPanel profile={profile} go={go} />
       <AlertTicker profile={profile} />
       <ReceivedMaterials profile={profile} />
-      <MorningReport profile={profile} />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Employees" value={stats.employeeCount} icon={Users} />
         <StatCard
@@ -127,7 +132,7 @@ export default function Dashboard({ profile }) {
           icon={CalendarCheck}
           tone={stats.employeeCount && stats.presentToday / stats.employeeCount < 0.7 ? "warn" : "good"}
         />
-        <StatCard label="Orders in progress" value={stats.pendingOrders} icon={Package} />
+        <StatCard label="Open orders" value={stats.pendingOrders} sub={`${stats.pendingOrders - stats.notStartedOrders} in production · ${stats.notStartedOrders} not started`} icon={Package} />
         <StatCard label="Sales team" value={stats.salesCount} icon={Receipt} />
       </div>
 
@@ -229,8 +234,6 @@ export default function Dashboard({ profile }) {
           </div>
         )}
       </Card>
-
-      <DayReport profile={profile} />
 
       <TeamsToday />
 

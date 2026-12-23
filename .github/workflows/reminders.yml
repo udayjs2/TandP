@@ -1,0 +1,17 @@
+# Free scheduler for the factory reminders (attendance, work assignment, hourly output).
+# Setup once: GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret:
+#   APP_URL      e.g. https://your-app.vercel.app   (no trailing slash)
+#   CRON_SECRET  the same value as CRON_SECRET in Vercel
+# GitHub runs this on UTC time; the app itself only sends between the working hours set in the Reminders settings (IST).
+name: Factory reminders
+on:
+  schedule:
+    - cron: "*/20 3-13 * * 1-6"   # every 20 minutes, 08:30-19:30 IST, Monday to Saturday
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the reminders endpoint
+        run: |
+          curl -fsS --max-time 50 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.APP_URL }}/api/reminders-cron"
