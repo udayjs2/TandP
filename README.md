@@ -1541,3 +1541,28 @@ New top-level module **T&P Compass** (Admin, GM, PM, Finance, HR can open it; ot
 - Open the left menu, click a module, and tap the **star** beside a screen (or beside "Open <module>"). Tap again to remove. Up to 12 per person.
 - **My favourites** card at the top of each person's Dashboard: one click opens the module or screen. Anything the person can no longer open is simply left out.
 - Favourites belong to the person and follow them to any phone or computer (`user_favorites`, each person sees only their own). If migration_124 has not been run yet, favourites still work but are kept in that browser only; they are not copied to the database later.
+
+## v190 — Purchase requests redesign, Purchases report, exports (no migration)
+- **Purchase requests (Inventory & Procurement → Purchase Requests)**: the wide table is gone. Left: a list of request cards (number, date like "23 Dec 2026", item, order, amount, status). Right (laptop / desktop): the full details of the selected request on the same screen — quantity, amount, vendor, order, funding, requester, the three approvals with who/when, and the four fulfilment steps with their action buttons. On a phone: tap a card to open the details. Status chips with counts sit on top.
+- **Export all purchase orders**: PDF, Excel and PowerPoint buttons above the list. Excel has every detail (29 columns: approvals, payment, invoice, transport, received…); PDF and PowerPoint use a compact set of columns that fits the page.
+- **New report — Reports & Analytics → Purchases** (admin, finance): choose any period (this month by default, last 6 / 12 months, financial year, custom…). Shows purchased amount, orders served, revenue from these items, revenue per ₹1 spent; graphs of purchases vs revenue by month, revenue per ₹1 by order, and spend by category; tables of every item with the order it was used for, a by-order table and a month-by-month table. Download as PDF / PowerPoint / Excel.
+- **How revenue per item is worked out** (`src/lib/purchaseReport.js`): the order's invoiced revenue (proforma excluded) × the item's share of all approved purchases for that order. Only approved purchases count; the purchase day is the day of the last approval. Purchases without an order carry no revenue; orders without an invoice yet show no revenue. It is an allocation, not a measured sale of the item.
+- The report is limited to admin and finance because invoices are visible only to them.
+
+## v191 — Purchase request captures full details; goods received fills itself; fabric inventory fix
+
+**Run `supabase/migration_125.sql` first** (adds `purchase_requests.spec`, makes `receive_purchase_request` take fabric details from the request, adds `repair_fabric_receipt`).
+
+- New purchase request now asks the full details: Fabric (type, colour, GSM, bought in kg or metres), Collar & Cuffs (kind, size, colour, tipping), Accessories (stock category, size), Machine (model, type), Spare parts (part, machine).
+- Goods received at factory: for requests made this way the form shows what will be added to Inventory (read-only) and asks only **Quantity received** and **Notes (damage, shortage, remarks)**. Fabric is matched to the existing line (type + colour + GSM) or created, in kg or metres as ordered.
+- Bug fixed: the old form posted 0 kg / 0 m when kg/metres were left blank, so received fabric (e.g. Dot Net White 29.5) never reached Inventory. The old form (for requests made before v191) now defaults to the received quantity.
+- Admin/GM/PM see an amber banner on Purchase Requests listing received fabric that added no stock, each with a **Fix** button (quantity, kg/m, pick the existing fabric line or create one).
+
+## v192 — Phone: top bar (search + voice) no longer hidden under the status bar
+The page uses the full screen (`viewport-fit=cover`), so on iPhones with a notch / Dynamic Island the header sat under the clock. The header, the phone menu drawer and the bottom tab bar now add the device safe-area padding. No migration.
+
+## v193-style icons (shipped in v192 zip) — illustrated icons for every sub-module
+New `src/components/SubIcon.jsx`: ~55 hand-drawn SVG illustrations on a soft rounded tile (clipboard + shirts for Orders, fabric roll + scissors for Cutting, clipboard + team for Order Assignment, banknote for Payroll, truck for Vendors, etc.). The picture is picked from the screen's name. Used in: module sub-tab rows (ModuleShell: Production, HR, Inventory, Sales, Approvals, Reports, Compass, AI), Finance & Accounts tabs, Retail tabs and the left-menu flyout. Screens with no matching picture fall back to their old line icon. No migration.
+
+## v193 — Laptop: opened screens use the full window
+On laptops, picking a screen from the left menu flyout (or a dashboard shortcut / favourite / search result) hides the left pane. The top bar then shows a back arrow (goes back one step, finally to the Dashboard) and the three-line menu button, which opens the same slide-out menu as on phones. Choosing Dashboard from that menu restores the left pane. Phones are unchanged (bottom tab bar kept). No migration.

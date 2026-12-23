@@ -1,5 +1,5 @@
 import { loadHolidays } from "./lib/holidays";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
   MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon } from "lucide-react";
@@ -134,7 +134,21 @@ export default function App() {
     return () => supabase.removeChannel(ch);
   }, [profile?.id]);
 
-  const go = (t, sub = "") => { setTab(t); setNav({ tab: t, sub, n: Date.now() }); };
+  // Opening a screen from the menu / a shortcut uses the whole window on laptops: the left pane hides and the top bar
+// gets a back arrow + menu button. `hist` remembers where we came from so the arrow goes back one step.
+const [focus, setFocus] = useState(false);
+const hist = useRef([]);
+const curRef = useRef({ tab: "dashboard", sub: "" });
+const go = (t, sub = "") => {
+  if (t !== "dashboard") { hist.current.push(curRef.current); if (hist.current.length > 30) hist.current.shift(); }
+  curRef.current = { tab: t, sub }; setTab(t); setNav({ tab: t, sub, n: Date.now() }); setFocus(t !== "dashboard" && !!sub);
+};
+const pickTab = (t) => { hist.current = []; curRef.current = { tab: t, sub: "" }; setFocus(false); setTab(t); };
+const goBack = () => {
+  const prev = hist.current.pop();
+  if (!prev || prev.tab === "dashboard") { hist.current = []; curRef.current = { tab: "dashboard", sub: "" }; setFocus(false); setTab("dashboard"); return; }
+  curRef.current = prev; setTab(prev.tab); setNav({ tab: prev.tab, sub: prev.sub, n: Date.now() }); setFocus(!!prev.sub);
+};
   // Ctrl+K / Cmd+K opens search and ask
   useEffect(() => {
     const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setCmdVoice(false); setCmdOpen((o) => !o); } };
@@ -216,9 +230,9 @@ export default function App() {
     <div className="min-h-screen bg-stone-50 text-stone-900 lg:flex">
       <ReceivedPopup profile={profile} onView={() => setTab("dashboard")} />
       <DeleteApprovalToast />
-      <Sidebar tabs={visibleTabs} tab={activeTab} setTab={setTab} go={go} subIds={subIds} favs={favs} open={menuOpen} onClose={() => setMenuOpen(false)} profile={profile} onLogout={logout} />
+      <Sidebar hideDesktop={focus} tabs={visibleTabs} tab={activeTab} setTab={pickTab} go={go} subIds={subIds} favs={favs} open={menuOpen} onClose={() => setMenuOpen(false)} profile={profile} onLogout={logout} />
       <div className="flex-1 min-w-0">
-      <Header profile={profile} saving={false} onMenu={() => setMenuOpen(true)} onSearch={() => { setCmdVoice(false); setCmdOpen(true); }} onVoice={() => { setCmdVoice(true); setCmdOpen(true); }} />
+      <Header focus={focus && activeTab !== "dashboard"} onBack={goBack} profile={profile} saving={false} onMenu={() => setMenuOpen(true)} onSearch={() => { setCmdVoice(false); setCmdOpen(true); }} onVoice={() => { setCmdVoice(true); setCmdOpen(true); }} />
       <main className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-8">
         {activeTab === "dashboard" && <Dashboard profile={profile} go={go} favs={favs} tabs={visibleTabs} subIds={subIds} />}
         {activeTab === "production" && <ModuleShell title="Production Management" subtitle="Orders, cutting, measurements, daily output, quality inspection and the planner." tabs={pick("production", productionTabs)} key={`p${nav.tab === "production" ? nav.n : 0}`} initial={nav.tab === "production" && nav.sub ? nav.sub : (() => { try { return sessionStorage.getItem("tp_bundle") ? "cutting" : undefined; } catch { return undefined; } })()} />}
@@ -238,7 +252,7 @@ export default function App() {
         {activeTab === "users" && canUsers && <UserManagement profile={profile} />}
       </main>
       </div>
-      <BottomNav tabs={visibleTabs} tab={activeTab} setTab={setTab} onMore={() => setMenuOpen(true)} />
+      <BottomNav tabs={visibleTabs} tab={activeTab} setTab={pickTab} onMore={() => setMenuOpen(true)} />
       {cmdOpen && <CommandBar tabs={visibleTabs} setTab={setTab} go={go} profile={profile} startVoice={cmdVoice} onClose={() => setCmdOpen(false)} />}
     </div>
   );

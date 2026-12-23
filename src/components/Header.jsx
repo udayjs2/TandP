@@ -1,5 +1,6 @@
+import SubIcon from "./SubIcon";
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Bell, BellOff, Menu, X, Search, MoreHorizontal, LogOut, Mic, ChevronRight, ChevronDown, Star } from "lucide-react";
+import { ArrowLeft, Loader2, Bell, BellOff, Menu, X, Search, MoreHorizontal, LogOut, Mic, ChevronRight, ChevronDown, Star } from "lucide-react";
 import { pushSupported, pushConfigured, pushState, enablePush, disablePush } from "../lib/push";
 import { ROLE_LABELS } from "../lib/helpers";
 import { speechSupported } from "../lib/voice";
@@ -44,7 +45,7 @@ function SubScreens({ m, groups, pick, favs }) {
         <div key={g.heading}>
           <div className="text-[13px] font-semibold text-white mb-1">{g.heading}</div>
           <ul className="space-y-0.5">
-            {g.items.map((i) => <li key={i.id} className="flex items-center -mx-2 hover:bg-white/10 rounded"><button type="button" onClick={() => pick(m.id, i.id)} className="flex-1 text-left text-[13px] text-sky-200 hover:text-white px-2 py-1" data-testid="sub-link">{i.label}</button>{star(i.id)}</li>)}
+            {g.items.map((i) => <li key={i.id} className="flex items-center -mx-2 hover:bg-white/10 rounded"><button type="button" onClick={() => pick(m.id, i.id)} className="flex-1 text-left text-[13px] text-sky-200 hover:text-white px-2 py-1 flex items-center gap-2" data-testid="sub-link"><SubIcon label={i.label} size={22} />{i.label}</button>{star(i.id)}</li>)}
           </ul>
         </div>
       ))}
@@ -52,7 +53,7 @@ function SubScreens({ m, groups, pick, favs }) {
   );
 }
 
-export function Sidebar({ tabs, tab, setTab, go, subIds = {}, favs, open, onClose, profile, onLogout }) {
+export function Sidebar({ hideDesktop, tabs, tab, setTab, go, subIds = {}, favs, open, onClose, profile, onLogout }) {
   const [flyout, setFlyout] = useState(null); // module whose screens are showing in the second pane
   const wrap = useRef(null);
   const groupsOf = (id) => groupsFor(id, profile?.role, subIds[id]);
@@ -102,7 +103,7 @@ export function Sidebar({ tabs, tab, setTab, go, subIds = {}, favs, open, onClos
   );
   return (
     <>
-      <div ref={wrap} className="hidden lg:block relative shrink-0 w-56 z-40">
+      <div ref={wrap} className={`${hideDesktop ? "hidden" : "hidden lg:block"} relative shrink-0 w-56 z-40`}>
         <aside className="flex flex-col w-56 h-screen sticky top-0" style={{ background: NAVY }}>{brand}{list(false)}{foot}</aside>
         {flyTab && (
           <div className="absolute top-0 left-56 h-full w-72 pointer-events-none">
@@ -114,10 +115,10 @@ export function Sidebar({ tabs, tab, setTab, go, subIds = {}, favs, open, onClos
         )}
       </div>
       {open && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
+        <div className="fixed inset-0 z-50 flex">
           <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
-          <aside className="relative w-64 max-w-[80vw] h-full flex flex-col" style={{ background: NAVY }}>
-            <button onClick={onClose} aria-label="Close menu" className="absolute top-3 right-3 text-indigo-200"><X size={18} /></button>
+          <aside className="relative w-64 max-w-[80vw] h-full flex flex-col" style={{ background: NAVY, paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
+            <button onClick={onClose} aria-label="Close menu" className="absolute right-3 text-indigo-200" style={{ top: "calc(0.75rem + env(safe-area-inset-top, 0px))" }}><X size={18} /></button>
             {brand}{list(true)}{foot}
           </aside>
         </div>
@@ -127,11 +128,12 @@ export function Sidebar({ tabs, tab, setTab, go, subIds = {}, favs, open, onClos
 }
 
 // the thin bar above every page: menu button (phones), search / ask, alerts bell
-export default function Header({ profile, saving, onMenu, onSearch, onVoice }) {
+export default function Header({ profile, saving, onMenu, onSearch, onVoice, focus, onBack }) {
   return (
-    <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-stone-200">
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
       <div className="flex items-center gap-2 px-4 sm:px-6 lg:px-8 h-12">
-        <button onClick={onMenu} aria-label="Open menu" className="lg:hidden -ml-1 p-1.5 text-stone-700"><Menu size={20} /></button>
+        {focus && <button onClick={onBack} aria-label="Back" title="Back" data-testid="back-btn" className="desk-only -ml-1 p-1.5 rounded-lg text-[#2f3f87] hover:bg-indigo-50"><ArrowLeft size={20} /></button>}
+        <button onClick={onMenu} aria-label="Open menu" title="Menu" data-testid="menu-btn" className={`${focus ? "" : "lg:hidden"} -ml-1 p-1.5 text-stone-700`}><Menu size={20} /></button>
         <button onClick={onSearch} className="flex-1 max-w-xl flex items-center gap-2 border border-stone-300 rounded-xl px-3 py-1.5 text-sm text-stone-500 hover:border-stone-400 bg-white text-left">
           <Search size={15} className="text-[#2f3f87] shrink-0" /><span className="truncate">Search or ask: "who is absent today"</span><kbd className="hidden sm:inline ml-auto text-[11px] border border-stone-300 rounded px-1.5">Ctrl K</kbd>
         </button>
@@ -149,7 +151,7 @@ export default function Header({ profile, saving, onMenu, onSearch, onVoice }) {
 export function BottomNav({ tabs, tab, setTab, onMore }) {
   const main = tabs.filter((t) => t.id !== "floor-display").slice(0, 4);
   return (
-    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-stone-200 flex" aria-label="Quick menu">
+    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-stone-200 flex" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }} aria-label="Quick menu">
       {main.map((t) => { const Icon = t.icon; const active = tab === t.id; return (
         <button key={t.id} onClick={() => setTab(t.id)} className={`flex-1 flex flex-col items-center gap-0.5 py-2 text-[10px] ${active ? "text-[#2f3f87] font-medium" : "text-stone-500"}`}>
           <Icon size={18} strokeWidth={1.75} /><span className="truncate max-w-[70px]">{t.label.split(" ")[0]}</span>

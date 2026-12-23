@@ -44,6 +44,14 @@
       .subtab:hover { color: #fff; }
       .subtab-active { color: #fff; border-bottom-color: #fbbf24; }
       /* third level: plain text tabs, no bar */
+      .desk-only { display: none; align-items: center; }
+      @media (min-width: 1024px) { .desk-only { display: inline-flex; } }
+      .mod-tabs { display: flex; gap: .35rem; overflow-x: auto; padding: .15rem .1rem .35rem; scrollbar-width: thin; border-bottom: 1px solid #e7e5e4; -webkit-overflow-scrolling: touch; }
+      .mod-tab { display: flex; flex-direction: column; align-items: center; gap: .3rem; min-width: 4.6rem; max-width: 6.2rem; padding: .35rem .3rem .3rem; border-radius: .8rem; border: 0; background: transparent; cursor: pointer; flex: 0 0 auto; }
+      .mod-tab:hover { background: #f3f5fc; }
+      .mod-tab-label { font-size: .7rem; line-height: 1.15; font-weight: 500; color: #57534e; text-align: center; }
+      .mod-tab-active { background: #eef1fb; }
+      .mod-tab-active .mod-tab-label { color: #2f3f87; font-weight: 700; }
       .has-shell-bar .subtab-bar { background: transparent; border-radius: 0; padding: 0; gap: 1.25rem; border-bottom: 1px solid #e7e5e4; }
       .has-shell-bar .subtab { color: #78716c; padding: .45rem 0; font-size: .8rem; }
       .has-shell-bar .subtab:hover { color: #1c1917; }

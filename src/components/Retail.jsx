@@ -1,3 +1,4 @@
+import SubIcon from "./SubIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Store, LayoutDashboard, ScanLine, FileText, Users, BarChart3, Settings, Trash2, Plus, Gift, Share2, Printer, CheckCircle2, Ban, ChevronRight, Shirt } from "lucide-react";
 import { supabase } from "../supabaseClient";
@@ -56,7 +57,7 @@ export default function Retail({ profile, initial }) {
           {NAV.filter((n) => !n.adminOnly || canConfig).map((n) => (
             <button key={n.id} data-testid={`retail-nav-${n.id}`} onClick={() => setTab(n.id)}
               className={`flex items-center gap-1.5 px-3 py-3 text-sm whitespace-nowrap border-b-2 ${tab === n.id ? "text-white border-white font-semibold" : "text-indigo-100 border-transparent hover:text-white"}`}>
-              <n.icon size={14} /> {n.label}
+              <SubIcon label={n.label} fallback={n.icon} size={26} /> {n.label}
             </button>
           ))}
         </div>

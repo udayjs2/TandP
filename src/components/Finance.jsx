@@ -1,10 +1,12 @@
 import { fetchAll } from "../lib/fetchAll";
+import SubIcon from "./SubIcon";
 import { notifyReceived } from "../lib/push";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, TrendingUp, LayoutDashboard, Banknote, CreditCard, Receipt, ShoppingCart, Check, X, Truck, FileText, PackageCheck, ChevronRight } from "lucide-react";
+import { AlertTriangle, ShieldCheck, Plus, Trash2, Pencil, Landmark, Wallet, TrendingUp, LayoutDashboard, Banknote, CreditCard, Receipt, ShoppingCart, Check, X, Truck, FileText, PackageCheck, ChevronRight, Loader2, FileSpreadsheet, Presentation } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Modal, Field, inputCls, Btn, StatCard, SearchBox, matchQ } from "./ui";
 import Invoices from "./Invoices";
+import { exportPurchaseOrders, prStatusText } from "../lib/purchaseExport";
 import ActualCostModal from "./ActualCost";
 import { fmtMoney, todayStr, monthKey, daysInMonth, EXPENDITURE_CATEGORIES, PAYMENT_MODES, computeLaborCost, findDuplicateExpenditures } from "../lib/helpers";
 
@@ -31,19 +33,13 @@ export default function Finance({ profile, initial }) {
       <div>
         <h1 className="text-xl font-semibold mb-1">Finance &amp; Accounts</h1>
         <p className="text-xs text-stone-500 mb-3">{limited ? "Business expenditures and employee advances." : "Invoices, payments, investor capital, expenditures, advances, loans and per-order profit & loss."}</p>
-        <div className="subtab-bar">
-          {tabs.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setSub(t.id)}
-                className={`subtab ${sub === t.id ? "subtab-active" : ""}`}
-              >
-                <Icon size={14} /> {t.label}
-              </button>
-            );
-          })}
+        <div className="mod-tabs" data-testid="mod-tabs">
+          {tabs.map((t) => (
+            <button key={t.id} type="button" onClick={() => setSub(t.id)} data-testid="mod-tab" aria-current={sub === t.id ? "page" : undefined} className={`mod-tab ${sub === t.id ? "mod-tab-active" : ""}`}>
+              <SubIcon label={t.label} fallback={t.icon} size={46} active={sub === t.id} />
+              <span className="mod-tab-label">{t.label}</span>
+            </button>
+          ))}
         </div>
       </div>
       {sub === "overview" && <Overview />}
@@ -1268,8 +1264,20 @@ function PaymentModal({ order, profile, onClose, onChanged }) {
 
 
 // ==================== PURCHASE REQUESTS ====================
+const isMeterUnit = (u) => /^(m|mtr|mtrs|meter|meters|metre|metres)$/i.test(String(u || "").trim());
+// the full description of what is being bought, taken from the request itself
+export const specText = (r) => {
+  const sp = r?.spec || {};
+  if (r?.category === "Fabric") return [sp.fabric_type, sp.color, sp.weight_gsm ? `${sp.weight_gsm} GSM` : ""].filter(Boolean).join(" · ");
+  if (r?.category === "Collar & Cuffs" || (r?.category === "Accessories" && sp.kind)) return [sp.kind === "both" ? "Collar + cuff sets" : sp.kind === "cuff" ? "Cuffs" : "Collars", sp.size ? `size ${sp.size}` : "", sp.color, sp.tipping_type && sp.tipping_type !== "none" ? `${sp.tipping_type} tipping ${[sp.tip1, sp.tip2].filter(Boolean).join(" / ")}` : "no tipping"].filter(Boolean).join(" · ");
+  if (r?.category === "Accessories") return [sp.inv_category, r.item, r.size].filter(Boolean).join(" · ");
+  if (r?.category === "Machine") return [sp.model === "OTHER" ? sp.model_other : sp.model, sp.machine_type].filter(Boolean).join(" · ");
+  if (r?.category === "Spare Parts") return sp.part_name || "";
+  return "";
+};
 const PR_CATEGORIES = ["Fabric", "Machine", "Spare Parts", "Accessories", "Collar & Cuffs", "Other"];
 const isCollarCuff = (row) => row.category === "Collar & Cuffs" || (row.category === "Accessories" && /collar|cuff/i.test(row.item || "")); // goes to the Collar & Cuffs module, not Thread / Elastic / Accessories
+const dmyLong = (v) => { if (!v) return "—"; if (Number.isNaN(Date.parse(v))) return String(v); const d = String(v).length > 10 ? new Date(new Date(v).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10) : String(v); const [y, m, dd] = d.split("-"); return `${dd} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m - 1]} ${y}`; };
 export const prNo = (r) => (r?.request_no ? `PR-${String(r.request_no).padStart(4, "0")}` : "PR-—");
 const PR_STATUS_COLORS = {
   Pending: "bg-amber-100 text-amber-800",
@@ -1289,7 +1297,18 @@ export function PurchaseRequests({ profile }) {
   const [filter, setFilter] = useState("Pending");
   const [modal, setModal] = useState(false);
   const [stage, setStage] = useState(null); // { kind: "payment"|"invoice"|"dispatch"|"receive", row }
-  const [openId, setOpenId] = useState(null); // the request shown in the View Details popup
+  const [openId, setOpenId] = useState(null); // the request shown in the View Details popup (phones / narrow screens)
+  const [selId, setSelId] = useState(null); // the request shown in the side panel (wide screens)
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches);
+  const [expBusy, setExpBusy] = useState("");
+  const [fix, setFix] = useState(null);
+  const canFix = ["admin", "gm", "pm"].includes(role);
+  // received fabric whose Inventory posting added nothing (the old form posted 0 kg / 0 m)
+  const broken = rows.filter((r) => r.category === "Fabric" && r.received_at && (!r.inventory_posted || /\+\s*0\s*kg\s*\/\s*0\s*m/i.test(r.inventory_posted)));
+  useEffect(() => {
+    const mq = window.matchMedia?.("(min-width: 1024px)"); if (!mq) return;
+    const f = () => setWide(mq.matches); mq.addEventListener?.("change", f); return () => mq.removeEventListener?.("change", f);
+  }, []);
 
   const load = async () => {
     const [{ data: pr, error }, { data: ord }, { data: inv }] = await Promise.all([
@@ -1338,10 +1357,11 @@ export function PurchaseRequests({ profile }) {
   };
 
   const inTransit = (r) => r.status === "Approved" && !r.received_at;
-  const openRow = rows.find((r) => r.id === openId);
+  const openRow = !wide ? rows.find((r) => r.id === openId) : null;
   const shown = rows.filter((r) =>
     (filter === "All" ? true : filter === "Awaiting delivery" ? inTransit(r) : filter === "Received" ? !!r.received_at : r.status === filter) && matchQ(q, r, orderLabel(r.order_id), prNo(r))
   );
+  const selRow = shown.find((r) => r.id === selId) || shown[0] || null;
   const countFor = (f) => (f === "Awaiting delivery" ? rows.filter(inTransit).length : f === "Received" ? rows.filter((r) => r.received_at).length : rows.filter((r) => r.status === f).length);
   const openInvoice = async (r) => {
     const { data, error } = await supabase.storage.from("bills").createSignedUrl(r.invoice_path, 300);
@@ -1358,38 +1378,38 @@ export function PurchaseRequests({ profile }) {
       const canDelete = r.status === "Pending" && (role === "admin" || r.requested_by === profile?.id);
     return (
       <div data-testid="pr-detail">
-        <div className="flex items-start justify-between gap-2 flex-wrap">
-          <div>
-            <div className="font-semibold text-sm">{r.category} — {r.item}{r.size ? <span className="ml-1.5 text-[11px] font-normal px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">Size {r.size}</span> : null}</div>
-            <div className="text-xs text-stone-500">
-              {r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}₹{Number(r.amount).toLocaleString("en-IN")}{r.vendor ? ` · ${r.vendor}` : ""}
-            </div>
-            <div className="text-xs text-stone-500 mt-0.5">Order: {orderLabel(r.order_id)} · Funded by: {investorLabel(r.investor_id)}</div>
-            <div className="text-xs text-stone-400 mt-0.5">Requested by {r.requested_by_name || "—"} on {new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</div>
-            {r.notes && <div className="text-xs text-stone-500 mt-1">{r.notes}</div>}
-            {r.status === "Rejected" && <div className="text-xs text-rose-700 mt-1">Rejected by {r.rejected_by}{r.reject_reason ? `: ${r.reject_reason}` : ""}</div>}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-mono text-stone-500">{prNo(r)} · {r.category}{r.size ? ` · Size ${r.size}` : ""}</div>
+            <div className="text-lg font-semibold leading-tight text-stone-900">{r.item}</div>
           </div>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${PR_STATUS_COLORS[r.status]}`}>{r.status}</span>
+          <span className={`px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{prStatusText(r)}</span>
         </div>
+        <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 mt-3 text-sm" data-testid="pr-facts">
+          {[...(specText(r) ? [["Specification", specText(r)]] : []), ["Quantity", r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "—"], ["Amount", `₹${Number(r.amount).toLocaleString("en-IN")}`], ["Vendor", r.vendor || "—"], ["Order", r.order_id ? orderLabel(r.order_id) : "Not tied to an order"], ["Funded by", investorLabel(r.investor_id)], ["Requested by", `${r.requested_by_name || "—"} · ${dmyLong(r.created_at)}`]].map(([k, v]) => (
+            <div key={k} className="py-2 border-b border-stone-100 min-w-0"><dt className="text-[11px] text-stone-500">{k}</dt><dd className="font-medium break-words">{v}</dd></div>
+          ))}
+        </dl>
+        {r.notes && <div className="text-xs text-stone-600 mt-2 bg-stone-50 rounded-lg px-3 py-2">{r.notes}</div>}
+        {r.status === "Rejected" && <div className="text-xs text-rose-700 mt-2 bg-rose-50 rounded-lg px-3 py-2">Rejected by {r.rejected_by}{r.reject_reason ? `: ${r.reject_reason}` : ""}</div>}
 
-        <div className="flex flex-wrap gap-2 mt-3 text-xs">
-          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.gm_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
-            {r.gm_approved_at ? <Check size={11} /> : null} General Manager{r.gm_approved_by ? `: ${r.gm_approved_by}` : " — pending"}
-          </span>
-          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.finance_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
-            {r.finance_approved_at ? <Check size={11} /> : null} Finance{r.finance_approved_by ? `: ${r.finance_approved_by}` : r.gm_approved_at ? " — pending" : " — after GM"}
-          </span>
-          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border ${r.admin_approved_at ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-stone-50 border-stone-200 text-stone-500"}`}>
-            {r.admin_approved_at ? <Check size={11} /> : null} Admin{r.admin_approved_by ? `: ${r.admin_approved_by}` : r.finance_approved_at ? " — pending" : " — after Finance"}
-          </span>
-          {r.status === "Approved" && <span className="text-emerald-700 self-center">Added to expenditures</span>}
+        <div className="text-[11px] uppercase tracking-wide text-stone-500 mt-4 mb-1.5">Approval</div>
+        <div className="grid grid-cols-3 gap-2 text-xs" data-testid="pr-approval">
+          {[["General Manager", r.gm_approved_at, r.gm_approved_by, "Pending"], ["Finance", r.finance_approved_at, r.finance_approved_by, r.gm_approved_at ? "Pending" : "After GM"], ["Admin", r.admin_approved_at, r.admin_approved_by, r.finance_approved_at ? "Pending" : "After Finance"]].map(([t, at, by, wait]) => (
+            <div key={t} className={`rounded-lg border px-2.5 py-2 ${at ? "border-emerald-300 bg-emerald-50/60 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}`}>
+              <div className="font-semibold flex items-center gap-1">{at ? <Check size={12} /> : null}{t}</div>
+              <div className="break-words">{at ? <>{by || "Approved"}<span className="block text-[11px] opacity-80">{dmyLong(at)}</span></> : wait}</div>
+            </div>
+          ))}
         </div>
+        {r.status === "Approved" && <div className="text-xs text-emerald-700 mt-1.5">Added to expenditures</div>}
 
         {r.status === "Approved" && (
           <div className="mt-3 border-t border-stone-100 pt-3">
-            <div className="grid sm:grid-cols-4 gap-2 text-xs">
+            <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-1.5">After approval</div>
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 text-xs">
               <FulfilStep done={!!r.paid_at} icon={Banknote} title="Payment to vendor">
-                {r.paid_at ? `₹${Number(r.paid_amount || 0).toLocaleString("en-IN")} · ${r.payment_mode} · ${r.paid_at}${r.payment_ref ? ` · Ref ${r.payment_ref}` : ""}` : "Not paid yet"}
+                {r.paid_at ? `₹${Number(r.paid_amount || 0).toLocaleString("en-IN")} · ${r.payment_mode} · ${dmyLong(r.paid_at)}${r.payment_ref ? ` · Ref ${r.payment_ref}` : ""}` : "Not paid yet"}
               </FulfilStep>
               <FulfilStep done={!!r.invoice_number} icon={FileText} title="Vendor invoice">
                 {r.invoice_number ? (
@@ -1404,7 +1424,7 @@ export function PurchaseRequests({ profile }) {
                   <>
                     {r.transporter}{r.tracking_number ? ` · ${r.tracking_number}` : ""}
                     <span className="block text-stone-400">
-                      {r.dispatch_date ? `Sent ${r.dispatch_date}` : ""}{r.expected_arrival ? ` · ETA ${r.expected_arrival}` : ""}
+                      {r.dispatch_date ? `Sent ${dmyLong(r.dispatch_date)}` : ""}{r.expected_arrival ? ` · ETA ${dmyLong(r.expected_arrival)}` : ""}
                     </span>
                     {r.tracking_number && (
                       <a className="text-indigo-700 hover:underline" target="_blank" rel="noreferrer"
@@ -1414,7 +1434,7 @@ export function PurchaseRequests({ profile }) {
                 ) : "Not dispatched yet"}
               </FulfilStep>
               <FulfilStep done={!!r.received_at} icon={PackageCheck} title="Received at factory">
-                {r.received_at ? `${r.received_at} · by ${r.received_by}${r.received_qty != null ? ` · qty ${r.received_qty}` : ""}${r.inventory_posted ? ` · ${r.inventory_posted}` : ""}` : "Not received yet"}
+                {r.received_at ? `${dmyLong(r.received_at)} · by ${r.received_by}${r.received_qty != null ? ` · qty ${r.received_qty}` : ""}${r.inventory_posted ? ` · ${r.inventory_posted}` : ""}` : "Not received yet"}
               </FulfilStep>
             </div>
             {!r.received_at && !isFinanceRole && (
@@ -1448,56 +1468,69 @@ export function PurchaseRequests({ profile }) {
         {!isFinanceRole && <Btn onClick={() => setModal(true)}><Plus size={15} /> New purchase request</Btn>}
       </div>
 
-      <div className="grid md:grid-cols-[13rem_1fr] gap-4 items-start" data-testid="pr-layout">
-        <nav className="rounded-xl p-2 text-sm md:sticky md:top-2 flex md:block gap-1 overflow-x-auto md:overflow-visible" style={{ background: "#2f3f87" }} aria-label="Purchase request status" data-testid="pr-left-pane">
-          <div className="hidden md:block px-2 pt-1 pb-2 text-[11px] uppercase tracking-wide text-indigo-100">Purchase requests</div>
-          {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
-            <button key={f} onClick={() => setFilter(f)} data-testid={`pr-filter-${f.replace(/\s+/g, "-").toLowerCase()}`}
-              className={`md:w-full shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left whitespace-nowrap ${filter === f ? "bg-white font-semibold" : "text-indigo-50 hover:bg-white/10"}`} style={filter === f ? { color: "#2f3f87" } : undefined}>
-              <span>{f}</span><span className={`text-xs px-1.5 rounded-full ${filter === f ? "bg-indigo-100" : "bg-white/20"}`}>{f === "All" ? rows.length : countFor(f)}</span>
+      <div className="flex items-center gap-2 flex-wrap" aria-label="Purchase request status" data-testid="pr-nav">
+        {["Pending", "Awaiting delivery", "Received", "Rejected", "All"].map((f) => (
+          <button key={f} onClick={() => { setFilter(f); setSelId(null); }} data-testid={`pr-filter-${f.replace(/\s+/g, "-").toLowerCase()}`}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm border transition-colors ${filter === f ? "text-white border-transparent font-medium" : "bg-white border-stone-300 text-stone-700 hover:bg-stone-50"}`} style={filter === f ? { background: "#2f3f87" } : undefined}>
+            {f}<span className={`text-[11px] px-1.5 rounded-full ${filter === f ? "bg-white/25" : "bg-stone-100 text-stone-600"}`}>{f === "All" ? rows.length : countFor(f)}</span>
+          </button>
+        ))}
+        <span className="flex-1" />
+        <div className="flex items-center gap-1.5" data-testid="pr-export">
+          <span className="text-xs text-stone-500 mr-1 hidden sm:inline">Export all {rows.length}:</span>
+          {[["pdf", "PDF"], ["xlsx", "Excel"], ["pptx", "PowerPoint"]].map(([k, l]) => (
+            <button key={k} type="button" disabled={!!expBusy || !rows.length} data-testid={`pr-export-${k}`}
+              onClick={async () => { setExpBusy(k); try { await exportPurchaseOrders(k, rows, { prNo, orderLabel, investorLabel }); } catch (e) { alert(`Couldn't create the ${l} file: ${e?.message || e}`); } setExpBusy(""); }}
+              className="inline-flex items-center gap-1 text-xs font-medium border border-stone-300 bg-white hover:bg-stone-50 rounded-lg px-2.5 py-1.5 disabled:opacity-50">
+              {expBusy === k ? <Loader2 size={12} className="animate-spin" /> : k === "pdf" ? <FileText size={12} /> : k === "xlsx" ? <FileSpreadsheet size={12} /> : <Presentation size={12} />} {l}
             </button>
           ))}
-        </nav>
-        <div className="space-y-3 min-w-0">
-          <SearchBox value={q} onChange={setQ} placeholder="Search item, vendor, order, requested by, status…" className="max-w-xl" />
-          <div className="md:hidden space-y-2" data-testid="pr-cards">
-            {shown.map((r) => (
-              <Card key={r.id} className="p-3" data-testid="pr-card">
-                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="font-mono text-[11px] text-stone-500">{prNo(r)} · {r.category}</div><div className="font-semibold text-sm">{r.item}{r.size ? ` (${r.size})` : ""}</div></div>
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{r.status === "Approved" ? (r.received_at ? "Received" : "Awaiting delivery") : r.status}</span></div>
-                <div className="text-xs text-stone-600 mt-1">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}<b className="font-mono">₹{Number(r.amount).toLocaleString("en-IN")}</b>{r.vendor ? ` · ${r.vendor}` : ""}</div>
-                <div className="flex items-center justify-between mt-1.5 text-[11px] text-stone-400"><span>{r.requested_by_name || "—"} · {new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
-                  <button onClick={() => setOpenId(r.id)} className="inline-flex items-center gap-1 text-indigo-800 text-xs" data-testid="pr-view">View Details <ChevronRight size={13} /></button></div>
-              </Card>
+        </div>
+      </div>
+
+      {canFix && broken.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm" data-testid="pr-fix-banner">
+          <div className="font-semibold text-amber-900">{broken.length} received fabric purchase{broken.length > 1 ? "s" : ""} did not add stock to Inventory</div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {broken.map((r) => (
+              <button key={r.id} type="button" onClick={() => setFix(r)} data-testid="pr-fix-btn"
+                className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">
+                {prNo(r)} · {r.item} · {r.received_qty ?? r.quantity} {r.unit || ""} — Fix
+              </button>
             ))}
+          </div>
+        </div>
+      )}
+      <div className="grid lg:grid-cols-[26rem_1fr] gap-4 items-start" data-testid="pr-layout">
+        <div className="space-y-3 min-w-0">
+          <SearchBox value={q} onChange={setQ} placeholder="Search item, vendor, order, requested by, status…" />
+          <div className="space-y-2 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-1" data-testid="pr-cards">
+            {shown.map((r) => {
+              const on = wide && (selRow?.id === r.id);
+              return (
+                <button key={r.id} type="button" onClick={() => (wide ? setSelId(r.id) : setOpenId(r.id))} data-testid="pr-row" aria-current={on ? "true" : undefined}
+                  className={`w-full text-left rounded-xl border px-3.5 py-3 transition-colors ${on ? "border-2 border-[#2f3f87] bg-indigo-50/60" : "border-stone-200 bg-white hover:bg-stone-50"}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[11px] text-stone-500 min-w-0 truncate"><span className="font-mono" data-testid="pr-no">{prNo(r)}</span> · {r.category} · {dmyLong(r.created_at)}</div>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{prStatusText(r)}</span>
+                  </div>
+                  <div className="font-semibold text-[15px] leading-snug mt-0.5">{r.item}{r.size ? <span className="ml-1 text-xs font-normal text-stone-500">({r.size})</span> : null}</div>
+                  <div className="flex items-center justify-between gap-2 mt-1 text-xs text-stone-600">
+                    <span className="truncate">{r.order_id ? orderLabel(r.order_id) : "Not tied to an order"}</span>
+                    <span className="font-mono font-semibold text-stone-900 whitespace-nowrap">₹{Number(r.amount).toLocaleString("en-IN")}</span>
+                  </div>
+                  <div className="text-[11px] text-stone-400 mt-0.5 truncate">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}{r.vendor || "No vendor"} · {r.requested_by_name || "—"}</div>
+                </button>
+              );
+            })}
             {shown.length === 0 && <Card className="p-8 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</Card>}
           </div>
-          <Card className="overflow-x-auto hidden md:block">
-            <table className="w-full text-sm" data-testid="pr-table">
-              <thead><tr className="text-left text-xs text-stone-500 border-b border-stone-200 bg-stone-50">
-                {["No.", "Item", "Category", "Qty", "Amount", "Vendor", "Order", "Requested by", "Date", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}
-              </tr></thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={r.id} className="border-b border-stone-100 hover:bg-stone-50" data-testid="pr-row">
-                    <td className="px-3 py-2 font-mono text-xs whitespace-nowrap text-stone-600" data-testid="pr-no">{prNo(r)}</td>
-                    <td className="px-3 py-2 font-medium">{r.item}{r.size ? <span className="ml-1 text-[11px] font-normal text-stone-500">({r.size})</span> : null}</td>
-                    <td className="px-3 py-2">{r.category}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "—"}</td>
-                    <td className="px-3 py-2 font-mono whitespace-nowrap">₹{Number(r.amount).toLocaleString("en-IN")}</td>
-                    <td className="px-3 py-2">{r.vendor || "—"}</td>
-                    <td className="px-3 py-2 text-xs">{r.order_id ? orderLabel(r.order_id) : "—"}</td>
-                    <td className="px-3 py-2">{r.requested_by_name || "—"}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{new Date(r.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</td>
-                    <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{r.status === "Approved" ? (r.received_at ? "Received" : "Awaiting delivery") : r.status}</span></td>
-                    <td className="px-3 py-2"><button onClick={() => setOpenId(r.id)} className="inline-flex items-center gap-1 text-indigo-800 hover:underline whitespace-nowrap" data-testid="pr-view">View Details <ChevronRight size={14} /></button></td>
-                  </tr>
-                ))}
-                {shown.length === 0 && <tr><td colSpan={11} className="px-3 py-10 text-center text-stone-400 text-sm">No {filter === "All" ? "" : filter.toLowerCase() + " "}purchase requests.</td></tr>}
-              </tbody>
-            </table>
-          </Card>
         </div>
+        {wide && (
+          <Card className="p-5 lg:sticky lg:top-2 min-w-0" data-testid="pr-panel">
+            {selRow ? renderDetail(selRow) : <p className="text-sm text-stone-400 text-center py-16">Select a purchase request to see everything about it.</p>}
+          </Card>
+        )}
       </div>
       {openRow && (
         <Modal wide title={`${prNo(openRow)} · ${openRow.category} — ${openRow.item}`} onClose={() => setOpenId(null)}>
@@ -1509,25 +1542,61 @@ export function PurchaseRequests({ profile }) {
       {stage?.kind === "invoice" && <InvoiceStageModal row={stage.row} onClose={() => setStage(null)} onSaved={load} />}
       {stage?.kind === "dispatch" && <DispatchStageModal row={stage.row} onClose={() => setStage(null)} onSaved={load} />}
       {stage?.kind === "receive" && <ReceiveStageModal row={stage.row} onClose={() => setStage(null)} onSaved={load} />}
+      {fix && <FixFabricModal row={fix} onClose={() => setFix(null)} onSaved={load} />}
       {modal && <PurchaseRequestModal orders={orders} investors={investors} profile={profile} onClose={() => setModal(false)} onSaved={load} />}
     </div>
   );
 }
 
 function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) {
-  const [f, setF] = useState({ category: "Fabric", item: "", size: "", quantity: "", unit: "", amount: "", vendor: "", order_id: "", investor_id: "", notes: "" });
+  const [f, setF] = useState({ category: "Fabric", item: "", size: "", quantity: "", unit: "kg", amount: "", vendor: "", order_id: "", investor_id: "", notes: "" });
+  // everything Inventory will need when the goods arrive, so nothing is typed again at the factory
+  const [sp, setSp] = useState({ fabric_type: "", color: "", weight_gsm: "", inv_category: "Accessory", kind: "both", cc_color: "", tipping_type: "none", tip1: "", tip2: "", model: "JUKI", model_other: "", machine_type: "", machine_id: "", part_name: "" });
+  const [machines, setMachines] = useState([]);
   const [saving, setSaving] = useState(false);
+  useEffect(() => { supabase.from("inventory_machines").select("id, model, model_other, machine_type").then(({ data }) => setMachines(data || [])); }, []);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const setS = (k) => (e) => setSp({ ...sp, [k]: e.target.value });
+  const setCat = (e) => { const category = e.target.value; setF({ ...f, category, unit: category === "Fabric" ? "kg" : category === "Collar & Cuffs" ? "sets" : f.unit === "kg" ? "" : f.unit }); };
   // typing "collar" / "cuff" under Accessories moves the request to Collar & Cuffs so it is stocked in that module
-  const setItem = (e) => { const item = e.target.value; setF({ ...f, item, category: f.category === "Accessories" && /collar|cuff/i.test(item) ? "Collar & Cuffs" : f.category }); };
+  const setItem = (e) => { const item = e.target.value; const toCC = f.category === "Accessories" && /collar|cuff/i.test(item); setF({ ...f, item, category: toCC ? "Collar & Cuffs" : f.category, unit: toCC ? "sets" : f.unit }); };
+  const cat = f.category;
+  const machineLabel = (m) => `${m.model === "OTHER" ? m.model_other || "Other" : m.model} ${m.machine_type}`;
 
   const save = async (e) => {
     e.preventDefault();
+    let item = f.item.trim(); let spec = null;
+    if (cat === "Fabric") {
+      if (!sp.fabric_type.trim()) return alert("Enter the fabric type.");
+      if (!(Number(f.quantity) > 0)) return alert("Enter the quantity (in kg or metres).");
+      item = [sp.fabric_type.trim(), sp.color.trim()].filter(Boolean).join(" ");
+      spec = { fabric_type: sp.fabric_type.trim(), color: sp.color.trim(), weight_gsm: sp.weight_gsm === "" ? "" : String(Number(sp.weight_gsm)) };
+    } else if (cat === "Collar & Cuffs") {
+      if (!(Number(f.size) >= 12 && Number(f.size) <= 20)) return alert("Enter the collar / cuff size (12 to 20).");
+      if (!sp.cc_color.trim()) return alert("Enter the colour.");
+      if (sp.tipping_type !== "none" && !sp.tip1.trim()) return alert("Enter the tipping colour.");
+      if (sp.tipping_type === "double" && !sp.tip2.trim()) return alert("Enter the second tipping colour.");
+      if (!(Number(f.quantity) > 0)) return alert("Enter the quantity.");
+      item = item || `${sp.kind === "both" ? "Collar & cuff set" : sp.kind === "cuff" ? "Cuff" : "Collar"}, ${sp.cc_color.trim()}`;
+      spec = { kind: sp.kind, size: String(f.size).trim(), color: sp.cc_color.trim(), tipping_type: sp.tipping_type, tip1: sp.tip1.trim(), tip2: sp.tip2.trim() };
+    } else if (cat === "Accessories") {
+      spec = { inv_category: sp.inv_category };
+    } else if (cat === "Machine") {
+      if (!sp.machine_type.trim()) return alert("Enter the machine type.");
+      if (sp.model === "OTHER" && !sp.model_other.trim()) return alert("Enter the model name.");
+      item = `${sp.model === "OTHER" ? sp.model_other.trim() : sp.model} ${sp.machine_type.trim()}`;
+      spec = { model: sp.model, model_other: sp.model === "OTHER" ? sp.model_other.trim() : "", machine_type: sp.machine_type.trim() };
+    } else if (cat === "Spare Parts") {
+      if (!sp.part_name.trim()) return alert("Enter the part name.");
+      item = sp.part_name.trim();
+      spec = { part_name: sp.part_name.trim(), machine_id: sp.machine_id || "" };
+    }
     setSaving(true);
     const { error } = await supabase.from("purchase_requests").insert({
-      category: f.category,
-      item: f.item,
-      size: (f.category === "Accessories" || f.category === "Collar & Cuffs") && f.size.trim() ? f.size.trim() : null,
+      category: cat,
+      item,
+      spec,
+      size: (cat === "Accessories" || cat === "Collar & Cuffs") && String(f.size).trim() ? String(f.size).trim() : null,
       quantity: f.quantity === "" ? null : Number(f.quantity),
       unit: f.unit || null,
       amount: Number(f.amount) || 0,
@@ -1548,23 +1617,60 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
     <Modal title="New purchase request" onClose={onClose}>
       <form onSubmit={save}>
         <Field label="What are you buying?">
-          <select className={inputCls} value={f.category} onChange={set("category")}>
+          <select className={inputCls} value={cat} onChange={setCat}>
             {PR_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
           </select>
         </Field>
-        <Field label="Item">
-          <input required className={inputCls} value={f.item} onChange={setItem}
-            placeholder={f.category === "Collar & Cuffs" ? "e.g. Collar & cuff set, white" : f.category === "Accessories" ? "e.g. Elastic 20mm, collar cups, buttons" : f.category === "Machine" ? "e.g. JUKI single needle" : f.category === "Fabric" ? "e.g. Single jersey, navy" : "Item name"} />
-        </Field>
-        {f.category === "Collar & Cuffs" && (
-          <Field label="Size (12–20)"><input className={inputCls} value={f.size} onChange={set("size")} placeholder="e.g. 16" /></Field>
+
+        {cat === "Fabric" && (
+          <div className="grid grid-cols-3 gap-3" data-testid="pr-spec-fabric">
+            <Field label="Fabric type"><input required className={inputCls} value={sp.fabric_type} onChange={setS("fabric_type")} placeholder="e.g. Dot Net" /></Field>
+            <Field label="Colour"><input className={inputCls} value={sp.color} onChange={setS("color")} placeholder="e.g. White" /></Field>
+            <Field label="GSM"><input type="number" min="0" className={inputCls} value={sp.weight_gsm} onChange={setS("weight_gsm")} /></Field>
+          </div>
         )}
-        {f.category === "Accessories" && (
-          <Field label="Size (collar & cuffs: e.g. 16 in / M · elastic: width · thread: count)"><input className={inputCls} value={f.size} onChange={set("size")} placeholder="e.g. Collar 7 in, Cuff 4.5 in" /></Field>
+        {cat === "Collar & Cuffs" && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 mb-3 grid grid-cols-2 gap-3" data-testid="pr-spec-cc">
+            <Field label="What are you buying?"><select className={inputCls} value={sp.kind} onChange={setS("kind")}><option value="both">Collar + cuff sets</option><option value="collar">Collars only</option><option value="cuff">Cuffs only</option></select></Field>
+            <Field label="Size (12–20)"><input type="number" min="12" max="20" className={inputCls} value={f.size} onChange={set("size")} /></Field>
+            <Field label="Colour"><input className={inputCls} value={sp.cc_color} onChange={setS("cc_color")} placeholder="e.g. White" /></Field>
+            <Field label="Tipping"><select className={inputCls} value={sp.tipping_type} onChange={setS("tipping_type")}><option value="none">No tipping</option><option value="single">Single tipping</option><option value="double">Double tipping</option></select></Field>
+            {sp.tipping_type !== "none" && <Field label={sp.tipping_type === "double" ? "Tipping colour 1" : "Tipping colour"}><input className={inputCls} value={sp.tip1} onChange={setS("tip1")} /></Field>}
+            {sp.tipping_type === "double" && <Field label="Tipping colour 2"><input className={inputCls} value={sp.tip2} onChange={setS("tip2")} /></Field>}
+          </div>
+        )}
+        {cat === "Machine" && (
+          <div className="grid grid-cols-2 gap-3" data-testid="pr-spec-machine">
+            <Field label="Model"><select className={inputCls} value={sp.model} onChange={setS("model")}>{["JUKI", "ZOJE", "JIN", "JACK", "KANSAI", "OTHER"].map((m) => <option key={m} value={m}>{m === "OTHER" ? "Other" : m}</option>)}</select></Field>
+            {sp.model === "OTHER" ? <Field label="Model name"><input className={inputCls} value={sp.model_other} onChange={setS("model_other")} /></Field> : <span />}
+            <Field label="Type"><input className={inputCls} value={sp.machine_type} onChange={setS("machine_type")} placeholder="e.g. Single needle lockstitch" /></Field>
+          </div>
+        )}
+        {cat === "Spare Parts" && (
+          <div className="grid grid-cols-2 gap-3" data-testid="pr-spec-spare">
+            <Field label="Part name"><input className={inputCls} value={sp.part_name} onChange={setS("part_name")} /></Field>
+            <Field label="For machine (optional)"><select className={inputCls} value={sp.machine_id} onChange={setS("machine_id")}><option value="">General spare stock</option>{machines.map((m) => <option key={m.id} value={m.id}>{machineLabel(m)}</option>)}</select></Field>
+          </div>
+        )}
+        {cat === "Accessories" && (
+          <div className="grid grid-cols-2 gap-3" data-testid="pr-spec-acc">
+            <Field label="Stock category"><select className={inputCls} value={sp.inv_category} onChange={setS("inv_category")}>{["Thread", "Elastic", "Accessory", "Other"].map((c) => <option key={c}>{c}</option>)}</select></Field>
+            <Field label="Size / width (elastic: width · thread: count)"><input className={inputCls} value={f.size} onChange={set("size")} /></Field>
+          </div>
+        )}
+        {(cat === "Accessories" || cat === "Other" || cat === "Collar & Cuffs") && (
+          <Field label={cat === "Other" ? "Item" : cat === "Collar & Cuffs" ? "Description (optional)" : "Item name"}>
+            <input required={cat !== "Collar & Cuffs"} className={inputCls} value={f.item} onChange={setItem}
+              placeholder={cat === "Collar & Cuffs" ? "e.g. Collar & cuff set, white" : cat === "Accessories" ? "e.g. Elastic 20mm, collar cups, buttons" : "What are you buying?"} />
+          </Field>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Quantity"><input type="number" min="0" step="any" className={inputCls} value={f.quantity} onChange={set("quantity")} /></Field>
-          <Field label="Unit"><input className={inputCls} value={f.unit} onChange={set("unit")} placeholder="kg, m, pcs, rolls" /></Field>
+          <Field label={cat === "Fabric" ? "Quantity" : "Quantity"}><input type="number" min="0" step="any" required={cat === "Fabric" || cat === "Collar & Cuffs"} className={inputCls} value={f.quantity} onChange={set("quantity")} /></Field>
+          {cat === "Fabric" ? (
+            <Field label="Bought in"><select className={inputCls} value={f.unit} onChange={set("unit")}><option value="kg">Kilograms (kg)</option><option value="m">Metres (m)</option></select></Field>
+          ) : (
+            <Field label="Unit"><input className={inputCls} value={f.unit} onChange={set("unit")} placeholder="pcs, m, rolls, sets" /></Field>
+          )}
           <Field label="Amount (₹)"><input type="number" min="0" required className={inputCls} value={f.amount} onChange={set("amount")} /></Field>
           <Field label="Vendor / supplier"><input className={inputCls} value={f.vendor} onChange={set("vendor")} /></Field>
         </div>
@@ -1717,6 +1823,66 @@ function DispatchStageModal({ row, onClose, onSaved }) {
   );
 }
 
+function FixFabricModal({ row, onClose, onSaved }) {
+  const sp = row.spec || {};
+  const parts = String(row.item || "").trim().split(/\s+/);
+  const [fabrics, setFabrics] = useState([]);
+  const [unit, setUnit] = useState(isMeterUnit(row.unit) ? "m" : "kg");
+  const [qty, setQty] = useState(row.received_qty ?? row.quantity ?? "");
+  const [pick, setPick] = useState("");
+  const [t, setT] = useState(sp.fabric_type || "");
+  const [c, setC] = useState(sp.color || "");
+  const [g, setG] = useState(sp.weight_gsm || "");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    supabase.from("inventory_fabric").select("id, fabric_type, color, weight_gsm, stock_kg, stock_meters").order("fabric_type").then(({ data }) => {
+      const list = data || []; setFabrics(list);
+      const item = String(row.item || "").trim().toLowerCase();
+      const m = list.find((x) => `${x.fabric_type} ${x.color || ""}`.trim().toLowerCase() === item || `${x.fabric_type} / ${x.color || ""}`.trim().toLowerCase() === item);
+      if (m) setPick(m.id); else if (!sp.fabric_type) { setT(parts.slice(0, -1).join(" ") || row.item || ""); setC(parts.length > 1 ? parts[parts.length - 1] : ""); }
+    });
+  }, []);
+  const save = async (e) => {
+    e.preventDefault();
+    const n = Number(qty);
+    if (!(n > 0)) return alert("Enter the quantity received.");
+    if (!pick && !t.trim()) return alert("Choose the fabric line or enter a fabric type.");
+    setSaving(true);
+    const { data, error } = await supabase.rpc("repair_fabric_receipt", { p_id: row.id, p_kg: unit === "kg" ? n : 0, p_meters: unit === "m" ? n : 0, p_fabric: pick || null, p_type: t, p_color: c, p_gsm: g === "" ? null : Number(g) });
+    setSaving(false);
+    if (error || data?.ok === false) return alert(`Couldn't fix:\n${error?.message || data?.error}`);
+    onSaved(); onClose();
+  };
+  return (
+    <Modal title={`Add to Inventory — ${row.item}`} onClose={onClose}>
+      <form onSubmit={save} data-testid="fix-form">
+        <p className="text-xs text-stone-500 mb-3">This purchase was marked received but no stock was added. Confirm the quantity to add now.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Quantity received"><input type="number" min="0" step="any" required className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} data-testid="fix-qty" /></Field>
+          <Field label="In"><select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}><option value="kg">Kilograms (kg)</option><option value="m">Metres (m)</option></select></Field>
+        </div>
+        <Field label="Add to fabric line">
+          <select className={inputCls} value={pick} onChange={(e) => setPick(e.target.value)} data-testid="fix-pick">
+            <option value="">Create a new fabric line</option>
+            {fabrics.map((f) => <option key={f.id} value={f.id}>{f.fabric_type} / {f.color || "—"}{f.weight_gsm ? ` · ${f.weight_gsm} GSM` : ""} ({Number(f.stock_kg || 0)} kg, {Number(f.stock_meters || 0)} m)</option>)}
+          </select>
+        </Field>
+        {!pick && (
+          <div className="grid grid-cols-3 gap-3">
+            <Field label="Fabric type"><input className={inputCls} value={t} onChange={(e) => setT(e.target.value)} /></Field>
+            <Field label="Colour"><input className={inputCls} value={c} onChange={(e) => setC(e.target.value)} /></Field>
+            <Field label="GSM"><input type="number" className={inputCls} value={g} onChange={(e) => setG(e.target.value)} /></Field>
+          </div>
+        )}
+        <div className="flex justify-end gap-2 mt-4">
+          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+          <Btn type="submit" disabled={saving}>{saving ? "Saving…" : "Add to Inventory"}</Btn>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function ReceiveStageModal({ row, onClose, onSaved }) {
   const [fabrics, setFabrics] = useState([]);
   const [items, setItems] = useState([]);
@@ -1755,7 +1921,8 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
     let payload = {};
     if (row.category === "Fabric") {
       if (mode === "existing" && !inv.id) return alert("Select which fabric stock to add to.");
-      payload = { mode, id: inv.id, fabric_type: inv.fabric_type, color: inv.color, weight_gsm: inv.weight_gsm, kg: num(inv.kg) ?? 0, meters: num(inv.meters) ?? 0 };
+      const blank = num(inv.kg) == null && num(inv.meters) == null; // nothing typed: use the quantity received, in the request's own unit
+      payload = { mode, id: inv.id, fabric_type: inv.fabric_type, color: inv.color, weight_gsm: inv.weight_gsm, kg: blank ? (isMeterUnit(row.unit) ? 0 : num(recvQty) ?? 0) : num(inv.kg) ?? 0, meters: blank ? (isMeterUnit(row.unit) ? num(recvQty) ?? 0 : 0) : num(inv.meters) ?? 0 };
     } else if (cc) {
       if (!(Number(inv.cc_size) >= 12 && Number(inv.cc_size) <= 20)) return alert("Enter the collar / cuff size (12 to 20).");
       if (!inv.cc_color.trim()) return alert("Enter the colour.");
@@ -1780,6 +1947,55 @@ function ReceiveStageModal({ row, onClose, onSaved }) {
   };
 
   const machineName = (m) => `${m.model === "OTHER" ? m.model_other || "Other" : m.model} ${m.machine_type} (${m.working_condition})`;
+
+  // The request already carries what is being bought, so only the quantity received and any remarks are asked.
+  const sp = row.spec || {};
+  const auto = !!row.spec && (row.category === "Fabric" ? !!sp.fabric_type : ["Accessories", "Collar & Cuffs", "Machine", "Spare Parts"].includes(row.category));
+  const submitAuto = async (e) => {
+    e.preventDefault();
+    const q = num(recvQty);
+    if (!(q > 0)) return alert("Enter the quantity received.");
+    let payload = {};
+    if (row.category === "Fabric") payload = {}; // the fabric line is found (or created) from the request's own details
+    else if (row.category === "Collar & Cuffs" || (row.category === "Accessories" && sp.kind)) payload = { mode: "collar_cuff", kind: sp.kind || "both", size: sp.size || row.size, color: sp.color || sp.cc_color, tipping_type: sp.tipping_type || "none", tip1: sp.tip1 || "", tip2: sp.tip2 || "", quantity: Math.floor(q) };
+    else if (row.category === "Accessories") {
+      const match = items.find((i) => String(i.name || "").trim().toLowerCase() === String(row.item || "").trim().toLowerCase() && String(i.size || "").trim().toLowerCase() === String(row.size || "").trim().toLowerCase());
+      payload = match ? { mode: "existing", id: match.id, quantity: q } : { mode: "new", category: sp.inv_category || "Accessory", name: row.item, size: row.size || "", unit: row.unit || "pcs", quantity: q };
+    } else if (row.category === "Machine") payload = { model: sp.model || "OTHER", model_other: sp.model_other || "", machine_type: sp.machine_type || row.item, quantity: Math.max(1, Math.floor(q)) };
+    else if (row.category === "Spare Parts") payload = { machine_id: sp.machine_id || "", part_name: sp.part_name || row.item, quantity: q };
+    setSaving(true);
+    const { data, error } = await supabase.rpc("receive_purchase_request", { p_id: row.id, p_received_qty: q, p_notes: notes, p_inv: payload });
+    setSaving(false);
+    if (error || data?.ok === false) return alert(`Couldn't save:\n${error?.message || data?.error}`);
+    notifyReceived(row.id);
+    onSaved();
+    onClose();
+  };
+  if (auto) {
+    return (
+      <Modal title={`Goods received — ${row.item}`} onClose={onClose}>
+        <form onSubmit={submitAuto} data-testid="recv-auto">
+          <p className="text-xs text-stone-500 mb-3">Everything below comes from the purchase request. Confirm the quantity that actually reached the factory — it is added to Inventory automatically.</p>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2.5 mb-3 text-sm" data-testid="recv-summary">
+            <div className="text-[11px] uppercase tracking-wide text-emerald-800 mb-0.5">Will be added to Inventory</div>
+            <div className="font-semibold">{row.category} · {specText(row) || row.item}</div>
+            <div className="text-xs text-stone-600 mt-0.5">Ordered {row.quantity ?? "—"}{row.unit ? ` ${row.unit}` : ""}{row.vendor ? ` · ${row.vendor}` : ""}</div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={`Quantity received${row.unit ? ` (${row.unit})` : ""}`}>
+              <input type="number" min="0" step="any" required autoFocus className={inputCls} value={recvQty} onChange={(e) => setRecvQty(e.target.value)} data-testid="recv-qty" />
+            </Field>
+            <Field label="Ordered quantity"><div className="text-sm py-2">{row.quantity ?? "—"}{row.unit ? ` ${row.unit}` : ""}</div></Field>
+          </div>
+          <Field label="Notes (damage, shortage, remarks)"><textarea rows={3} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          <div className="flex justify-end gap-2 mt-4">
+            <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+            <Btn type="submit" disabled={saving}>{saving ? "Saving…" : "Confirm receipt"}</Btn>
+          </div>
+        </form>
+      </Modal>
+    );
+  }
 
   return (
     <Modal title={`Goods received — ${row.item}`} onClose={onClose}>

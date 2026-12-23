@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SubIcon from "./SubIcon";
 
 // A module = a page with a row of sub-tabs. `tabs` is [{ id, label, icon, render }] and is
 // already filtered for the signed-in role by the caller.
@@ -13,19 +14,14 @@ export default function ModuleShell({ title, subtitle, tabs, initial }) {
         {subtitle && <p className="text-xs text-stone-500 mt-0.5">{subtitle}</p>}
       </div>
       {tabs.length > 1 && (
-        <div className="subtab-bar">
-          {tabs.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setSub(t.id)}
-                className={`subtab ${active.id === t.id ? "subtab-active" : ""}`}
-              >
-                {Icon && <Icon size={14} />} {t.label}
-              </button>
-            );
-          })}
+        <div className="mod-tabs" data-testid="mod-tabs">
+          {tabs.map((t) => (
+            <button key={t.id} type="button" onClick={() => setSub(t.id)} data-testid="mod-tab" aria-current={active.id === t.id ? "page" : undefined}
+              className={`mod-tab ${active.id === t.id ? "mod-tab-active" : ""}`}>
+              <SubIcon label={t.label} fallback={t.icon} size={46} active={active.id === t.id} />
+              <span className="mod-tab-label">{t.label}</span>
+            </button>
+          ))}
         </div>
       )}
       <div key={active.id} className={tabs.length > 1 ? "has-shell-bar" : ""}>{active.render()}</div>
