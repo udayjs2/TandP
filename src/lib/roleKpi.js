@@ -41,7 +41,7 @@ export async function loadRoleKpiData(supabase, kind, today) {
     safe(() => supabase.from("inventory_fabric").select("id, fabric_type, color, stock_kg, stock_meters, exhausted_at").order("id")),
     safe(() => supabase.from("purchase_requests").select("id, request_no, category, item, amount, status, created_at, gm_approved_at, finance_approved_at, admin_approved_at, received_at, expected_arrival, order_id, vendor, requested_by_name").order("created_at", { ascending: false }).limit(500)),
     safe(() => supabase.from("kpi_targets").select("kpi_key, target")),
-    supabase.rpc("role_kpi_cost", { p_limit: 40 }).then((r) => (r.error ? { error: r.error.message, rows: [] } : { rows: r.data || [] })).catch((e) => ({ error: String(e), rows: [] })),
+    kind === "gm" ? supabase.rpc("role_kpi_cost", { p_limit: 40 }).then((r) => (r.error ? { error: r.error.message, rows: [] } : { rows: r.data || [] })).catch((e) => ({ error: String(e), rows: [] })) : Promise.resolve({ rows: [] }),
   ]);
   const [orders, progress, dels, assigns, cuts, damage, insp, gates, flows, att, emps, labor, machines, fabrics, prs, tg, cost] = base;
   const d = { orders, progress, dels, assigns, cuts, damage, insp, gates, flows, att, emps, labor, machines, fabrics, prs, cost, months, today,
@@ -162,7 +162,6 @@ const PM_DEFS = [
   { key: "pm_rework", group: "Quality", name: "Rework rate", unit: "%", type: "LTB", target: 10, dp: 1, fn: C.rework, hint: "Orders sent back a stage ÷ quality checks (gates + inspections)." },
   { key: "pm_productivity", group: "Workforce", name: "Labour productivity", unit: "pcs", type: "UTB", target: 40, dp: 0, fn: C.productivity, hint: "Pieces per operator per day (operators assigned to orders; attendance if none are assigned)." },
   { key: "pm_machine", group: "Workforce", name: "Machine utilisation", unit: "%", type: "UTB", target: 80, dp: 0, fn: C.machine_util, hint: "Operators working per day ÷ working machines in Inventory (an estimate — machine run-time is not recorded)." },
-  { key: "pm_cost", group: "Cost", name: "Production cost vs estimate", unit: "%", type: "LTB", target: 100, dp: 0, fn: null, hint: "Actual cost ÷ cost sheet for the latest orders with a cost sheet (100% = on budget)." },
   { key: "pm_completion", group: "Delivery", name: "Order completion on plan", unit: "%", type: "UTB", target: 90, dp: 1, fn: C.completion, hint: "Orders whose planned end fell in the month and finished by that date." },
   { key: "pm_shortage", group: "Materials", name: "Material shortages", unit: "lines", type: "LTB", target: 0, dp: 0, fn: null, hint: "Fabric lines under 10 kg and 10 m, plus approved purchases not delivered by their expected date." },
 ];
@@ -173,8 +172,7 @@ export function pmDashboard(raw) {
   const kpis = PM_DEFS.map((k, i) => {
     const target = d.targets[k.key] ?? k.target;
     let value, ser;
-    if (k.key === "pm_cost") { value = cost.est > 0 ? (cost.act / cost.est) * 100 : null; ser = null; }
-    else if (k.key === "pm_shortage") { value = low.length + late.length; ser = null; }
+    if (k.key === "pm_shortage") { value = low.length + late.length; ser = null; }
     else { ser = series(k.fn, d); value = ser[ser.length - 1]; }
     return { ...k, n: i + 1, target, value, series: ser, tone: tone(k, value, target) };
   });

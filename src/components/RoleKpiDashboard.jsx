@@ -123,7 +123,7 @@ export default function RoleKpiDashboard({ kind, profile, go, canGo, onBack }) {
     return () => { alive = false; };
   }, [kind, rev]);
   const dash = useMemo(() => (data ? (kind === "pm" ? pmDashboard(data) : gmDashboard(data)) : null), [data, kind]);
-  const title = kind === "pm" ? "Production Manager KPI Dashboard" : "General Manager KPI Dashboard";
+  const title = kind === "pm" ? "Production KPI Dashboard" : "GM KPI Dashboard";
   const openK = open && dash ? dash.kpis.find((k) => k.key === open) : null;
 
   const saveTarget = async (k, raw) => {
@@ -136,7 +136,7 @@ export default function RoleKpiDashboard({ kind, profile, go, canGo, onBack }) {
   return (
     <div className="space-y-4" data-testid="role-kpi">
       <div className="flex items-center gap-3 flex-wrap">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-sm text-[#2f3f87] border border-stone-300 bg-white rounded-lg px-3 py-1.5 hover:bg-stone-50" data-testid="kpi-back"><ArrowLeft size={15} /> Dashboard</button>
+        {onBack && <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-sm text-[#2f3f87] border border-stone-300 bg-white rounded-lg px-3 py-1.5 hover:bg-stone-50" data-testid="kpi-back"><ArrowLeft size={15} /> Dashboard</button>}
         <div className="min-w-0 basis-full order-last md:basis-0 md:order-none md:flex-1"><h1 className="text-lg md:text-xl font-bold text-[#2f3f87] flex items-center gap-2"><GaugeIcon size={20} /> {title}</h1><p className="text-xs text-stone-500">Live from the app's own data · last 6 months · {today.split("-").reverse().join("/")}</p></div>
         <button type="button" onClick={() => setRev((x) => x + 1)} className="ml-auto md:ml-0 inline-flex items-center gap-1 text-xs border border-stone-300 bg-white rounded-lg px-2.5 py-1.5 hover:bg-stone-50"><RefreshCw size={12} className={loading ? "animate-spin" : ""} /> Refresh</button>
       </div>
@@ -169,7 +169,7 @@ function KpiDetail({ k, dash, kind, canGo, go, onClose, onSave, canEdit }) {
         <p className="text-xs text-stone-500">{k.hint}</p>
         {k.series && k.series.some((v) => v !== null) ? <div><div className="text-xs font-semibold text-stone-600 mb-1">Last 6 months</div><Line values={k.series} labels={labels} color={NAVY} target={k.target} axes w={560} h={210} fmt={(n) => fmtVal(k, n)} /></div> : null}
         {showRisk && <div><div className="text-xs font-semibold text-stone-600 mb-1">Open orders — delivery risk</div><RiskTable rows={dash.risks} /></div>}
-        {(k.key === "pm_cost" || k.key === "gm_cost") && (dash.cost.error ? <p className="text-sm text-amber-700">Cost sheets could not be read ({dash.cost.error}). Run migration_127.sql in Supabase.</p> : <div><div className="text-xs font-semibold text-stone-600 mb-1">Actual − cost sheet by order (₹, + means over budget)</div><HBars rows={costRows.map((r) => ({ label: `${r.order_number} ${r.customer_name || ""}`, value: r.over, color: r.over > 0 ? TONE.bad : TONE.good, note: `sheet ${fmtINR(r.estimate)}` }))} fmt={(n) => fmtINR(n)} empty="No orders have a cost sheet yet (Finance → Order Profitability)." /></div>)}
+        {(k.key === "gm_cost") && (dash.cost.error ? <p className="text-sm text-amber-700">Cost sheets could not be read ({dash.cost.error}). Run migration_127.sql in Supabase.</p> : <div><div className="text-xs font-semibold text-stone-600 mb-1">Actual − cost sheet by order (₹, + means over budget)</div><HBars rows={costRows.map((r) => ({ label: `${r.order_number} ${r.customer_name || ""}`, value: r.over, color: r.over > 0 ? TONE.bad : TONE.good, note: `sheet ${fmtINR(r.estimate)}` }))} fmt={(n) => fmtINR(n)} empty="No orders have a cost sheet yet (Finance → Order Profitability)." /></div>)}
         {(k.key === "pm_shortage" || k.key === "gm_inventory") && (
           <div className="grid sm:grid-cols-2 gap-3">
             <div><div className="text-xs font-semibold text-stone-600 mb-1">Running low (under 10 kg and 10 m)</div>{dash.low.length ? <ul className="text-xs space-y-0.5 list-disc pl-4">{dash.low.map((f) => <li key={f.id}>{f.fabric_type}{f.color ? ` ${f.color}` : ""} — {Number(f.stock_kg) || 0} kg / {Number(f.stock_meters) || 0} m</li>)}</ul> : <p className="text-xs text-stone-400">None.</p>}</div>
@@ -193,7 +193,6 @@ function KpiDetail({ k, dash, kind, canGo, go, onClose, onSave, canEdit }) {
 function PmBody({ dash, canGo, go, onOpen }) {
   const t = dash.today, pct = t.target > 0 ? Math.min(100, (t.done / t.target) * 100) : 0;
   const status = Object.entries(dash.statusCounts).map(([label, value]) => ({ label, value }));
-  const cost = dash.cost;
   const q = dash.qualityMix;
   return (
     <>
@@ -207,13 +206,12 @@ function PmBody({ dash, canGo, go, onOpen }) {
         <Card className="p-4"><div className="text-xs uppercase tracking-wide text-stone-500">Present today</div><div className="text-3xl font-bold font-mono text-[#2f3f87] mt-1">{t.present}<span className="text-base text-stone-400">/{t.staff}</span></div><div className="text-xs text-stone-500">staff marked present or half-day</div></Card>
       </div>
       <ActionCentre actions={dash.actions} canGo={canGo} go={go} title="Actions for you" sub="What needs a decision or follow-up now — tap a line to see which orders, tap Open to go there." />
-      <div><h2 className="text-sm font-semibold text-stone-700 mb-2">Your 10 KPIs — tap one for the graph, the orders behind it and what to do</h2>
+      <div><h2 className="text-sm font-semibold text-stone-700 mb-2">Your {dash.kpis.length} KPIs — tap one for the graph, the orders behind it and what to do</h2>
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3" data-testid="kpi-grid">{dash.kpis.map((k) => <KpiCard key={k.key} k={k} months={dash.months} onOpen={onOpen} />)}</div></div>
       <div className="grid lg:grid-cols-2 gap-4">
         <Panel title="Pieces produced per month" sub="All stages logged in Order progress"><Bars values={dash.outputSeries} labels={dash.months.map(monthLabel)} w={420} h={110} fmt={(n) => n.toLocaleString("en-IN")} /></Panel>
         <Panel title="Open orders by stage"><HBars rows={status} empty="No open orders." /></Panel>
         <Panel title="Quality this month" sub="Inspected vs defective pieces"><div className="flex items-center gap-4"><div className="relative"><Donut value={q.inspected ? (q.defective / q.inspected) * 100 : 0} color="#dc2626" size={110} /><div className="absolute inset-0 flex items-center justify-center text-sm font-bold">{q.inspected ? `${((q.defective / q.inspected) * 100).toFixed(1)}%` : "—"}</div></div><div className="text-sm text-stone-600"><div>{q.inspected.toLocaleString("en-IN")} inspected</div><div>{q.defective.toLocaleString("en-IN")} defective</div></div></div></Panel>
-        <Panel title="Cost sheet vs actual (latest orders)" sub="Orders with a cost sheet — bars show how much over (+) or under (−) budget">{cost.error ? <p className="text-sm text-amber-700">Not available yet — run migration_127.sql in Supabase.</p> : <HBars rows={cost.rows.slice().sort((a, b) => b.over - a.over).slice(0, 8).map((r) => ({ label: `${r.order_number} ${r.customer_name || ""}`, value: r.over, color: r.over > 0 ? TONE.bad : TONE.good }))} fmt={(n) => fmtINR(n)} empty="No orders have a cost sheet yet." />}</Panel>
         <Panel title="Attendance rate per month" sub="Present ÷ staff on working days (Sundays excluded)"><Line values={dash.attendanceSeries} labels={dash.months.map(monthLabel)} color={NAVY} axes w={420} h={150} fmt={(n) => `${Math.round(n)}%`} /></Panel>
       </div>
       <Panel title="Open orders — will they ship on time?" sub="Needs/day = pieces still to make ÷ working days left; Making/day = what the team made over the last 7 days"><RiskTable rows={dash.risks} /></Panel>

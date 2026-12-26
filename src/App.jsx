@@ -247,7 +247,7 @@ const goBack = () => {
         {activeTab === "retail" && <Retail profile={profile} key={`r${nav.tab === "retail" ? nav.n : 0}`} initial={nav.tab === "retail" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "compass" && <Compass profile={profile} key={`c${nav.tab === "compass" ? nav.n : 0}`} initial={nav.tab === "compass" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "finance" && <Finance profile={profile} key={`f${nav.tab === "finance" ? nav.n : 0}`} initial={nav.tab === "finance" && nav.sub ? nav.sub : undefined} />}
-        {activeTab === "reports" && <Reports profile={profile} key={`x${nav.tab === "reports" ? nav.n : 0}`} initial={nav.tab === "reports" && nav.sub ? nav.sub : undefined} />}
+        {activeTab === "reports" && <Reports profile={profile} go={go} key={`x${nav.tab === "reports" ? nav.n : 0}`} initial={nav.tab === "reports" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "ai" && <AiManager profile={profile} />}
         {activeTab === "users" && canUsers && <UserManagement profile={profile} />}
       </main>

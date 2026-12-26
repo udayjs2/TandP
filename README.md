@@ -1595,3 +1595,8 @@ No migration.
   - Tap any KPI for its graph, the orders/items behind it and what to do. PM/GM/Admin can change a KPI's target there (saved in `kpi_targets`, keys pm_* / gm_*).
   - Cost sheets and money figures are Finance-only tables, so they come through two new functions: `role_kpi_cost()` (Admin/GM/PM) and `gm_kpi_finance()` (Admin/GM). Without migration_127 those tiles show a "run migration_127" note and everything else still works.
   - Limits: machine utilisation is an estimate (operators working ÷ working machines — machine run-time isn't recorded); "inventory accuracy" needs a stock-count feature, so stock risk (low fabric + late deliveries) is shown instead; the GM can only open CRM screens if the GM has access to that module.
+
+## v199 — KPI dashboard changes (no migration)
+- Production Manager KPI dashboard: "Production cost vs estimate" removed (now 9 KPIs; the cost-sheet panel is gone).
+- The General Manager now gets the same Production KPI dashboard from the Dashboard icon (Production Manager and General Manager only).
+- The GM KPI dashboard (CRM follow-ups today, revenue, collections, pipeline, etc.) moved to Reports & Analytics → KPIs & insights → "GM KPI Dashboard". Admin only. It still uses migration_127.sql for the money and cost figures.
