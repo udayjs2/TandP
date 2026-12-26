@@ -8,6 +8,8 @@ import { Card, Modal, Field, inputCls, Btn, StatCard, SearchBox, matchQ } from "
 import Invoices from "./Invoices";
 import DateFilterBar, { useDateFilter } from "./DateFilter";
 import { exportPurchaseOrders, prStatusText } from "../lib/purchaseExport";
+import { GST_CHOICES, calcGst, gstLabel } from "../lib/purchaseGst";
+import GstInput from "./GstInput";
 import ActualCostModal from "./ActualCost";
 import { fmtMoney, todayStr, monthKey, daysInMonth, EXPENDITURE_CATEGORIES, PAYMENT_MODES, computeLaborCost, findDuplicateExpenditures } from "../lib/helpers";
 
@@ -1436,7 +1438,7 @@ export function PurchaseRequests({ profile }) {
           <span className={`px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap ${PR_STATUS_COLORS[r.status]}`}>{prStatusText(r)}</span>
         </div>
         <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 mt-3 text-sm" data-testid="pr-facts">
-          {[...(specText(r) ? [["Specification", specText(r)]] : []), ["Quantity", r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "—"], ["Amount", `₹${Number(r.amount).toLocaleString("en-IN")}`], ["Vendor", r.vendor || "—"], ["Order", r.order_id ? orderLabel(r.order_id) : "Not tied to an order"], ["Funded by", investorLabel(r.investor_id)], ["Requested by", `${r.requested_by_name || "—"} · ${dmyLong(r.created_at)}`]].map(([k, v]) => (
+          {[...(specText(r) ? [["Specification", specText(r)]] : []), ["Quantity", r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "—"], ...(r.gst_percent !== null && r.gst_percent !== undefined ? [["Amount before GST", `₹${Number(r.base_amount ?? Number(r.amount) - Number(r.gst_amount || 0)).toLocaleString("en-IN")}`], [`GST ${gstLabel(r)}`, `₹${Number(r.gst_amount || 0).toLocaleString("en-IN")}`], ["Total payable", `₹${Number(r.amount).toLocaleString("en-IN")}`]] : [["Amount", `₹${Number(r.amount).toLocaleString("en-IN")}`]]), ["Vendor", r.vendor ? `${r.vendor}${r.vendor_gstin ? ` · GSTIN ${r.vendor_gstin}` : ""}` : "—"], ["Order", r.order_id ? orderLabel(r.order_id) : "Not tied to an order"], ["Funded by", investorLabel(r.investor_id)], ["Requested by", `${r.requested_by_name || "—"} · ${dmyLong(r.created_at)}`]].map(([k, v]) => (
             <div key={k} className="py-2 border-b border-stone-100 min-w-0"><dt className="text-[11px] text-stone-500">{k}</dt><dd className="font-medium break-words">{v}</dd></div>
           ))}
         </dl>
@@ -1596,7 +1598,7 @@ export function PurchaseRequests({ profile }) {
                   <div className="font-semibold text-[15px] leading-snug mt-0.5">{r.item}{r.size ? <span className="ml-1 text-xs font-normal text-stone-500">({r.size})</span> : null}</div>
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs text-stone-600">
                     <span className="truncate">{r.order_id ? orderLabel(r.order_id) : "Not tied to an order"}</span>
-                    <span className="font-mono font-semibold text-stone-900 whitespace-nowrap">₹{Number(r.amount).toLocaleString("en-IN")}</span>
+                    <span className="font-mono font-semibold text-stone-900 whitespace-nowrap">₹{Number(r.amount).toLocaleString("en-IN")}{r.gst_percent !== null && r.gst_percent !== undefined && <span className="ml-1 text-[10px] font-sans font-medium text-stone-500">incl. {gstLabel(r)} GST</span>}</span>
                   </div>
                   <div className="text-[11px] text-stone-400 mt-0.5 truncate">{r.quantity ? `${r.quantity}${r.unit ? ` ${r.unit}` : ""} · ` : ""}{r.vendor || "No vendor"} · {r.requested_by_name || "—"}</div>
                 </button>
@@ -1629,6 +1631,10 @@ export function PurchaseRequests({ profile }) {
 
 function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) {
   const [f, setF] = useState({ category: "Fabric", item: "", size: "", quantity: "", unit: "kg", amount: "", vendor: "", order_id: "", investor_id: "", notes: "" });
+  // GST: chosen per request because different goods carry different rates
+  const [gst, setGst] = useState({ sel: "", other: "", mode: "add", vendor_gstin: "" });
+  const gstPct = gst.sel === "" ? null : gst.sel === "other" ? (gst.other === "" ? null : Number(gst.other)) : Number(gst.sel);
+  const calc = calcGst(f.amount, gstPct, gst.mode);
   // everything Inventory will need when the goods arrive, so nothing is typed again at the factory
   const [sp, setSp] = useState({ fabric_type: "", color: "", weight_gsm: "", inv_category: "Accessory", kind: "both", cc_color: "", tipping_type: "none", tip1: "", tip2: "", model: "JUKI", model_other: "", machine_type: "", machine_id: "", part_name: "" });
   const [machines, setMachines] = useState([]);
@@ -1670,6 +1676,8 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
       item = sp.part_name.trim();
       spec = { part_name: sp.part_name.trim(), machine_id: sp.machine_id || "" };
     }
+    if (gst.sel === "other" && !(gst.other !== "" && Number(gst.other) >= 0 && Number(gst.other) <= 100)) return alert("Enter the GST rate (0 to 100).");
+    if (gst.vendor_gstin && gst.vendor_gstin.length !== 15) return alert("The vendor GSTIN must be 15 characters (or leave it empty).");
     setSaving(true);
     const { error } = await supabase.from("purchase_requests").insert({
       category: cat,
@@ -1678,7 +1686,11 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
       size: (cat === "Accessories" || cat === "Collar & Cuffs") && String(f.size).trim() ? String(f.size).trim() : null,
       quantity: f.quantity === "" ? null : Number(f.quantity),
       unit: f.unit || null,
-      amount: Number(f.amount) || 0,
+      amount: calc.total,
+      base_amount: calc.base,
+      gst_percent: calc.pct,
+      gst_amount: calc.gst,
+      vendor_gstin: gst.vendor_gstin || null,
       vendor: f.vendor || null,
       order_id: f.order_id || null,
       investor_id: f.investor_id || null,
@@ -1750,8 +1762,41 @@ function PurchaseRequestModal({ orders, investors, profile, onClose, onSaved }) 
           ) : (
             <Field label="Unit"><input className={inputCls} value={f.unit} onChange={set("unit")} placeholder="pcs, m, rolls, sets" /></Field>
           )}
-          <Field label="Amount (₹)"><input type="number" min="0" required className={inputCls} value={f.amount} onChange={set("amount")} /></Field>
+          <Field label={gstPct === null ? "Amount (₹)" : gst.mode === "incl" ? "Amount incl. GST (₹)" : "Amount before GST (₹)"}><input type="number" min="0" step="any" required className={inputCls} value={f.amount} onChange={set("amount")} data-testid="pr-amount" /></Field>
           <Field label="Vendor / supplier"><input className={inputCls} value={f.vendor} onChange={set("vendor")} /></Field>
+        </div>
+        <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 mb-3" data-testid="pr-gst">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="GST on this purchase">
+              <select className={inputCls} value={gst.sel} onChange={(e) => setGst({ ...gst, sel: e.target.value })} data-testid="pr-gst-sel">
+                {GST_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </Field>
+            {gst.sel === "other" ? (
+              <Field label="GST rate (%)"><input type="number" min="0" max="100" step="any" className={inputCls} value={gst.other} onChange={(e) => setGst({ ...gst, other: e.target.value })} data-testid="pr-gst-other" /></Field>
+            ) : gst.sel !== "" ? (
+              <Field label="The amount I typed is">
+                <select className={inputCls} value={gst.mode} onChange={(e) => setGst({ ...gst, mode: e.target.value })} data-testid="pr-gst-mode">
+                  <option value="add">Before GST (add GST on top)</option><option value="incl">Including GST</option>
+                </select>
+              </Field>
+            ) : <span />}
+            {gst.sel === "other" && (
+              <Field label="The amount I typed is">
+                <select className={inputCls} value={gst.mode} onChange={(e) => setGst({ ...gst, mode: e.target.value })}>
+                  <option value="add">Before GST (add GST on top)</option><option value="incl">Including GST</option>
+                </select>
+              </Field>
+            )}
+            {gst.sel !== "" && <Field label="Vendor GSTIN (optional)"><GstInput value={gst.vendor_gstin} onChange={(v) => setGst({ ...gst, vendor_gstin: v })} /></Field>}
+          </div>
+          {gstPct !== null && Number(f.amount) > 0 && (
+            <div className="grid grid-cols-3 gap-2 text-center text-xs mt-1" data-testid="pr-gst-calc">
+              <div className="rounded-lg bg-white border border-stone-200 py-1.5"><div className="text-stone-500">Before GST</div><div className="font-semibold">₹{calc.base.toLocaleString("en-IN")}</div></div>
+              <div className="rounded-lg bg-white border border-stone-200 py-1.5"><div className="text-stone-500">GST {gstPct}%</div><div className="font-semibold">₹{calc.gst.toLocaleString("en-IN")}</div></div>
+              <div className="rounded-lg bg-indigo-50 border border-indigo-200 py-1.5"><div className="text-stone-500">Total payable</div><div className="font-bold text-[#2f3f87]">₹{calc.total.toLocaleString("en-IN")}</div></div>
+            </div>
+          )}
         </div>
         <Field label="For which order?">
           <select className={inputCls} value={f.order_id} onChange={set("order_id")}>

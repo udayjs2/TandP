@@ -32,7 +32,7 @@ export function Bars({ values, labels = [], color = NAVY, fmt = (n) => String(Ma
   const max = Math.max(1, ...values.map((v) => v || 0));
   const bw = w / values.length;
   return (
-    <svg viewBox={`0 0 ${w} ${h + 14}`} width={w} role="img">
+    <svg viewBox={`0 0 ${w} ${h + 14}`} width={w} style={{ maxWidth: "100%", height: "auto" }} role="img">
       {values.map((v, i) => {
         const bh = v ? Math.max(2, (v / max) * h) : 0;
         return (
