@@ -1604,3 +1604,6 @@ No migration.
 ## v200 — KPI dashboard is the main Dashboard for the Production Manager and General Manager (no migration)
 - Production Manager and General Manager: the Dashboard module now opens the Production KPI dashboard directly (Favourites on top). The icon and Back button are gone. Admin, HR and every other role keep the existing dashboard.
 - Reports & Analytics → KPIs & insights: "PM KPI Dashboard" and "GM KPI Dashboard", both Admin only.
+
+## v202 — PM / GM dashboard: report buttons + Team Leaders today (built on v200, no migration)
+- The v200 KPI dashboard is unchanged. Above it: "Morning meeting report" and "Day-end report" buttons (each opens the report in a window). Below it: "Team Leaders — today's work" (orders, items, priority, output/target, live). v201's tab bar is dropped.

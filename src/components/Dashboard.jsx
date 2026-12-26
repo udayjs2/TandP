@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { Users, CalendarCheck, Package, Receipt, Activity, Users2, UserCog } from "lucide-react";
 import RoleKpiDashboard from "./RoleKpiDashboard";
+import TeamLeadersToday from "./TeamLeadersToday";
+import MorningReport from "./MorningReport";
+import DayReport from "./DayReport";
+import { WideModal } from "./ui";
 import { supabase } from "../supabaseClient";
 import { Card, StatCard } from "./ui";
 import AlertTicker from "./AlertTicker";
@@ -17,6 +21,7 @@ const fmtD = (iso) => { const [y, m, d] = String(iso || "").split("-"); return d
 export default function Dashboard({ profile, go = () => {}, favs, tabs = [], subIds = {} }) {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
+  const [rep, setRep] = useState(""); // "morning" | "dayend": report opened from the PM / GM dashboard
   const kpiKind = ["pm", "gm"].includes(profile?.role) ? "pm" : null; // Production Manager and General Manager share the Production KPI dashboard (Admin sees both KPI dashboards under Reports & Analytics)
 
   const load = async () => {
@@ -127,7 +132,17 @@ export default function Dashboard({ profile, go = () => {}, favs, tabs = [], sub
     return (
       <div className="space-y-6">
         {favs && <Favorites favs={favs} tabs={tabs} subIds={subIds} profile={profile} go={go} />}
+        <div className="flex gap-2 flex-wrap" data-testid="pm-report-buttons">
+          <button type="button" onClick={() => setRep("morning")} data-testid="btn-morning" className="px-4 py-2 rounded-lg text-sm font-medium text-white" style={{ background: "#2f3f87" }}>Morning meeting report</button>
+          <button type="button" onClick={() => setRep("dayend")} data-testid="btn-dayend" className="px-4 py-2 rounded-lg text-sm font-medium text-white" style={{ background: "#2f3f87" }}>Day-end report</button>
+        </div>
         <RoleKpiDashboard kind={kpiKind} profile={profile} go={go} canGo={canGo} />
+        <TeamLeadersToday />
+        {rep && (
+          <WideModal title={rep === "morning" ? "Morning meeting report" : "Day-end report"} onClose={() => setRep("")} wide="max-w-4xl">
+            {rep === "morning" ? <MorningReport profile={profile} /> : <DayReport profile={profile} />}
+          </WideModal>
+        )}
       </div>
     );
   }
