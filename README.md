@@ -1600,3 +1600,7 @@ No migration.
 - Production Manager KPI dashboard: "Production cost vs estimate" removed (now 9 KPIs; the cost-sheet panel is gone).
 - The General Manager now gets the same Production KPI dashboard from the Dashboard icon (Production Manager and General Manager only).
 - The GM KPI dashboard (CRM follow-ups today, revenue, collections, pipeline, etc.) moved to Reports & Analytics → KPIs & insights → "GM KPI Dashboard". Admin only. It still uses migration_127.sql for the money and cost figures.
+
+## v200 — KPI dashboard is the main Dashboard for the Production Manager and General Manager (no migration)
+- Production Manager and General Manager: the Dashboard module now opens the Production KPI dashboard directly (Favourites on top). The icon and Back button are gone. Admin, HR and every other role keep the existing dashboard.
+- Reports & Analytics → KPIs & insights: "PM KPI Dashboard" and "GM KPI Dashboard", both Admin only.

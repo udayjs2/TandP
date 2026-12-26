@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Users, CalendarCheck, Package, Receipt, Activity, Users2, UserCog, Gauge } from "lucide-react";
+import { Users, CalendarCheck, Package, Receipt, Activity, Users2, UserCog } from "lucide-react";
 import RoleKpiDashboard from "./RoleKpiDashboard";
 import { supabase } from "../supabaseClient";
 import { Card, StatCard } from "./ui";
@@ -17,10 +17,10 @@ const fmtD = (iso) => { const [y, m, d] = String(iso || "").split("-"); return d
 export default function Dashboard({ profile, go = () => {}, favs, tabs = [], subIds = {} }) {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
-  const [view, setView] = useState("home"); // "kpi" = the Production Manager / General Manager KPI dashboard
-  const kpiKind = ["pm", "gm"].includes(profile?.role) ? "pm" : null; // Production Manager and General Manager share the Production KPI dashboard (the GM KPI dashboard is in Reports & Analytics, Admin only)
+  const kpiKind = ["pm", "gm"].includes(profile?.role) ? "pm" : null; // Production Manager and General Manager share the Production KPI dashboard (Admin sees both KPI dashboards under Reports & Analytics)
 
   const load = async () => {
+    if (kpiKind) return; // the KPI dashboard loads its own data
     const today = todayStr();
     const mk = monthKey();
 
@@ -121,23 +121,20 @@ export default function Dashboard({ profile, go = () => {}, favs, tabs = [], sub
     return () => { clearTimeout(timer); supabase.removeChannel(ch); };
   }, []);
 
-  if (kpiKind && view === "kpi") {
+  // Production Manager and General Manager: the KPI dashboard IS their dashboard (Admin, HR and the rest keep the normal one)
+  if (kpiKind) {
     const canGo = (t, sub) => tabs.some((x) => x.id === t) && (!sub || !subIds[t] || subIds[t].includes(sub));
-    return <RoleKpiDashboard kind={kpiKind} profile={profile} go={go} canGo={canGo} onBack={() => setView("home")} />;
+    return (
+      <div className="space-y-6">
+        {favs && <Favorites favs={favs} tabs={tabs} subIds={subIds} profile={profile} go={go} />}
+        <RoleKpiDashboard kind={kpiKind} profile={profile} go={go} canGo={canGo} />
+      </div>
+    );
   }
   if (loading || !stats) return <p className="text-stone-500 text-sm">Loading dashboard…</p>;
 
   return (
     <div className="space-y-6">
-      {kpiKind && (
-        <div className="flex justify-end">
-          <button type="button" onClick={() => setView("kpi")} data-testid="kpi-entry" title="Production KPI Dashboard"
-            className="group inline-flex items-center gap-3 rounded-2xl border border-[#2f3f87]/25 bg-white pl-2 pr-4 py-2 shadow-sm hover:shadow-md hover:border-[#2f3f87]/60 transition">
-            <span className="w-11 h-11 rounded-xl flex items-center justify-center text-white" style={{ background: "#2f3f87" }}><Gauge size={24} strokeWidth={1.8} /></span>
-            <span className="text-left leading-tight"><span className="block text-sm font-bold text-[#2f3f87]">KPI Dashboard</span><span className="block text-[11px] text-stone-500">Production KPIs, graphs & actions</span></span>
-          </button>
-        </div>
-      )}
       {favs && <Favorites favs={favs} tabs={tabs} subIds={subIds} profile={profile} go={go} />}
       <TodayPanel profile={profile} go={go} />
       <AlertTicker profile={profile} />
