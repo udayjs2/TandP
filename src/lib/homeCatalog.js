@@ -26,7 +26,7 @@ export const HOME_GROUPS = {
   ],
   sales: [
     { heading: "Customers & leads", items: [["leads", "Leads", SALESY], ["actions", "Action Tracker", SALESY], ["customers", "Customers", ANY], ["vendors", "Vendors", SALESY]] },
-    { heading: "Orders & pricing", items: [["orders", "Sales Orders", ["admin", "gm", "pm", "sales", "sales_manager"]], ["estimate", "Price Estimate", [...SALESY, "finance"]], ["material", "Material", [...SALESY, "finance"]], ["commission", "Commission", ["admin", "gm", "pm", "sales", "sales_manager"]]] },
+    { heading: "Orders & pricing", items: [["orders", "Sales Orders", ["admin", "gm", "pm", "sales", "sales_manager"]], ["ratecard", "Rate Card", [...SALESY, "finance"]], ["estimate", "Price Estimate", [...SALESY, "finance"]], ["material", "Material", [...SALESY, "finance"]], ["commission", "Commission", ["admin", "gm", "pm", "sales", "sales_manager"]]] },
     { heading: "Team", items: [["targets", "Targets & Expenses", ["admin", "hr", "gm", "pm"]]] },
   ],
   finance: [

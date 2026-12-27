@@ -1607,3 +1607,24 @@ No migration.
 
 ## v202 — PM / GM dashboard: report buttons + Team Leaders today (built on v200, no migration)
 - The v200 KPI dashboard is unchanged. Above it: "Morning meeting report" and "Day-end report" buttons (each opens the report in a window). Below it: "Team Leaders — today's work" (orders, items, priority, output/target, live). v201's tab bar is dropped.
+
+## v203 — Rate cards, quotation from rate card, agreement priced from measurements + product design (migration_128)
+**Run `supabase/migration_128.sql`** (after 127).
+- CRM & Sales → Orders & pricing → **Rate Card**, with three tabs:
+  - **Product Rate Card** — standard selling prices: product, description, unit (set/piece/pair/kg/metre), rate, MOQ (blank = no MOQ), additional charges, bulk-discount tiers (rate once a quantity is reached), the classes it applies to, plus validity dates and GST % on the card. "Start with the T&P example prices" loads ₹350 / 370 / 410 / sports T-shirt / track pant.
+  - **Customer-Specific Rate Cards** — negotiated prices for one school; can start as a copy of the standard card. A customer price overrides the standard price for the same product.
+  - **Production Cost Sheet** — fabric, stitching, printing, labour, overhead per product, with margin ₹ and % against the rate (also shown against each customer's negotiated price). Admin, Finance, GM and PM only; Sales never gets this table.
+  - Who edits: Admin, HR, GM, PM, Sales Manager. Salespeople and Finance can view the cards.
+- **Quotation**: new "Fill from rate card" link above the items. Pick products from the customer's card (if any) plus the standard card; they are added as per-set prices (and MOQ / extra charge / bulk rate notes go in the notes). Typing items and prices by hand works exactly as before.
+- **Order agreement**: "Calculate from measurements" counts the students per class from the order's Measurements and multiplies by the rate-card price (e.g. Classes 1–5 × ₹370). Lines are editable, extra products can be added, classes with no price are listed. The agreement print/customer page and the order's sales value then use these lines (+ GST). Without lines it works as before.
+- **Order agreement now includes the product design** (Order Spec): an extra "Product design & specification" page in the printed agreement and a "Product design" card on the customer's agreement link (illustrations and specification; photos stay private). Untick "Include the product design" to leave it out.
+- Class names are read as: LKG/UKG/Nursery/Pre-primary = pre-primary; 1, 1st, Class 5, V, 10th = class numbers 1–12. Anything else is reported as "not priced".
+- Not built: printing the rate card itself as a PDF.
+
+## v204 — Saved Price Estimate makes the customer's own rate card (migration_129)
+**Run `supabase/migration_129.sql`** (after 128).
+- Saving a Price Estimate that has a customer name creates (or updates) that customer's rate card "Estimate — <customer>" under CRM & Sales → Rate Card → Customer-Specific. Each estimate line becomes a product: a single price becomes a per-piece product; set prices ("1st to 5th 370") become per-set products with the class range read from the label (LKG/UKG/Pre-primary = pre-primary).
+- It is an ordinary customer card, so it can be edited (prices, MOQ, bulk tiers, classes, add/remove products). Saving or editing an estimate again for the same customer replaces only the prices from that estimate and the same products; other products and hand edits on the card are left alone.
+- Quotation → "Fill from rate card" and Order agreement → "Calculate from measurements" use the customer's card automatically (their prices first, the standard card for anything not priced).
+- Order agreement has a new "Rate card to use" selector: Automatic, the Standard card, or any customer card.
+- Salespeople can save estimates and get the card made (done through a function, `save_estimate_rate_card`; they still cannot edit rate cards directly). Cost figures are not copied to the card.

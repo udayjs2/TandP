@@ -5,6 +5,9 @@ import { X, FileText } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Modal, Field, inputCls, Btn } from "./ui";
 import { todayStr, fmtMoney, orderItemsRequired } from "../lib/helpers";
+import { fetchAll } from "../lib/fetchAll";
+import { buildLines, itemLabel, linesTotal, mergedItems, pickCards, rateForQty } from "../lib/rateCard";
+import { GarmentBlock, OtherBlock } from "./OrderPrint";
 
 export function AgreementModal({ order, settings, onClose }) {
   const [f, setF] = useState({
@@ -23,7 +26,12 @@ export function AgreementModal({ order, settings, onClose }) {
     balance_days: 7,
     transportation: "As mutually agreed",
     unclaimed_goods_days: 15,
+    show_spec: true,
   });
+  const [lines, setLines] = useState([]);       // priced lines from measurements x rate card
+  const [rc, setRc] = useState({ busy: false, msg: "", unpriced: [], students: 0, cards: null, items: [], cardName: "", cardId: null });
+  const [pickItem, setPickItem] = useState("");
+  const [choice, setChoice] = useState("auto"); // "auto" = this customer's card, else the standard card; or one chosen card
   const [rates, setRates] = useState((order.items || []).map((it) => ({ description: it.description, rate: "" })));
   const [saving, setSaving] = useState(false);
   const [agreement, setAgreement] = useState(null);
@@ -39,6 +47,8 @@ export function AgreementModal({ order, settings, onClose }) {
         const a = data && data[0];
         if (a) {
           setSaved(a);
+          setLines((a.rate_lines || []).map((l) => ({ ...l })));
+          setRc((x) => ({ ...x, cardId: a.rate_card_id || null }));
           const keep = {};
           Object.keys(f).forEach((k) => { if (a[k] !== null && a[k] !== undefined) keep[k] = a[k]; });
           setF((x) => ({ ...x, ...keep }));
@@ -53,6 +63,51 @@ export function AgreementModal({ order, settings, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id]);
 
+  const loadCards = async () => {
+    if (rc.cards) return { cards: rc.cards, items: rc.items };
+    const [c, i] = await Promise.all([supabase.from("rate_cards").select("*"), supabase.from("rate_card_items").select("*").order("sort_no")]);
+    if (c.error) throw c.error;
+    setRc((x) => ({ ...x, cards: c.data || [], items: i.data || [] }));
+    return { cards: c.data || [], items: i.data || [] };
+  };
+  // count the students per class from the Measurements and price each class group from the rate card
+  const idsFor = (cards) => {
+    const p = pickCards(cards, order.customer_name, todayStr());
+    const auto = [...p.customer.map((c) => c.id), ...p.standard.map((c) => c.id)];
+    if (choice === "auto") return auto;
+    return [choice, ...p.standard.map((c) => c.id).filter((x) => x !== choice)];   // the chosen card first, the standard card for anything it does not price
+  };
+  const calcFromMeasurements = async () => {
+    setRc((x) => ({ ...x, busy: true, msg: "", unpriced: [] }));
+    try {
+      const { cards, items } = await loadCards();
+      const p = pickCards(cards, order.customer_name, todayStr());
+      const ids = idsFor(cards);
+      if (!ids.length) return setRc((x) => ({ ...x, busy: false, msg: "No rate card is in force. Add one in CRM & Sales → Rate Card." }));
+      const students = await fetchAll(() => supabase.from("measurement_students").select("id, class_name").eq("order_id", order.id));
+      if (!students.length) return setRc((x) => ({ ...x, busy: false, msg: "No measurements have been uploaded for this order yet (Measurements → this order)." }));
+      const merged = mergedItems(ids, cards, items);
+      const r = buildLines(merged, students);
+      const manual = lines.filter((l) => l.class_from === undefined || l.class_from === null);
+      setLines([...r.lines, ...manual]);
+      const used = choice === "auto" ? (p.customer[0] || p.standard[0]) : cards.find((c) => c.id === choice);
+      if (used && used.gst_percent !== null && used.gst_percent !== undefined) setF((x) => ({ ...x, gst_percent: used.gst_percent }));
+      setRc((x) => ({ ...x, busy: false, students: r.total, unpriced: r.unpriced, cardId: used?.id || null, cardName: ids.map((id) => cards.find((c) => c.id === id)?.name).filter(Boolean).join(" + "), msg: r.lines.length ? "" : "No class-based product on the rate card matches these classes." }));
+    } catch (e) { setRc((x) => ({ ...x, busy: false, msg: e.message })); }
+  };
+  const addCardLine = async () => {
+    const { cards, items } = await loadCards();
+    const it = mergedItems(idsFor(cards), cards, items).find((x) => x.id === pickItem);
+    if (!it) return;
+    setLines((l) => [...l, { label: itemLabel(it), qty: 1, rate: rateForQty(it, 1), source: it.source || "" }]);
+    setPickItem("");
+  };
+  const cardItems = (() => {
+    if (!rc.cards) return [];
+    return mergedItems(idsFor(rc.cards), rc.cards, rc.items);
+  })();
+  useEffect(() => { loadCards().catch(() => {}); /* eslint-disable-next-line */ }, []);
+  const updLine = (i, patch) => setLines((l) => l.map((x, k) => (k === i ? { ...x, ...patch } : x)));
   const updateRate = (idx, rate) => setRates(rates.map((r, i) => (i === idx ? { ...r, rate } : r)));
 
   const generate = async (e) => {
@@ -68,6 +123,8 @@ export function AgreementModal({ order, settings, onClose }) {
       balance_days: Number(f.balance_days) || 0,
       unclaimed_goods_days: Number(f.unclaimed_goods_days) || 0,
       item_rates: rates.map((r) => ({ description: r.description, rate: Number(r.rate) || 0 })),
+      rate_lines: lines.filter((l) => String(l.label || "").trim() && Number(l.qty) > 0).map((l) => ({ label: String(l.label).trim(), qty: Number(l.qty), rate: Number(l.rate) || 0, ...(l.class_from !== undefined && l.class_from !== null ? { class_from: l.class_from, class_to: l.class_to } : {}), ...(l.source ? { source: l.source } : {}) })),
+      rate_card_id: rc.cardId || null,
     };
     const { data, error } = saved
       ? await supabase.from("order_agreements").update(payload).eq("id", saved.id).select().single()
@@ -129,7 +186,47 @@ export function AgreementModal({ order, settings, onClose }) {
           </div>
         </div>
 
-        <div className="border-t border-stone-200 my-3 pt-3">
+        <div className="border-t border-stone-200 my-3 pt-3" data-testid="agr-ratecard">
+          <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+            <span className="text-xs font-semibold text-stone-700">Order value from Measurements × Rate Card</span>
+            <Btn variant="ghost" onClick={calcFromMeasurements} disabled={rc.busy} data-testid="agr-calc">{rc.busy ? "Calculating…" : lines.length ? "Recalculate from measurements" : "Calculate from measurements"}</Btn>
+          </div>
+          <p className="text-[11px] text-stone-500 mb-2">Counts the students in each class from the uploaded measurements and multiplies by the rate-card price for that class group (a customer-specific card wins over the standard one).</p>
+          <Field label="Rate card to use">
+            <select className={inputCls} value={choice} onChange={(e) => setChoice(e.target.value)} data-testid="agr-card-choice">
+              <option value="auto">Automatic — this customer's card, else the standard card</option>
+              {(rc.cards || []).filter((c) => c.is_active !== false).map((c) => <option key={c.id} value={c.id}>{c.kind === "customer" ? `Customer card — ${c.customer_name}: ${c.name}` : `Standard — ${c.name}`}</option>)}
+            </select>
+          </Field>
+          {rc.msg && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2" data-testid="agr-rc-msg">{rc.msg}</p>}
+          {rc.cardName && <p className="text-xs text-emerald-800 mb-1">Priced from: {rc.cardName} · {rc.students} students measured</p>}
+          {rc.unpriced.length > 0 && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2" data-testid="agr-unpriced">Not priced (no rate-card product for these classes): {rc.unpriced.map((u) => `${u.cls} (${u.count})`).join(", ")}. Add a line below if they should be charged.</p>}
+          {lines.length > 0 && (
+            <div className="overflow-x-auto max-w-full mb-2"><table className="w-full text-sm">
+              <thead className="text-xs text-stone-500 uppercase"><tr><th className="text-left py-1">Item</th><th className="text-right w-20">Qty</th><th className="text-right w-24">Rate ₹</th><th className="text-right w-24">Amount</th><th className="w-6"></th></tr></thead>
+              <tbody>{lines.map((l, i) => (
+                <tr key={i} data-testid="agr-line">
+                  <td className="pr-2 py-1"><textarea rows={2} className={inputCls + " !py-1 text-xs"} value={l.label} onChange={(e) => updLine(i, { label: e.target.value })} aria-label="Line item" /></td>
+                  <td className="pr-1"><input type="number" min="0" className={inputCls + " !py-1 text-right"} value={l.qty} onChange={(e) => updLine(i, { qty: e.target.value })} aria-label="Line qty" /></td>
+                  <td className="pr-1"><input type="number" min="0" className={inputCls + " !py-1 text-right"} value={l.rate} onChange={(e) => updLine(i, { rate: e.target.value })} aria-label="Line rate" /></td>
+                  <td className="text-right font-mono text-xs">{fmtMoney((Number(l.qty) || 0) * (Number(l.rate) || 0))}</td>
+                  <td><button type="button" className="text-stone-400 hover:text-rose-600 text-xs" onClick={() => setLines(lines.filter((_, k) => k !== i))} aria-label="Remove line">✕</button></td>
+                </tr>))}
+              </tbody>
+              <tfoot><tr><td colSpan={3} className="text-right text-xs font-semibold pt-1">Order value (before GST)</td><td className="text-right font-mono font-semibold pt-1" data-testid="agr-lines-total">{fmtMoney(linesTotal(lines))}</td><td></td></tr></tfoot>
+            </table></div>
+          )}
+          <div className="flex gap-2 flex-wrap items-center">
+            <select className={inputCls + " !w-auto max-w-[260px]"} value={pickItem} onFocus={() => loadCards().catch(() => {})} onChange={(e) => setPickItem(e.target.value)} aria-label="Add a rate card product">
+              <option value="">+ Add a product from the rate card…</option>{cardItems.map((i) => <option key={i.id} value={i.id}>{itemLabel(i)} — {fmtMoney(i.rate)}</option>)}
+            </select>
+            {pickItem && <Btn variant="ghost" onClick={addCardLine}>Add line</Btn>}
+            <button type="button" className="text-xs text-indigo-700 hover:underline" onClick={() => setLines([...lines, { label: "", qty: "", rate: "" }])}>+ Blank line</button>
+          </div>
+          <label className="flex items-center gap-2 text-sm mt-3"><input type="checkbox" checked={!!f.show_spec} onChange={(e) => setF({ ...f, show_spec: e.target.checked })} data-testid="agr-show-spec" /> Include the product design &amp; specification (Order Spec) in the agreement</label>
+        </div>
+
+        {lines.length === 0 && <div className="border-t border-stone-200 my-3 pt-3">
           <span className="block text-xs font-semibold text-stone-700 mb-2">Rate per item (for this order)</span>
           {rates.length === 0 && <p className="text-xs text-stone-400">This order has no items yet.</p>}
           {rates.map((r, idx) => (
@@ -138,6 +235,8 @@ export function AgreementModal({ order, settings, onClose }) {
               <input type="number" min="0" placeholder="Rate ₹" className={inputCls} value={r.rate} onChange={(e) => updateRate(idx, e.target.value)} />
             </div>
           ))}
+          </div>}
+        <div className="border-t border-stone-200 my-3 pt-3">
           <Field label="GST %">
             <input type="number" min="0" className={inputCls + " w-24"} value={f.gst_percent} onChange={(e) => setF({ ...f, gst_percent: e.target.value })} />
           </Field>
@@ -184,9 +283,21 @@ export function AgreementModal({ order, settings, onClose }) {
 
 export function PrintAgreement({ agreement, order, settings, onClose }) {
   const items = order.items || [];
+  const aLines = (agreement.rate_lines || []).filter((l) => Number(l.qty) > 0);
+  const useLines = aLines.length > 0;
+  const [specRow, setSpecRow] = useState(null);
+  useEffect(() => {
+    if (agreement.show_spec === false) return;
+    supabase.from("order_specs").select("spec, photos").eq("order_id", order.id).maybeSingle().then(({ data }) => setSpecRow(data || null));
+  }, [order.id, agreement.show_spec]);
   const rateFor = (desc) => (agreement.item_rates || []).find((r) => r.description === desc)?.rate || 0;
-  const totalQty = orderItemsRequired(items);
-  const subtotal = items.reduce((s, it) => s + (Number(it.quantity) || 0) * rateFor(it.description), 0);
+  const totalQty = useLines ? aLines.reduce((s, l) => s + Number(l.qty), 0) : orderItemsRequired(items);
+  const subtotal = useLines ? linesTotal(aLines) : items.reduce((s, it) => s + (Number(it.quantity) || 0) * rateFor(it.description), 0);
+  const spec = specRow?.spec || {};
+  const photos = specRow?.photos || {};
+  const specKinds = ["tshirt", "pant"].filter((k) => spec[k] && spec[k].enabled !== false);
+  const specOthers = (spec.others || []).filter((x) => x && x.enabled !== false);
+  const hasSpec = agreement.show_spec !== false && (specKinds.length > 0 || specOthers.length > 0);
   const gstAmount = (subtotal * Number(agreement.gst_percent || 0)) / 100;
   const grandTotal = subtotal + gstAmount;
   const businessName = settings?.business_name || "TandP Textiles";
@@ -242,7 +353,15 @@ export function PrintAgreement({ agreement, order, settings, onClose }) {
             </tr>
           </thead>
           <tbody>
-            {items.map((it) => (
+            {useLines && aLines.map((l, i) => (
+              <tr key={i} data-testid="print-line">
+                <td className="border border-stone-500 px-1.5 py-1">{l.label}</td>
+                <td className="border border-stone-500 px-1.5 py-1 text-right">{l.qty}</td>
+                <td className="border border-stone-500 px-1.5 py-1 text-right">{fmtMoney(l.rate)}</td>
+                <td className="border border-stone-500 px-1.5 py-1 text-right">{fmtMoney(Number(l.qty) * Number(l.rate))}</td>
+              </tr>
+            ))}
+            {!useLines && items.map((it) => (
               <tr key={it.description}>
                 <td className="border border-stone-500 px-1.5 py-1">{it.description}</td>
                 <td className="border border-stone-500 px-1.5 py-1 text-right">{it.quantity}</td>
@@ -325,8 +444,20 @@ export function PrintAgreement({ agreement, order, settings, onClose }) {
           Amendments should be made in writing and acknowledged by both Parties.
         </Clause>
 
-        {/* ===== PAGE 2 (the company header repeats on every printed page) ===== */}
         </PrintFrame>
+        {hasSpec && (
+          <div style={{ breakBefore: "page", pageBreakBefore: "always" }} data-testid="print-spec">
+            <PrintFrame header={<PrintHeader name={businessName.toUpperCase()} subtitle="SCHOOL UNIFORMS • GARMENT MANUFACTURING" address={businessAddress || "Chinthavaram Ponnavolu Road, Chillakuru Mandal, Nellore District, Andhra Pradesh - 524412"} phone={settings?.phone} gstin={settings?.gstin} />}>
+              <h2 className="text-center text-base font-bold my-3">PRODUCT DESIGN &amp; SPECIFICATION</h2>
+              <p className="text-xs mb-3">Order / PO No.: {order.order_number} · {order.customer_name}. This is the design the Customer is approving; bulk production follows it.</p>
+              <div className="space-y-3">
+                {specKinds.map((k) => <GarmentBlock key={k} kind={k} spec={spec[k]} photos={photos[k] || []} />)}
+                {specOthers.map((x) => <OtherBlock key={x.id} other={x} photos={photos[`other-${x.id}`] || []} />)}
+              </div>
+            </PrintFrame>
+          </div>
+        )}
+        {/* ===== PAGE 2 (the company header repeats on every printed page) ===== */}
         {/* part 2 is its own framed block that always starts on a fresh page, with the same company header */}
         <div style={{ breakBefore: "page", pageBreakBefore: "always" }}>
         <PrintFrame header={<PrintHeader name={businessName.toUpperCase()} subtitle="SCHOOL UNIFORMS • GARMENT MANUFACTURING" address={businessAddress || "Chinthavaram Ponnavolu Road, Chillakuru Mandal, Nellore District, Andhra Pradesh - 524412"} phone={settings?.phone} gstin={settings?.gstin} />}>

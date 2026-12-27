@@ -100,7 +100,7 @@ const RULES = [
   [/^orders?$|^all orders|production$/, "orders"], [/sales orders?|^orders$/, "salesorder"], [/cutting/, "cutting"], [/measure/, "measure"],
   [/^output|daily/, "output"], [/quality/, "quality"], [/planner/, "planner"], [/my attendance/, "myatt"], [/attendance/, "attendance"],
   [/leave/, "leave"], [/payroll|salary/, "payroll"], [/advance/, "advance"], [/expens|expenditure/, "wallet"], [/employee|^hr|workforce/, "people"],
-  [/estimate rates?|rates/, "calc"], [/estimate|price/, "tag"], [/purchase/, "cart"], [/inventory|stock|fabric/, "boxes"], [/log/, "scroll"],
+  [/rate card/, "tag"], [/estimate rates?|rates/, "calc"], [/estimate|price/, "tag"], [/purchase/, "cart"], [/inventory|stock|fabric/, "boxes"], [/log/, "scroll"],
   [/delete/, "trash"], [/approv/, "approve"], [/action/, "flag"], [/lead/, "funnel"], [/customer profit/, "profit"], [/customer/, "customer"], [/vendor|supplier|dispatch|delivery/, "truck"],
   [/material/, "swatch"], [/target/, "target"], [/profitab|finance & profit|profit/, "profit"], [/invoice/, "invoice"], [/payment/, "card"], [/investor/, "pie"], [/loan/, "bank"],
   [/new sale|^sale$/, "pos"], [/product/, "hanger"], [/stamp/, "stamp"], [/referral/, "gift"], [/config|setting/, "gear"],

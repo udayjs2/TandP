@@ -3,6 +3,7 @@ import { Plus, Trash2, X, Printer, Send, Pencil } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Modal, Field, inputCls, Btn } from "./ui";
 import GstInput from "./GstInput";
+import RateCardPicker from "./RateCardPicker";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { fmtMoney, gstBreakup, itemsTotal, todayStr } from "../lib/helpers";
 
@@ -66,6 +67,13 @@ export function QuotationModal({ lead, quote, profile, onClose, onSaved }) {
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+  const [pickRc, setPickRc] = useState(false);
+  const fromRateCard = (lines, info) => setF((p) => ({
+    ...p,
+    items: [...p.items.filter((it) => it.description.trim() || Number(it.quantity) > 0 || cleanTiers(it.tiers).length), ...lines],
+    notes: p.notes || info.notes || "",
+    valid_until: info.valid_to && (!p.valid_until || info.valid_to < p.valid_until) ? info.valid_to : p.valid_until,
+  }));
   const upd = (i, patch) => setF((p) => ({ ...p, items: p.items.map((it, k) => (k === i ? { ...it, ...patch } : it)) }));
   const clean = f.items.filter((it) => it.description.trim() && (Number(it.quantity) > 0 || cleanTiers(it.tiers).length)).map((it) => {
     const tiers = cleanTiers(it.tiers);
@@ -103,7 +111,7 @@ export function QuotationModal({ lead, quote, profile, onClose, onSaved }) {
       <Field label="Customer / school name"><input className={inputCls} value={f.customer_name} onChange={(e) => setF({ ...f, customer_name: e.target.value })} /></Field>
       <Field label="Address"><textarea rows={2} className={inputCls} value={f.customer_address || ""} onChange={(e) => setF({ ...f, customer_address: e.target.value })} /></Field>
       <Field label="Customer GSTIN (optional)"><GstInput value={f.customer_gstin} onChange={(v) => setF((p) => ({ ...p, customer_gstin: v }))} /></Field>
-      <div className="text-xs font-medium text-stone-600 mb-1">Items</div>
+      <div className="flex items-center justify-between mb-1"><div className="text-xs font-medium text-stone-600">Items</div><button type="button" onClick={() => setPickRc(true)} className="text-xs text-indigo-700 hover:underline" data-testid="quote-from-ratecard">Fill from rate card</button></div>
       {f.items.map((it, i) => (
         <div key={i} data-testid="quote-item"><div className="grid grid-cols-12 gap-2 mb-2 items-center" data-testid="quote-row">
           <input className={inputCls + " col-span-12 sm:col-span-5"} placeholder="Item (e.g. School shirt, boys, half sleeve)" value={it.description} onChange={(e) => upd(i, { description: e.target.value })} />
@@ -134,6 +142,7 @@ export function QuotationModal({ lead, quote, profile, onClose, onSaved }) {
         <Btn variant="ghost" disabled={saving} onClick={() => save(false)}>Save draft</Btn>
         <Btn disabled={saving} onClick={() => save(true)}><Send size={14} /> Save &amp; mark sent</Btn>
       </div>
+      {pickRc && <RateCardPicker customerName={f.customer_name} onAdd={fromRateCard} onClose={() => setPickRc(false)} />}
     </Modal>
   );
 }

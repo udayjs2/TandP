@@ -4,6 +4,7 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
 import { readTableFromFile, autoMap, buildEntries, TEMPLATE_HEADERS } from "../lib/measurements";
 import { FEEDBACK_ITEMS, DELIVERY_TIMINGS } from "../lib/helpers";
+import { GarmentBlock, OtherBlock } from "./OrderPrint";
 
 const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
@@ -107,6 +108,17 @@ export function AgreementPage() {
           </div>
         )}
       </Card>
+
+      {data.spec && (["tshirt", "pant"].some((k) => data.spec[k] && data.spec[k].enabled !== false) || (data.spec.others || []).some((x) => x && x.enabled !== false)) && (
+        <Card className="p-5 mb-4" data-testid="cust-spec">
+          <h3 className="font-semibold mb-1">Product design</h3>
+          <p className="text-xs text-stone-500 mb-3">The design and specification we will make. Please check it before you confirm.</p>
+          <div className="space-y-3">
+            {["tshirt", "pant"].filter((k) => data.spec[k] && data.spec[k].enabled !== false).map((k) => <GarmentBlock key={k} kind={k} spec={data.spec[k]} />)}
+            {(data.spec.others || []).filter((x) => x && x.enabled !== false).map((x) => <OtherBlock key={x.id} other={x} />)}
+          </div>
+        </Card>
+      )}
 
       {(choice || !open) && (
         <Card className={`p-5 text-sm ${data.agreement_status === "Agreed" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : data.agreement_status === "Disagreed" ? "bg-rose-50 border-rose-200 text-rose-800" : "bg-white"}`}>

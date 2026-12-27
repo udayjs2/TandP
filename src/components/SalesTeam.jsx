@@ -12,6 +12,7 @@ import ActionTracker from "./ActionTracker";
 import SalesOrders from "./SalesOrders";
 import Commission from "./Commission";
 import PriceEstimate from "./PriceEstimate";
+import RateCards from "./RateCards";
 import Materials from "./Materials";
 
 export default function SalesTeam({ profile, initial }) {
@@ -23,6 +24,7 @@ export default function SalesTeam({ profile, initial }) {
     ...(isAdmin || isSales ? [{ id: "actions", label: "Action Tracker", icon: ListChecks, render: () => <ActionTracker profile={profile} /> }] : []),
     ...(["admin", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "orders", label: "Sales Orders", icon: PackageSearch, render: () => <SalesOrders profile={profile} /> }] : []),
     ...(["admin", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "commission", label: "Commission", icon: BadgeIndianRupee, render: () => <Commission profile={profile} /> }] : []),
+    ...(["admin", "hr", "finance", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "ratecard", label: "Rate Card", icon: BadgeIndianRupee, render: () => <RateCards profile={profile} /> }] : []),
     ...(["admin", "finance", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "estimate", label: "Price Estimate", icon: Calculator, render: () => <PriceEstimate profile={profile} /> }] : []),
     ...(["admin", "finance", "gm", "pm", "sales", "sales_manager"].includes(role) ? [{ id: "material", label: "Material", icon: Shirt, render: () => <Materials profile={profile} /> }] : []),
     ...(isAdmin ? [{ id: "targets", label: "Targets & Expenses", icon: Wallet, render: () => <AdminSalesTeam /> }] : []),

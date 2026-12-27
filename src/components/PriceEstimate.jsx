@@ -5,6 +5,7 @@ import { Card, Field, inputCls, Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { fmtMoney } from "../lib/helpers";
 import { garmentsOf, baseGarment, FINISHES, estimateLine, buildHistory } from "../lib/estimate";
+import { itemsFromEstimate } from "../lib/rateCard";
 import EstimateLook from "./EstimateLook";
 import { AskDocKind, SetPrices, cleanTiers } from "./Quotations";
 import { GarmentArt, Swatch } from "./GarmentArt";
@@ -71,9 +72,19 @@ export default function PriceEstimate({ profile }) {
       lines: used.map(({ l, c }) => ({ garment: l.garment, finish: l.finish, fabric: c.fab.label, color: l.color || null, look: lookSnapshot(baseGarment(s, l.garment), l), tiers: cleanTiers(l.tiers), unit: c.unit, rate: c.rate, fabric_per_piece: c.perPiece, parts: c.parts, cost: c.cost, minimum: c.minimum, quote: c.quote, price: c.price, qty: c.qty, total: c.total,
         input: { garment: l.garment, fsrc: srcOf(l), fabricKey: l.fabricKey, ...lookOf(l), finish: l.finish, qty: l.qty, fabricQty: l.fabricQty, perUnit: l.perUnit, final: l.final, tiers: l.tiers || [] } })),
       totals: { total: used.reduce((t, { c }) => t + c.total, 0), pieces: used.reduce((t, { c }) => t + c.qty, 0), items: used.length } };
-    const { error } = editId ? await supabase.from("price_estimates").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", editId) : await supabase.from("price_estimates").insert(payload);
+    const { data: savedRow, error } = editId ? await supabase.from("price_estimates").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", editId).select("id").single() : await supabase.from("price_estimates").insert(payload).select("id").single();
     if (error) return setMsg(error.message);
-    setMsg(`${editId ? "Estimate updated" : "Estimate saved"} with ${used.length} item${used.length > 1 ? "s" : ""} — total ${fmtMoney(payload.totals.total)}.`);
+    // the saved prices become this customer's own rate card (used by the quotation and the order agreement; editable under Rate Card)
+    let rcNote = "";
+    const estId = editId || savedRow?.id;
+    if (payload.customer && estId) {
+      const items = itemsFromEstimate(payload.lines, gname, fname);
+      if (items.length) {
+        const { error: re } = await supabase.rpc("save_estimate_rate_card", { p_estimate: estId, p_customer: payload.customer, p_items: items });
+        rcNote = re ? ` Couldn't update the customer rate card (${re.message}).` : ` ${payload.customer}'s rate card was updated (CRM & Sales → Rate Card).`;
+      }
+    } else if (!payload.customer) rcNote = " Enter a customer name to also make that customer's rate card.";
+    setMsg(`${editId ? "Estimate updated" : "Estimate saved"} with ${used.length} item${used.length > 1 ? "s" : ""} — total ${fmtMoney(payload.totals.total)}.${rcNote}`);
     setEditId(null); setCustomer(""); setNote(""); setLines([blank()]); loadSaved();
   };
   const startEdit = (e) => {
