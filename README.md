@@ -1643,3 +1643,16 @@ No migration.
 - **Fix – prices not showing**: cards made from a Price Estimate hold per-piece products (no classes) and were skipped, leaving the agreement empty. They are now matched to the order's items by garment (T-shirt/Pant/Short/Skirt, best match on the product wording) and priced with the order quantity. The agreement now prices itself when opened (nothing saved yet) and whenever you pick another rate card, and always says why when nothing matches.
 - **Order spec on the agreement**: the form now shows "Product design on file: …" or a warning when the order has no saved design (Order Spec must be saved for it to print). The Print button waits until the design has loaded.
 - A price typed above the list price becomes the new list price (no negative discount). Quotation picker / agreement product list show the class and size range of each line.
+
+## v207 — Simpler measurement sheet with a Remarks column (migration_132)
+**Run `supabase/migration_132.sql`** (after 131).
+- Measurements → "Blank template" and the customer link's "Download blank template" / "Export student list" now contain only: Student name, Class, Section, Roll no, one **size** column per garment (Shirt, T-Shirt, Pant, Short, Skirt, Coat), and **Remarks**. The many individual measurement columns (Length, Shoulder, Chest, Waist, Sleeve …, the coloured ones) are no longer in the customer sheet — they are taken at the school and can still be entered in the app.
+- **Remarks** (also read from columns named Notes / Comments / Additional details) is saved with the student (`measurement_students.notes`), shown under the student's name in Measurements, editable in Add/Edit student, imported from Excel (new "Remarks" choice in the column mapper) and included in the Excel export. The customer upload on the order link saves it too (migration_132 updates the two customer functions).
+- The staff "Export Excel" keeps the full sheet (with the measurement columns) plus Remarks at the end. Old sheets that still have the measurement columns import exactly as before.
+
+## v208 — Standard measurement chart + garments per order (migration_133)
+**Run `supabase/migration_133.sql`** (after 132).
+- **Garments & measurements** (unchanged) now has a **Size chart** button per garment: for each size (22, 24, 26 … or S, M, L) type the standard Length / Shoulder / Chest etc. These values fill automatically for every student with that size (shown as the grey value in the student form, and in Export Excel). Typing a value for one student still overrides the chart.
+- **Garments for this order**: tick which garments (T-Shirt, Pant, Short, Skirt …) an order uses. Only those appear in the student form, the Blank template, and the customer link's template/export. None ticked = all garments (as before). A garment that already has sizes on the order stays visible.
+- The Excel sheet is: Student name, Class, Section, Roll no, one **size** column per chosen garment, Remarks. No Length/Shoulder/Chest columns.
+- **Old sheets still import**: the customer link and the staff import read every garment and measurement column, whether or not the garment is ticked for the order.

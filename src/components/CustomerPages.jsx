@@ -265,8 +265,10 @@ export function DeliveryPage() {
   const [meas, setMeas] = useState(undefined);
   const [mf, setMf] = useState({ q: "", cls: "", sec: "", roll: "" });
   const [imp, setImp] = useState(null);
+  // the sheet only carries the garments chosen for this order (none chosen = all); older sheets with other garments still import
+  const tplItems = (meas?.selected || []).length ? (meas?.items || []).filter((it) => meas.selected.includes(it.name)) : (meas?.items || []);
   const reloadMeas = () => supabase.rpc("public_order_measurements", { p_order_number: order, p_tracking_code: code }).then(({ data: d }) => setMeas(d || null));
-  const saveBook = async (rows, fname, headers = TEMPLATE_HEADERS(meas?.items || [])) => {
+  const saveBook = async (rows, fname, headers = TEMPLATE_HEADERS(tplItems)) => {
     const mod = await import("exceljs/dist/exceljs.min.js"); const ExcelJS = mod.default || mod;
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Students");
     ws.addRow(headers); rows.forEach((r) => ws.addRow(r));
@@ -286,7 +288,7 @@ export function DeliveryPage() {
   };
   const submitRoster = async () => {
     setImp((x) => ({ ...x, busy: true, msg: "" }));
-    const { data: d, error } = await supabase.rpc("public_import_students", { p_order_number: order, p_tracking_code: code, p_students: imp.entries.map((e) => ({ name: e.student.name, class_name: e.student.class_name, section: e.student.section, roll_no: e.student.roll_no, records: e.records })) });
+    const { data: d, error } = await supabase.rpc("public_import_students", { p_order_number: order, p_tracking_code: code, p_students: imp.entries.map((e) => ({ name: e.student.name, class_name: e.student.class_name, section: e.student.section, roll_no: e.student.roll_no, remarks: e.student.remarks || "", records: e.records })) });
     if (error || !d) { setImp((x) => ({ ...x, busy: false, msg: error ? error.message : "Not allowed." })); return; }
     await reloadMeas(); setImp({ entries: [], found: {}, done: `${d.added} student${d.added === 1 ? "" : "s"} added${d.updated ? `, ${d.updated} already in the list updated with their sizes` : ""}${d.skipped ? `, ${d.skipped} blank or repeated rows skipped` : ""}.` });
   };
@@ -379,9 +381,10 @@ export function DeliveryPage() {
           <Card className="p-5 mb-4" data-testid="cust-measurements">
             <div className="flex items-center justify-between mb-1"><h2 className="font-semibold text-lg">{meas.order_number}</h2><span className="text-xs text-stone-500">{meas.customer_name}</span></div>
             <h3 className="font-semibold text-sm mb-2">Students &amp; measurements <span className="text-stone-400 font-normal">· {shown.length} of {students.length} students</span></h3>
+            <p className="text-xs text-stone-500 mb-2">Fill in the student name, class, section, roll no and the size for each garment. Use the <b>Remarks</b> column for anything else you want to tell us.</p>
             <div className="flex flex-wrap gap-2 mb-3">
               <button onClick={() => saveBook([], "student_list_template.xlsx")} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50"><Download size={13} /> Download blank template</button>
-              <button disabled={!students.length} onClick={() => saveBook(students.map((st) => [st.name, st.class_name || "", st.section || "", st.roll_no || "", ...(meas.items || []).flatMap((it) => { const r = st.records?.[it.name]; return [r?.size || "", ...(it.fields || []).map((f) => r?.m?.[f] || "")]; })]), `${meas.order_number}_students.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50 disabled:opacity-40"><Download size={13} /> Export student list</button>
+              <button disabled={!students.length} onClick={() => saveBook(students.map((st) => [st.name, st.class_name || "", st.section || "", st.roll_no || "", ...tplItems.map((it) => st.records?.[it.name]?.size || ""), st.remarks || ""]), `${meas.order_number}_students.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50 disabled:opacity-40"><Download size={13} /> Export student list</button>
               <label className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-900 text-white px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-indigo-950"><Upload size={13} /> Import Excel
                 <input type="file" accept=".xlsx,.csv" className="hidden" data-testid="roster-file" onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ""; }} /></label>
             </div>
@@ -390,7 +393,7 @@ export function DeliveryPage() {
               <div className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs" data-testid="roster-preview">
                 {imp.msg && <p className="text-rose-700 mb-1">{imp.msg}</p>}
                 {imp.entries.length > 0 && <>
-                  <p className="font-medium text-indigo-900 mb-1">{imp.entries.length} students found{imp.entries.some((e) => e.records.length) ? ` (${imp.entries.filter((e) => e.records.length).length} with sizes)` : " — no garment size columns"}{!imp.found.class ? " — no Class column" : ""}{!imp.found.roll ? " — no Roll Number column" : ""}</p>
+                  <p className="font-medium text-indigo-900 mb-1">{imp.entries.length} students found{imp.entries.some((e) => e.records.length) ? ` (${imp.entries.filter((e) => e.records.length).length} with sizes)` : " — no garment size columns"}{imp.entries.some((e) => e.student.remarks) ? ` · ${imp.entries.filter((e) => e.student.remarks).length} with remarks` : ""}{!imp.found.class ? " — no Class column" : ""}{!imp.found.roll ? " — no Roll Number column" : ""}</p>
                   <ul className="text-stone-600 mb-2">{imp.entries.slice(0, 5).map((e, i) => <li key={i}>{e.student.name} · {[e.student.class_name, e.student.section].filter(Boolean).join(" ") || "—"}{e.student.roll_no ? ` · Roll ${e.student.roll_no}` : ""}{e.records.length ? ` · ${e.records.map((r) => `${r.item} ${r.size || ""}`.trim()).join(", ")}` : ""}</li>)}{imp.entries.length > 5 && <li>…and {imp.entries.length - 5} more</li>}</ul>
                   <button disabled={imp.busy} onClick={submitRoster} className="rounded-lg bg-indigo-900 text-white px-3 py-1.5 font-medium disabled:opacity-60">{imp.busy ? "Uploading…" : "Upload these students"}</button>{" "}
                 </>}

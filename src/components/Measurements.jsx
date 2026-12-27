@@ -4,7 +4,7 @@ import { supabase } from "../supabaseClient";
 import { fetchAll } from "../lib/fetchAll";
 import { Card, StatCard, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import CuttingSheet from "./CuttingSheet";
-import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSize, normClass, cleanText, TEMPLATE_HEADERS } from "../lib/measurements";
+import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSize, normClass, cleanText, TEMPLATE_HEADERS, chartIndex, chartFor, effectiveM, orderGarments, visibleGarments } from "../lib/measurements";
 
 // Reading photographed sheets uses the Anthropic API, which is paid. It stays hidden until you switch it on:
 // set VITE_MEASUREMENT_SCAN=on (and ANTHROPIC_API_KEY) in Vercel and redeploy.
@@ -45,7 +45,9 @@ const styleHeader = (ws) => { ws.getRow(1).font = { bold: true }; ws.views = [{ 
 export default function Measurements({ profile }) {
   const canManage = MANAGE_ROLES.includes(profile?.role);
   const [orders, setOrders] = useState([]);
-  const [items, setItems] = useState([]);
+  const [allItems, setItems] = useState([]);
+  const [chart, setChart] = useState([]);
+  const [selRows, setSelRows] = useState([]);
   const [orderId, setOrderId] = useState("");
   const [oq, setOq] = useState("");
   const [showDone, setShowDone] = useState(false);
@@ -59,13 +61,17 @@ export default function Measurements({ profile }) {
   const [err, setErr] = useState("");
 
   const loadBase = async () => {
-    const [{ data: sc, error: e1 }, { data: it, error: e2 }] = await Promise.all([
+    const [{ data: sc, error: e1 }, { data: it, error: e2 }, { data: ch }, { data: so }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status, order_date, items").order("order_date", { ascending: false }),
       supabase.from("measurement_items").select("*").order("sort_no").order("name"),
+      supabase.from("measurement_size_chart").select("*"),
+      supabase.from("measurement_order_items").select("*"),
     ]);
     if (e1 || e2) setErr(`${(e1 || e2).message} (run migration_56.sql and migration_57.sql if the tables are missing)`);
     setOrders(sc || []);
     setItems(it || []);
+    setChart(ch || []);
+    setSelRows(so || []);
     return sc || [];
   };
   const loadSchool = async (id) => {
@@ -84,6 +90,20 @@ export default function Measurements({ profile }) {
   const reload = () => loadSchool(orderId);
 
   const ord = orders.find((o) => o.id === orderId);
+  // garments ticked for this order (none ticked = all); anything already recorded stays visible
+  const selNames = useMemo(() => selRows.filter((x) => x.order_id === orderId).map((x) => x.item), [selRows, orderId]);
+  const items = useMemo(() => visibleGarments(allItems, selNames, records), [allItems, selNames, records]);
+  const tplItems = useMemo(() => orderGarments(allItems, selNames), [allItems, selNames]);
+  const chartIdx = useMemo(() => chartIndex(chart), [chart]);
+  const toggleGarment = async (name) => {
+    if (!orderId) return;
+    const on = selNames.includes(name);
+    const { error } = on
+      ? await supabase.from("measurement_order_items").delete().eq("order_id", orderId).eq("item", name)
+      : await supabase.from("measurement_order_items").insert({ order_id: orderId, item: name });
+    if (error) return alert(`Couldn't save the garment choice:\n${error.message} (run migration_133.sql if it hasn't been run)`);
+    setSelRows(on ? selRows.filter((x) => !(x.order_id === orderId && x.item === name)) : [...selRows, { order_id: orderId, item: name }]);
+  };
   // the order the measurements belong to (customer / school name)
   const school = ord ? { id: ord.id, name: `${ord.order_number} — ${ord.customer_name}` } : null;
   const recBy = useMemo(() => { const m = {}; records.forEach((r) => { (m[r.student_id] = m[r.student_id] || {})[r.item] = r; }); return m; }, [records]);
@@ -110,9 +130,9 @@ export default function Measurements({ profile }) {
   const exportExcel = async () => {
     const wb = await workbook();
     const ws = wb.addWorksheet("Students");
-    const headers = TEMPLATE_HEADERS(items);
+    const headers = TEMPLATE_HEADERS(items, { fields: true });
     ws.addRow(headers); styleHeader(ws);
-    shown.forEach((s) => ws.addRow([s.student_name, s.class_name || "", s.section || "", s.roll_no || "", ...items.flatMap((it) => { const r = recBy[s.id]?.[it.name]; return [r?.size || "", ...(it.fields || []).map((x) => r?.m?.[x] || "")]; })]));
+    shown.forEach((s) => ws.addRow([s.student_name, s.class_name || "", s.section || "", s.roll_no || "", ...items.flatMap((it) => { const r = recBy[s.id]?.[it.name]; const em = effectiveM(chartIdx, it.name, r?.size, r?.m); return [r?.size || "", ...(it.fields || []).map((x) => em[x] || "")]; }), s.notes || ""]));
     ws.columns.forEach((c) => (c.width = 14)); ws.getColumn(1).width = 28;
     const sm = wb.addWorksheet("Size count");
     sm.addRow(["Garment", "Size", "Students"]); styleHeader(sm);
@@ -123,7 +143,7 @@ export default function Measurements({ profile }) {
   const downloadTemplate = async () => {
     const wb = await workbook();
     const ws = wb.addWorksheet("Students");
-    ws.addRow(TEMPLATE_HEADERS(items)); styleHeader(ws); ws.columns.forEach((c) => (c.width = 15)); ws.getColumn(1).width = 28;
+    ws.addRow(TEMPLATE_HEADERS(tplItems)); styleHeader(ws); ws.columns.forEach((c) => (c.width = 15)); ws.getColumn(1).width = 28;
     download(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "measurement_template.xlsx");
   };
 
@@ -198,6 +218,14 @@ export default function Measurements({ profile }) {
             <StatCard label="Still to measure" value={Math.max(0, students.length - withAny)} tone={students.length - withAny > 0 ? "warn" : "good"} />
           </div>
 
+          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm" data-testid="order-garments">
+            <span className="text-stone-600">Garments for this order</span>
+            {allItems.map((it) => (
+              <label key={it.name} className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={selNames.includes(it.name)} onChange={() => toggleGarment(it.name)} aria-label={`Use ${it.name} on this order`} /> {it.name}</label>
+            ))}
+            <span className="text-xs text-stone-400">{selNames.length ? "Only these are in the Excel sheet and the customer link." : "None ticked: all garments are used."}</span>
+          </div>
+
           <div className="flex items-center gap-2 flex-wrap">
             <Btn onClick={() => setModal({ kind: "student" })}><Plus size={15} /> Add student</Btn>
             <Btn variant="ghost" onClick={() => setModal({ kind: "import" })}><Upload size={14} /> Import Excel / CSV</Btn>
@@ -256,7 +284,7 @@ export default function Measurements({ profile }) {
                   <tbody className="divide-y divide-stone-100">
                     {shown.slice(0, limit).map((s) => (
                       <tr key={s.id} className="hover:bg-stone-50" data-student={s.student_name}>
-                        <td className="px-3 py-1.5 font-medium">{s.student_name}{s.roll_no ? <span className="text-xs text-stone-400"> #{s.roll_no}</span> : null}</td>
+                        <td className="px-3 py-1.5 font-medium">{s.student_name}{s.roll_no ? <span className="text-xs text-stone-400"> #{s.roll_no}</span> : null}{s.notes ? <div className="text-[11px] font-normal text-amber-700" data-testid="student-remarks">Remarks: {s.notes}</div> : null}</td>
                         <td className="px-3 py-1.5">{s.class_name || "—"}</td>
                         <td className="px-3 py-1.5">{s.section || "—"}</td>
                         {items.map((it) => {
@@ -286,10 +314,10 @@ export default function Measurements({ profile }) {
         </>
       )}
 
-      {modal?.kind === "items" && <ItemsModal items={items} profile={profile} canManage={canManage} onClose={() => setModal(null)} onSaved={loadBase} />}
-      {modal?.kind === "student" && school && <StudentModal school={school} student={modal.student} record={modal.student ? recBy[modal.student.id] || {} : {}} items={items} existing={students} profile={profile} onClose={() => setModal(null)} onSaved={reload} />}
-      {modal?.kind === "import" && school && <ImportModal school={school} items={items} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
-      {modal?.kind === "scan" && school && <ScanModal school={school} items={items} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
+      {modal?.kind === "items" && <ItemsModal items={allItems} chart={chart} profile={profile} canManage={canManage} onClose={() => setModal(null)} onSaved={loadBase} />}
+      {modal?.kind === "student" && school && <StudentModal school={school} student={modal.student} record={modal.student ? recBy[modal.student.id] || {} : {}} items={items} chartIdx={chartIdx} existing={students} profile={profile} onClose={() => setModal(null)} onSaved={reload} />}
+      {modal?.kind === "import" && school && <ImportModal school={school} items={allItems} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
+      {modal?.kind === "scan" && school && <ScanModal school={school} items={allItems} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
     </div>
   );
 }
@@ -344,8 +372,9 @@ function SizeSummary({ items, students, records, onPick }) {
 }
 
 // ---------------------------------------------------------------- garments & measurement fields
-function ItemsModal({ items, profile, canManage, onClose, onSaved }) {
+function ItemsModal({ items, chart, profile, canManage, onClose, onSaved }) {
   const [name, setName] = useState("");
+  const [chartFor_, setChartFor] = useState(null);
   const [fields, setFields] = useState("");
   const add = async (e) => {
     e.preventDefault();
@@ -368,9 +397,10 @@ function ItemsModal({ items, profile, canManage, onClose, onSaved }) {
       <p className="text-xs text-stone-500 mb-3">Each garment has a <b>size</b> (what you filter and count by) and the measurements taken for it. Add any garment you stitch, with the measurements you write on the paper sheet.</p>
       <div className="border border-stone-200 rounded-lg divide-y divide-stone-100 mb-4">
         {items.map((it) => (
-          <div key={it.name} className="px-3 py-2 grid grid-cols-[8rem_1fr] gap-2 items-center text-sm">
+          <div key={it.name} className="px-3 py-2 grid grid-cols-[6rem_1fr_auto] sm:grid-cols-[8rem_1fr_auto] gap-2 items-center text-sm">
             <span className="font-medium">{it.name}</span>
             <input key={`${it.name}-${(it.fields || []).join(",")}`} className={inputCls} defaultValue={(it.fields || []).join(", ")} aria-label={`${it.name} measurements`} onBlur={(e) => e.target.value !== (it.fields || []).join(", ") && saveFields(it, e.target.value)} />
+            <Btn variant="ghost" onClick={() => setChartFor(it)} aria-label={`${it.name} size chart`}>Size chart ({(chart || []).filter((c) => c.garment === it.name).length})</Btn>
           </div>
         ))}
       </div>
@@ -380,6 +410,66 @@ function ItemsModal({ items, profile, canManage, onClose, onSaved }) {
         <div className="mb-3"><Btn type="submit"><Plus size={14} /> Add</Btn></div>
       </form>
       <div className="flex justify-end"><Btn variant="ghost" onClick={onClose}>Close</Btn></div>
+      {chartFor_ && <SizeChartModal item={chartFor_} rows={(chart || []).filter((c) => c.garment === chartFor_.name)} profile={profile} onClose={() => setChartFor(null)} onSaved={onSaved} />}
+    </WideModal>
+  );
+}
+
+// ---------------------------------------------------------------- standard measurement chart for one garment
+function SizeChartModal({ item, rows: saved, profile, onClose, onSaved }) {
+  const fields = item.fields || [];
+  const [rows, setRows] = useState(() => sortSizes(saved.map((r) => normSize(r.size))).map((z) => ({ size: z, vals: { ...(saved.find((r) => normSize(r.size) === z)?.m || {}) } })));
+  const [add, setAdd] = useState("");
+  const [saving, setSaving] = useState(false);
+  const addSizes = () => {
+    const have = new Set(rows.map((r) => r.size));
+    const news = [...new Set(add.split(/[,;\s]+/).map(normSize).filter(Boolean))].filter((z) => !have.has(z));
+    if (news.length) setRows(sortSizes([...have, ...news]).map((z) => rows.find((r) => r.size === z) || { size: z, vals: {} }));
+    setAdd("");
+  };
+  const setVal = (z, f, v) => setRows(rows.map((r) => (r.size === z ? { ...r, vals: { ...r.vals, [f]: v } } : r)));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const keep = new Set(rows.map((r) => r.size));
+      const gone = saved.map((r) => r.size).filter((z) => !keep.has(normSize(z)));
+      if (gone.length) { const { error } = await supabase.from("measurement_size_chart").delete().eq("garment", item.name).in("size", gone); if (error) throw error; }
+      if (rows.length) {
+        const up = rows.map((r, i) => ({ garment: item.name, size: r.size, m: Object.fromEntries(fields.map((f) => [f, cleanText(r.vals[f])]).filter(([, v]) => v)), sort_no: i, updated_by: profile?.name || null, updated_at: new Date().toISOString() }));
+        const { error } = await supabase.from("measurement_size_chart").upsert(up, { onConflict: "garment,size" }); if (error) throw error;
+      }
+      await onSaved(); onClose();
+    } catch (e) { alert(`Couldn't save the chart:\n${e.message} (run migration_133.sql if it hasn't been run)`); }
+    setSaving(false);
+  };
+  return (
+    <WideModal title={`${item.name} — standard measurements`} onClose={onClose} wide="max-w-2xl">
+      <p className="text-xs text-stone-500 mb-3">For each size, type the usual {fields.join(", ") || "measurements"}. They are filled in automatically for every student with that size; you can still type a different value for one student. Add sizes like 22, 24, 26 or S, M, L.</p>
+      {fields.length === 0 && <p className="text-sm text-amber-700 mb-3">This garment has no measurements yet. Add them in “Garments &amp; measurements” first (e.g. Length, Shoulder, Chest).</p>}
+      <div className="flex gap-2 items-end mb-3">
+        <div className="flex-1"><Field label="Add sizes (comma separated)"><input className={inputCls} placeholder="22, 24, 26 or S, M, L" value={add} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addSizes())} aria-label="Add sizes" /></Field></div>
+        <div className="mb-3"><Btn onClick={addSizes}><Plus size={14} /> Add</Btn></div>
+      </div>
+      {rows.length === 0 ? <Card className="p-6 text-center text-stone-400 text-sm">No sizes yet.</Card> : (
+        <div className="overflow-x-auto border border-stone-200 rounded-lg">
+          <table className="w-full text-sm" data-testid="size-chart">
+            <thead className="bg-stone-50 text-stone-500 text-xs uppercase"><tr><th className="text-left px-3 py-2 w-20">Size</th>{fields.map((f) => <th key={f} className="text-left px-2 py-2">{f}</th>)}<th className="w-8" /></tr></thead>
+            <tbody className="divide-y divide-stone-100">
+              {rows.map((r) => (
+                <tr key={r.size}>
+                  <td className="px-3 py-1.5 font-mono font-semibold">{r.size}</td>
+                  {fields.map((f) => <td key={f} className="px-2 py-1"><input className={`${inputCls} font-mono min-w-[4rem]`} value={r.vals[f] || ""} onChange={(e) => setVal(r.size, f, e.target.value)} aria-label={`${item.name} ${r.size} ${f}`} /></td>)}
+                  <td className="px-1"><button onClick={() => setRows(rows.filter((x) => x.size !== r.size))} className="text-stone-400 hover:text-rose-600 p-1" aria-label={`Remove size ${r.size}`}><Trash2 size={14} /></button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex justify-end gap-2 mt-4">
+        <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+        <Btn onClick={save} disabled={saving}>{saving ? "Saving…" : "Save chart"}</Btn>
+      </div>
     </WideModal>
   );
 }
@@ -400,14 +490,14 @@ async function saveRecords(studentId, items, values, existingRecs, who) {
   }
 }
 
-function StudentModal({ school, student, record, items, existing, profile, onClose, onSaved }) {
-  const [f, setF] = useState({ student_name: student?.student_name || "", class_name: student?.class_name || "", section: student?.section || "", roll_no: student?.roll_no || "", gender: student?.gender || "" });
+function StudentModal({ school, student, record, items, chartIdx, existing, profile, onClose, onSaved }) {
+  const [f, setF] = useState({ student_name: student?.student_name || "", class_name: student?.class_name || "", section: student?.section || "", roll_no: student?.roll_no || "", gender: student?.gender || "", notes: student?.notes || "" });
   const [vals, setVals] = useState(() => Object.fromEntries(items.map((it) => [it.name, { size: record[it.name]?.size || "", ...(record[it.name]?.m || {}) }])));
   const [saving, setSaving] = useState(false);
   const setV = (item, k, v) => setVals({ ...vals, [item]: { ...vals[item], [k]: v } });
   const save = async (again) => {
     if (!f.student_name.trim()) return alert("Enter the student's name.");
-    const row = { order_id: school.id, student_name: cleanText(f.student_name), class_name: normClass(f.class_name) || null, section: cleanText(f.section).toUpperCase() || null, roll_no: cleanText(f.roll_no) || null, gender: cleanText(f.gender) || null };
+    const row = { order_id: school.id, student_name: cleanText(f.student_name), class_name: normClass(f.class_name) || null, section: cleanText(f.section).toUpperCase() || null, roll_no: cleanText(f.roll_no) || null, gender: cleanText(f.gender) || null, notes: cleanText(f.notes).slice(0, 500) || null };
     if (!student && existing.some((s) => dupKey(s) === dupKey(row)) && !window.confirm(`${row.student_name} (class ${row.class_name || "—"} ${row.section || ""}) is already in this school. Add again?`)) return;
     setSaving(true);
     try {
@@ -427,6 +517,7 @@ function StudentModal({ school, student, record, items, existing, profile, onClo
         <Field label="Class"><input className={inputCls} value={f.class_name} onChange={(e) => setF({ ...f, class_name: e.target.value })} aria-label="Class" /></Field>
         <Field label="Section"><input className={inputCls} value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })} aria-label="Section" /></Field>
         <Field label="Roll no"><input className={inputCls} value={f.roll_no} onChange={(e) => setF({ ...f, roll_no: e.target.value })} /></Field>
+        <div className="col-span-2 sm:col-span-4"><Field label="Remarks (optional)"><input className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} aria-label="Remarks" /></Field></div>
       </div>
       <div className="border border-stone-200 rounded-lg divide-y divide-stone-100 mb-3">
         {items.map((it) => (
@@ -434,7 +525,7 @@ function StudentModal({ school, student, record, items, existing, profile, onClo
             <div className="w-20 text-sm font-medium pb-2">{it.name}</div>
             <label className="text-[11px] text-stone-500 w-20">Size<input className={`${inputCls} font-mono`} aria-label={`${it.name} size`} value={vals[it.name]?.size || ""} onChange={(e) => setV(it.name, "size", e.target.value)} /></label>
             {(it.fields || []).map((x) => (
-              <label key={x} className="text-[11px] text-stone-500 w-24">{x}<input className={`${inputCls} font-mono`} aria-label={`${it.name} ${x}`} value={vals[it.name]?.[x] || ""} onChange={(e) => setV(it.name, x, e.target.value)} /></label>
+              <label key={x} className="text-[11px] text-stone-500 w-24">{x}<input className={`${inputCls} font-mono`} aria-label={`${it.name} ${x}`} placeholder={chartFor(chartIdx, it.name, vals[it.name]?.size)?.[x] || ""} title={chartFor(chartIdx, it.name, vals[it.name]?.size)?.[x] ? "Standard chart value — type to change it for this student" : ""} value={vals[it.name]?.[x] || ""} onChange={(e) => setV(it.name, x, e.target.value)} /></label>
             ))}
           </div>
         ))}
@@ -469,13 +560,14 @@ async function importEntries(school, entries, existingStale, profile, items, { u
   const recRow = (sid, r) => ({ student_id: sid, item: r.item, size: r.size || null, m: r.m || {}, created_by: profile?.name || null, updated_at: new Date().toISOString() });
   for (let i = 0; i < fresh.length; i += 200) {
     const batch = fresh.slice(i, i + 200);
-    const { data, error } = await supabase.from("measurement_students").insert(batch.map((e) => ({ order_id: school.id, student_name: e.student.name, class_name: e.student.class_name || null, section: e.student.section || null, roll_no: e.student.roll_no || null, gender: e.student.gender || null, created_by: profile?.name || null }))).select("id");
+    const { data, error } = await supabase.from("measurement_students").insert(batch.map((e) => ({ order_id: school.id, student_name: e.student.name, class_name: e.student.class_name || null, section: e.student.section || null, roll_no: e.student.roll_no || null, gender: e.student.gender || null, notes: e.student.remarks || null, created_by: profile?.name || null }))).select("id");
     if (error) throw error;
     const rows = [];
     batch.forEach((e, j) => e.records.filter((r) => known.has(r.item)).forEach((r) => rows.push(recRow(data[j].id, r))));
     for (let k = 0; k < rows.length; k += 500) { const { error: e2 } = await supabase.from("measurement_records").upsert(rows.slice(k, k + 500), { onConflict: "student_id,item" }); if (e2) throw e2; }
     done += batch.length; onProgress?.(done, total);
   }
+  for (const { id, e } of again) if (e.student.remarks) { const { error } = await supabase.from("measurement_students").update({ notes: e.student.remarks }).eq("id", id); if (error) throw error; }
   for (let i = 0; i < again.length; i += 200) {
     const rows = [];
     again.slice(i, i + 200).forEach(({ id, e }) => e.records.filter((r) => known.has(r.item) && (r.size || Object.keys(r.m || {}).length)).forEach((r) => rows.push(recRow(id, r))));
@@ -545,7 +637,7 @@ function ImportModal({ school, items, existing, profile, onClose, onDone }) {
                     <th key={i} className="px-2 py-1.5 text-left align-top min-w-[8rem]">
                       <div className="text-stone-700 font-semibold mb-1 truncate" title={h}>{h}</div>
                       <select className="border border-stone-300 rounded px-1 py-0.5 w-full text-xs font-normal" value={valueOf(map[i] || { kind: "ignore" })} onChange={(e) => setKind(i, e.target.value)} aria-label={`Column ${h}`}>
-                        <option value="ignore">Ignore</option><option value="name">Student name</option><option value="class">Class</option><option value="section">Section</option><option value="roll">Roll no</option><option value="gender">Gender</option>
+                        <option value="ignore">Ignore</option><option value="name">Student name</option><option value="class">Class</option><option value="section">Section</option><option value="roll">Roll no</option><option value="gender">Gender</option><option value="remarks">Remarks</option>
                         {items.map((it) => <optgroup key={it.name} label={it.name}><option value={`size|${it.name}`}>{it.name} — size</option>{(it.fields || []).map((x) => <option key={x} value={`field|${it.name}|${x}`}>{it.name} — {x}</option>)}</optgroup>)}
                       </select>
                     </th>))}</tr></thead>

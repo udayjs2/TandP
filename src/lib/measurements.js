@@ -84,6 +84,7 @@ export function autoMap(headers, items) {
     if (/^(section|sec|div|division)$/.test(k)) return { kind: "section" };
     if (/^(rollno|roll|rollnumber|admno|admissionno|sno|slno)$/.test(k)) return { kind: "roll" };
     if (/^(gender|sex|boygirl)$/.test(k)) return { kind: "gender" };
+    if (/^(remarks?|notes?|comments?|additional(details?|info|information)?|specialrequests?|otherdetails?)$/.test(k)) return { kind: "remarks" };
     // an item named in the header; the longest alias wins so "T-Shirt" is not taken for "Shirt" and "Pants" is not "Pant" + "s"
     let best = null;
     itemKeys.forEach((x) => x.alias.forEach((a) => { if (k.startsWith(a) && (!best || a.length > best.a.length)) best = { it: x.it, a }; }));
@@ -116,7 +117,7 @@ function aliases(name) {
 export function buildEntries(rows, mapping) {
   const out = [];
   rows.forEach((r) => {
-    const st = { name: "", class_name: "", section: "", roll_no: "", gender: "" };
+    const st = { name: "", class_name: "", section: "", roll_no: "", gender: "", remarks: "" };
     const byItem = {};
     mapping.forEach((m, i) => {
       const v = r[i];
@@ -125,6 +126,7 @@ export function buildEntries(rows, mapping) {
       else if (m.kind === "section") st.section = cleanText(v).toUpperCase();
       else if (m.kind === "roll") st.roll_no = cleanText(v).replace(/\.0+$/, "");
       else if (m.kind === "gender") st.gender = cleanText(v);
+      else if (m.kind === "remarks") st.remarks = cleanText(v).slice(0, 500);
       else if (m.kind === "size" && m.item) { (byItem[m.item] = byItem[m.item] || { item: m.item, size: "", m: {} }).size = normSize(v); }
       else if (m.kind === "field" && m.item) {
         const x = (byItem[m.item] = byItem[m.item] || { item: m.item, size: "", m: {} });
@@ -162,7 +164,9 @@ export function sizeCounts(records, item, studentIds = null) {
 }
 
 // the sheet to hand out for filling in
-export const TEMPLATE_HEADERS = (items) => ["Student name", "Class", "Section", "Roll no", ...items.flatMap((it) => [`${it.name} size`, ...(it.fields || []).map((f) => `${it.name} ${f}`)])];
+// Student details, one size column per garment, and Remarks for anything extra the customer wants to tell us.
+// The individual measurements (length, shoulder, chest …) are left out — they are taken at the school; pass { fields: true } for the full staff sheet.
+export const TEMPLATE_HEADERS = (items, { fields = false } = {}) => ["Student name", "Class", "Section", "Roll no", ...items.flatMap((it) => [`${it.name} size`, ...(fields ? (it.fields || []).map((f) => `${it.name} ${f}`) : [])]), "Remarks"];
 
 // ---- customer roster (student name, class, section, roll no)
 export const ROSTER_HEADERS = ["Student Name", "Class", "Section", "Roll Number"];
@@ -171,3 +175,26 @@ export function rosterFromTable(table) {
   const entries = buildEntries(table.rows, map).map((e) => e.student);
   return { entries, found: { name: map.some((m) => m.kind === "name"), class: map.some((m) => m.kind === "class"), section: map.some((m) => m.kind === "section"), roll: map.some((m) => m.kind === "roll") } };
 }
+
+// ---- standard measurement chart: for each garment and size, the usual measurements (Length, Chest …)
+// chart rows: { garment, size, m: { Length: "28", … } }  ->  { [garment]: { [SIZE]: m } }
+export const chartIndex = (chart) => {
+  const o = {};
+  (chart || []).forEach((c) => { (o[c.garment] = o[c.garment] || {})[normSize(c.size)] = c.m || {}; });
+  return o;
+};
+export const chartFor = (idx, garment, size) => (idx && idx[garment] && idx[garment][normSize(size)]) || null;
+// a student's measurements for one garment: what was typed for the student wins, the chart fills the rest
+export const effectiveM = (idx, garment, size, m) => ({ ...(chartFor(idx, garment, size) || {}), ...Object.fromEntries(Object.entries(m || {}).filter(([, v]) => String(v ?? "").trim() !== "")) });
+// garments of one order: the ones ticked for it (none ticked = all garments)
+export const orderGarments = (items, selected) => {
+  const sel = new Set(selected || []);
+  return sel.size ? (items || []).filter((it) => sel.has(it.name)) : (items || []);
+};
+// …plus any garment that already has sizes recorded on that order, so nothing already entered disappears
+export const visibleGarments = (items, selected, records) => {
+  const sel = new Set(selected || []);
+  if (!sel.size) return items || [];
+  const used = new Set((records || []).filter((r) => r.size).map((r) => r.item));
+  return (items || []).filter((it) => sel.has(it.name) || used.has(it.name));
+};
