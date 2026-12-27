@@ -84,7 +84,7 @@ export function MorningReportSheet({ r, biz, generatedAt, notes, onClose }) {
           </Sec>
           <Sec n={8} title="CRM & Sales — action tracker" count={`${r.actions.open} open · ${r.actions.overdue.length} overdue · ${r.actions.today.length} due today`}>
             {r.actions.byPerson.length > 0 && <Tbl head={["Salesperson", "Open actions", "Overdue"]} right={[1, 2]} rows={r.actions.byPerson.map((p) => [p.name, p.open, p.overdue])} />}
-            {r.actions.all.length ? <Tbl head={["#", "Lead no.", "Customer", "Action", "Assigned to", "Status", "Due", "Done / reason"]} rows={r.actions.all.map((a, i) => [i + 1, a.lead, a.customer, a.action, a.who, a.status, a.due ? <span key="d">{dmy(a.due)}{a.late ? <b className="text-rose-700"> ({a.late} d late)</b> : null}</span> : "—", ""])} /> : <Empty>No open actions.</Empty>}
+            {r.actions.all.length ? <Tbl head={["#", "Lead no.", "Customer", "Action", "Assigned to", "Status", "Due", "Latest updates"]} rows={r.actions.all.map((a, i) => [i + 1, a.lead, a.customer, a.action, a.who, a.status, a.due ? <span key="d">{dmy(a.due)}{a.late ? <b className="text-rose-700"> ({a.late} d late)</b> : null}</span> : "—", (a.ups || []).length ? <div key="u">{a.ups.map((x, k) => <div key={k}><b>{dmy(String(x.created_at || "").slice(0, 10))}</b> · {x.progress != null ? `${x.progress}% · ` : ""}{x.note}{x.created_by_name ? ` — ${x.created_by_name}` : ""}</div>)}</div> : "—"])} /> : <Empty>No open actions.</Empty>}
           </Sec>
           <Sec n={9} title="Decisions and notes from the meeting">
             {[0, 1, 2, 3, 4].map((i) => <div key={i} className="border-b border-stone-400 h-6" />)}
@@ -107,7 +107,7 @@ export default function MorningReport({ profile }) {
     const notes = [];
     const safe = async (name, fn, fallback = []) => { try { const r = await fn(); if (r?.error) throw r.error; return r?.data ?? r ?? fallback; } catch (e) { notes.push(name); return fallback; } };
     const today = todayStr();
-    const [orders, cutting, progress, alerts, leave, purchase, lots, assignments, extra, actions, leads, emps, biz] = await Promise.all([
+    const [orders, cutting, progress, alerts, leave, purchase, lots, assignments, extra, actions, actionUpdates, leads, emps, biz] = await Promise.all([
       safe("orders", () => supabase.from("orders").select("id, order_number, customer_name, status, items, due_date, quality_status, dispatch_status")),
       safe("cutting", () => fetchAll(() => supabase.from("cutting_entries").select("id, order_id, item_description, sizes, completed_sizes, status, cut_date, created_at").order("id"))),
       safe("production progress", () => fetchAll(() => supabase.from("order_progress").select("order_id, item_description, date, quantity").order("id"))),
@@ -118,12 +118,13 @@ export default function MorningReport({ profile }) {
       safe("work assignments", () => supabase.from("order_assignments").select("*").eq("pm_status", "Pending PM")),
       safe("extra requests", () => supabase.from("order_extra_requests").select("*").eq("status", "Pending")),
       safe("CRM actions", () => supabase.from("lead_actions").select("*").in("status", ["Open", "In Progress"])),
+      safe("action updates", () => supabase.from("lead_action_updates").select("action_id, note, progress, created_by_name, created_at").order("created_at", { ascending: false }).limit(4000)),
       safe("leads", () => supabase.from("sales_leads").select("id, lead_number, company_name")),
       safe("employees", () => supabase.from("employees").select("id, name")),
       safe("company details", () => supabase.from("settings").select("*").eq("id", 1).maybeSingle(), {}),
     ]);
     const list = (x) => (Array.isArray(x) ? x : []);
-    const raw = { orders: list(orders), cutting: list(cutting).filter((c) => c.status !== "Rejected"), submittedCutting: list(cutting).filter((c) => c.status === "Submitted"), progress: list(progress), alerts: list(alerts), leave: list(leave), purchase: list(purchase), lots: list(lots), assignments: list(assignments), extra: list(extra), actions: list(actions), leads: list(leads), emps: list(emps) };
+    const raw = { orders: list(orders), cutting: list(cutting).filter((c) => c.status !== "Rejected"), submittedCutting: list(cutting).filter((c) => c.status === "Submitted"), progress: list(progress), alerts: list(alerts), leave: list(leave), purchase: list(purchase), lots: list(lots), assignments: list(assignments), extra: list(extra), actions: list(actions), actionUpdates: list(actionUpdates), leads: list(leads), emps: list(emps) };
     const stamp = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
     setRep({ r: buildMorningReport({ ...raw, cutting: list(cutting) }, today), biz: biz || {}, at: `${dmy(today)} ${stamp}`, notes });
     setBusy(false);

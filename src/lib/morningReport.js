@@ -93,7 +93,8 @@ export function buildMorningReport(raw, today) {
   // 8. CRM action tracker
   const leadById = Object.fromEntries((raw.leads || []).map((l) => [l.id, l]));
   const openAct = (raw.actions || []).filter((a) => a.status === "Open" || a.status === "In Progress");
-  const mapA = (a) => ({ lead: leadById[a.lead_id]?.lead_number || "", customer: leadById[a.lead_id]?.company_name || "—", action: a.action, who: emp[a.assigned_to] || "Not assigned", due: a.due_date || "", status: a.status === "In Progress" ? "In Progress" : "To Do", late: a.due_date && a.due_date < today ? daysBetween(a.due_date, today) : 0 });
+  const upsBy = {}; (raw.actionUpdates || []).forEach((u) => { (upsBy[u.action_id] = upsBy[u.action_id] || []).push(u); });
+  const mapA = (a) => ({ ups: (upsBy[a.id] || []).slice(0, 5), lead: leadById[a.lead_id]?.lead_number || "", customer: leadById[a.lead_id]?.company_name || "—", action: a.action, who: emp[a.assigned_to] || "Not assigned", due: a.due_date || "", status: a.status === "In Progress" ? "In Progress" : "To Do", late: a.due_date && a.due_date < today ? daysBetween(a.due_date, today) : 0 });
   const sortDue = (x, y2) => String(x.due || "9999").localeCompare(String(y2.due || "9999"));
   const actions = {
     overdue: openAct.filter((a) => a.due_date && a.due_date < today).map(mapA).sort(sortDue),

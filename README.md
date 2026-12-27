@@ -1656,3 +1656,7 @@ No migration.
 - **Garments for this order**: tick which garments (T-Shirt, Pant, Short, Skirt …) an order uses. Only those appear in the student form, the Blank template, and the customer link's template/export. None ticked = all garments (as before). A garment that already has sizes on the order stays visible.
 - The Excel sheet is: Student name, Class, Section, Roll no, one **size** column per chosen garment, Remarks. No Length/Shoulder/Chest columns.
 - **Old sheets still import**: the customer link and the staff import read every garment and measurement column, whether or not the garment is ticked for the order.
+
+## v209 — Action tracker reports show every update (no migration)
+- **Print** (CRM → Action tracker → Print): new "Updates (latest first)" column listing each update's date, progress %, note and who wrote it (latest 6, then "+ N earlier").
+- **Morning meeting report**, section 8 (CRM & Sales — action tracker): the last column now shows the latest updates for each open action instead of being blank.

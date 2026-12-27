@@ -458,14 +458,15 @@ export default function ActionTracker({ profile }) {
               <h2 className="text-center text-lg font-bold uppercase tracking-wide mb-1">Action list</h2>
               <p className="text-center text-xs text-stone-600 mb-3">Printed {dmy(today)} · {[statuses.length ? statuses.map((x) => STATUS_LBL[x]).join(", ") : "All statuses", dueF === "all" ? null : dueF === "range" ? `Due ${from ? dmy(from) : "…"} to ${to ? dmy(to) : "…"}` : `Due: ${{ overdue: "overdue", today: "today", week: "next 7 days" }[dueF]}`, sp ? `Assignee: ${empName(sp) || "—"}` : null, kind ? KIND_NAME[kind] : null, t ? `Search: ${q}` : null].filter(Boolean).join(" · ")}</p>
               <table className="w-full text-[11px] border border-stone-800 border-collapse">
-                <thead><tr>{["#", "Lead no.", "Customer", "Action", "Assigned to", "Status", "Due", "Done / reason"].map((h) => <th key={h} className="border border-stone-800 px-1.5 py-1 bg-stone-50 text-left">{h}</th>)}</tr></thead>
+                <thead><tr>{["#", "Lead no.", "Customer", "Action", "Assigned to", "Status", "Due", "Done / reason", "Updates (latest first)"].map((h) => <th key={h} className="border border-stone-800 px-1.5 py-1 bg-stone-50 text-left">{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map((a, i) => { const l = leadOf[a.lead_id] || {}; return (
                     <tr key={a.id}><td className="border border-stone-800 px-1.5 py-1 align-top">{i + 1}</td><td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{l.lead_number || "—"}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{l.company_name || "—"}</td>
                       <td className="border border-stone-800 px-1.5 py-1 align-top">{a.action}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{empName(a.assigned_to) || "—"}</td><td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{STATUS_LBL[a.status]}</td>
-                      <td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{dmy(a.due_date)}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{a.status === "Done" ? dmyT(a.done_at) : a.status === "Cancelled" ? (a.outcome || "Can't do") : ""}</td></tr>
+                      <td className="border border-stone-800 px-1.5 py-1 align-top whitespace-nowrap">{dmy(a.due_date)}</td><td className="border border-stone-800 px-1.5 py-1 align-top">{a.status === "Done" ? dmyT(a.done_at) : a.status === "Cancelled" ? (a.outcome || "Can't do") : ""}</td>
+                      <td className="border border-stone-800 px-1.5 py-1 align-top min-w-[14rem]" data-testid="print-updates">{(ups[a.id] || []).slice(0, 6).map((x) => <div key={x.id || x.created_at}><b>{dmy(String(x.created_at || "").slice(0, 10))}</b> · {x.progress != null ? `${x.progress}% · ` : ""}{x.note}{x.created_by_name ? ` — ${x.created_by_name}` : ""}</div>)}{(ups[a.id] || []).length > 6 && <div className="text-stone-500">+ {(ups[a.id] || []).length - 6} earlier</div>}{!(ups[a.id] || []).length && "—"}</td></tr>
                   ); })}
-                  {!shown.length && <tr><td colSpan={8} className="border border-stone-800 px-2 py-3 text-center">No actions match these filters.</td></tr>}
+                  {!shown.length && <tr><td colSpan={9} className="border border-stone-800 px-2 py-3 text-center">No actions match these filters.</td></tr>}
                 </tbody>
               </table>
             </PrintFrame>
