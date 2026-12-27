@@ -1628,3 +1628,10 @@ No migration.
 - Quotation → "Fill from rate card" and Order agreement → "Calculate from measurements" use the customer's card automatically (their prices first, the standard card for anything not priced).
 - Order agreement has a new "Rate card to use" selector: Automatic, the Standard card, or any customer card.
 - Salespeople can save estimates and get the card made (done through a function, `save_estimate_rate_card`; they still cannot edit rate cards directly). Cost figures are not copied to the card.
+
+## v205 — Rate card products: several class groups at once, price ↔ discount, bulk discount % (migration_130)
+**Run `supabase/migration_130.sql`** (after 129).
+- Add / edit product: one product can be priced for **several class groups in one go** (Pre-primary–UKG, 1st–5th, 6th–10th …) — "+ Add another class group". Each group is saved as its own priced line, so the order agreement counts students per group. A class cannot have two prices for the same product (overlaps are refused).
+- Each group has **List ₹, Discount %, Final / agreed ₹**, linked both ways: type list + discount → final is worked out; type the price the customer agreed → the discount % is worked out (list ₹247, agreed ₹160 → 35.22 % off). "Same agreed price for all classes" sets one price on every group.
+- **Bulk-order discount**: each tier has From quantity and either a **Discount %** (off each group's price) or one **common price for all classes**; a preview shows the resulting price per group. Tiers are shown in the table with their % off.
+- The final price is what quotations and agreements use (as before); the list price and discount % are kept for display. Estimate-made cards and older products work unchanged (list = final, no discount).

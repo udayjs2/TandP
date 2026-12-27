@@ -3,7 +3,7 @@ import { Plus, Trash2, Pencil, Copy } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, Modal, SearchBox, matchQ } from "./ui";
 import { fmtMoney, todayStr } from "../lib/helpers";
-import { classRangeLabel, cleanBulk, costTotal, itemLabel, SAMPLE_ITEMS, cardIsCurrent } from "../lib/rateCard";
+import { classRangeLabel, cleanBulk, costTotal, itemLabel, SAMPLE_ITEMS, cardIsCurrent, round2, finalFrom, discFrom } from "../lib/rateCard";
 
 const UNITS = ["set", "piece", "pair", "kg", "metre"];
 const CLASS_OPTS = [["", "Not class-based"], [0, "Pre-primary (LKG/UKG)"], ...Array.from({ length: 12 }, (_, i) => [i + 1, `Class ${i + 1}`])];
@@ -115,10 +115,10 @@ export default function RateCards({ profile }) {
                       {rows.map((i) => (
                         <tr key={i.id} data-testid="rc-row">
                           <td className="py-1.5 pr-2 font-medium">{i.category}</td><td className="pr-2">{i.description}</td><td className="pr-2">{i.unit}</td>
-                          <td className="text-right font-mono pr-2">{fmtMoney(i.rate)}</td>
+                          <td className="text-right font-mono pr-2">{fmtMoney(i.rate)}{Number(i.discount_pct) > 0 && <div className="text-[10px] text-stone-400 font-sans"><s>{fmtMoney(i.list_rate)}</s> · {Number(i.discount_pct)}% off</div>}</td>
                           <td className="text-right font-mono pr-2">{i.moq || "No MOQ"}</td>
                           <td className="text-right font-mono pr-2" title={i.extra_note || ""}>{Number(i.extra_charges) ? fmtMoney(i.extra_charges) : "—"}</td>
-                          <td className="pr-2 text-xs">{cleanBulk(i.bulk_tiers).map((t) => `${t.min_qty}+ → ${fmtMoney(t.rate)}`).join(", ") || "—"}</td>
+                          <td className="pr-2 text-xs">{cleanBulk(i.bulk_tiers).map((t) => `${t.min_qty}+ → ${fmtMoney(t.rate)}${t.discount_pct ? ` (${t.discount_pct}% off)` : ""}`).join(", ") || "—"}</td>
                           <td className="pr-2 text-xs">{classRangeLabel(i.class_from, i.class_to) || "—"}</td>
                           <td className="text-right whitespace-nowrap">{canEdit && <button type="button" className="text-xs text-indigo-700 hover:underline" onClick={() => setItemForm(i)}>edit</button>} {canEdit && <button type="button" className="text-xs text-rose-600 hover:underline ml-2" onClick={() => delItem(i)}>delete</button>}</td>
                         </tr>
@@ -135,7 +135,7 @@ export default function RateCards({ profile }) {
 
       {view === "cost" && canCost && <CostSheet cards={cards} items={items} costs={costs} stdCost={stdCost} q={q} onSaved={load} setErr={setErr} canEdit={canEdit || canCost} />}
       {cardForm && <CardModal card={cardForm} customers={customers} cards={cards} items={items} profile={profile} onClose={() => setCardForm(null)} onSaved={() => { setCardForm(null); load(); }} />}
-      {itemForm && <ItemModal item={itemForm} onClose={() => setItemForm(null)} onSaved={() => { setItemForm(null); load(); }} />}
+      {itemForm && <ItemModal item={itemForm} siblings={items.filter((i) => i.rate_card_id === itemForm.rate_card_id)} onClose={() => setItemForm(null)} onSaved={() => { setItemForm(null); load(); }} />}
     </div>
   );
 }
@@ -155,7 +155,7 @@ function CardModal({ card, customers, cards, items, profile, onClose, onSaved })
     if (r.error) { setBusy(false); return setErr(r.error.message); }
     if (isNew && card.kind === "customer" && f.copy && std) {
       const src = items.filter((i) => i.rate_card_id === std.id);
-      if (src.length) { const { error } = await supabase.from("rate_card_items").insert(src.map((i, k) => ({ rate_card_id: r.data.id, category: i.category, description: i.description, unit: i.unit, rate: i.rate, moq: i.moq, extra_charges: i.extra_charges, extra_note: i.extra_note, bulk_tiers: i.bulk_tiers, class_from: i.class_from, class_to: i.class_to, sort_no: k }))); if (error) { setBusy(false); return setErr(error.message); } }
+      if (src.length) { const { error } = await supabase.from("rate_card_items").insert(src.map((i, k) => ({ rate_card_id: r.data.id, category: i.category, description: i.description, unit: i.unit, rate: i.rate, list_rate: i.list_rate, discount_pct: i.discount_pct, moq: i.moq, extra_charges: i.extra_charges, extra_note: i.extra_note, bulk_tiers: i.bulk_tiers, class_from: i.class_from, class_to: i.class_to, sort_no: k }))); if (error) { setBusy(false); return setErr(error.message); } }
     }
     setBusy(false); onSaved();
   };
@@ -183,53 +183,103 @@ function CardModal({ card, customers, cards, items, profile, onClose, onSaved })
   );
 }
 
-function ItemModal({ item, onClose, onSaved }) {
-  const [f, setF] = useState({ category: item.category || "", description: item.description || "", unit: item.unit || "set", rate: item.rate ?? "", moq: item.moq ?? "", extra_charges: item.extra_charges ?? "", extra_note: item.extra_note || "", class_from: item.class_from ?? "", class_to: item.class_to ?? "", bulk: (item.bulk_tiers || []).map((t) => ({ ...t })) });
+const inRng = (a, b, c, d) => a <= d && c <= b;   // two class ranges overlap
+const show = (n) => (n === "" || n === null || n === undefined ? "" : String(round2(n)));
+
+// One product, priced for one or more class groups at once. Per group: list price, discount % and final price are linked both ways.
+function ItemModal({ item, siblings = [], onClose, onSaved }) {
+  const isEdit = !!item.id;
+  const mkRow = (i) => { const list = i.list_rate ?? i.rate ?? ""; const fin = i.rate ?? ""; return { id: i.id, class_from: i.class_from ?? "", class_to: i.class_to ?? "", list: show(list), disc: show(i.discount_pct ?? (list !== "" && fin !== "" && Number(list) > 0 ? discFrom(list, fin) : "")), fin: show(fin) }; };
+  const [f, setF] = useState({ category: item.category || "", description: item.description || "", unit: item.unit || "set", moq: item.moq ?? "", extra_charges: item.extra_charges ?? "", extra_note: item.extra_note || "" });
+  const [rows, setRows] = useState([item.id ? mkRow(item) : { class_from: "", class_to: "", list: "", disc: "", fin: "" }]);
+  const [bulk, setBulk] = useState((item.bulk_tiers || []).map((t) => ({ min_qty: t.min_qty, disc: t.discount_pct ?? "", common: t.discount_pct === undefined || t.discount_pct === null ? t.rate : "" })));
+  const [same, setSame] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+
+  const setRow = (i, p) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...p } : r)));
+  const onList = (i, v) => setRows((rs) => rs.map((r, k) => { if (k !== i) return r; const n = { ...r, list: v }; if (v !== "" && r.disc !== "") n.fin = show(finalFrom(v, r.disc)); else if (v !== "" && r.fin !== "") n.disc = show(discFrom(v, r.fin)); return n; }));
+  const onDisc = (i, v) => setRows((rs) => rs.map((r, k) => (k !== i ? r : { ...r, disc: v, fin: r.list !== "" ? show(finalFrom(r.list, v === "" ? 0 : v)) : r.fin })));
+  const onFin = (i, v) => setRows((rs) => rs.map((r, k) => { if (k !== i) return r; if (r.list === "" && v !== "") return { ...r, fin: v, list: v, disc: "0" }; return { ...r, fin: v, disc: v === "" ? "" : show(discFrom(r.list, v)) }; }));
+  const applySame = (v) => { setSame(v); if (v === "") return; setRows((rs) => rs.map((r) => (r.list === "" ? { ...r, list: v, fin: v, disc: "0" } : { ...r, fin: v, disc: show(discFrom(r.list, v)) }))); };
+  const onFromCls = (i, v) => setRow(i, { class_from: v, class_to: v === "" ? "" : (rows[i].class_to === "" || Number(rows[i].class_to) < Number(v) ? v : rows[i].class_to) });
+
+  // bulk tiers work off each class row's final price: a % off, or one common rate for all the classes
+  const baseOf = (r) => Number(r.fin) || 0;
+  const tierRate = (t, r) => (t.common !== "" && t.common !== null && t.common !== undefined ? Number(t.common) : t.disc !== "" ? round2(baseOf(r) * (1 - Number(t.disc) / 100)) : 0);
+  const updT = (i, p) => setBulk((b) => b.map((t, k) => (k === i ? { ...t, ...p } : t)));
+  const onTierDisc = (i, v) => updT(i, { disc: v, common: "" });
+  const onTierPrice = (i, v) => updT(i, { common: v, disc: rows.length === 1 && v !== "" && baseOf(rows[0]) > 0 ? show(discFrom(baseOf(rows[0]), v)) : "" });
+  const rowName = (r) => (r.class_from === "" ? "All" : classRangeLabel(r.class_from, r.class_to));
+
   const save = async () => {
     setErr("");
     if (!f.category.trim()) return setErr("Enter the product / category name.");
-    if (!(Number(f.rate) >= 0) || f.rate === "") return setErr("Enter the selling rate.");
-    const cf = num(f.class_from); let ct = num(f.class_to); if (cf !== null && ct === null) ct = cf;
-    if (cf !== null && ct < cf) return setErr("'Classes to' must not be below 'Classes from'.");
+    if (rows.length > 1 && rows.some((r) => r.class_from === "")) return setErr("With several rows, choose the classes for every row.");
+    for (const r of rows) { if (r.fin === "" || !(Number(r.fin) >= 0)) return setErr(`Enter the price for ${rowName(r)}.`); if (Number(r.disc) < 0 || Number(r.disc) > 100) return setErr("Discount must be between 0 and 100 %."); if (r.class_from !== "" && Number(r.class_to) < Number(r.class_from)) return setErr("'To class' must not be below 'From class'."); }
+    for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++) if (rows[a].class_from !== "" && inRng(Number(rows[a].class_from), Number(rows[a].class_to), Number(rows[b].class_from), Number(rows[b].class_to))) return setErr(`${rowName(rows[a])} and ${rowName(rows[b])} overlap — a class can only have one price.`);
+    const others = siblings.filter((s) => s.id !== item.id && !rows.some((r) => r.id === s.id) && s.category.trim().toLowerCase() === f.category.trim().toLowerCase() && String(s.description || "").trim().toLowerCase() === f.description.trim().toLowerCase() && s.class_from !== null && s.class_from !== undefined);
+    for (const r of rows) if (r.class_from !== "") for (const s of others) if (inRng(Number(r.class_from), Number(r.class_to), Number(s.class_from), Number(s.class_to ?? s.class_from))) return setErr(`${rowName(r)} is already priced on this card for the same product (${classRangeLabel(s.class_from, s.class_to)}). Edit that one instead.`);
+    for (const t of bulk) if ((t.min_qty !== "" || t.disc !== "" || t.common !== "") && !(Number(t.min_qty) > 0 && (Number(t.common) > 0 || (t.disc !== "" && Number(t.disc) >= 0 && Number(t.disc) <= 100)))) return setErr("Each bulk tier needs a quantity and either a discount % (0–100) or a price.");
     setBusy(true);
-    const row = { category: f.category.trim(), description: f.description.trim(), unit: f.unit, rate: Number(f.rate), moq: num(f.moq), extra_charges: Number(f.extra_charges) || 0, extra_note: f.extra_note || null, bulk_tiers: cleanBulk(f.bulk), class_from: cf, class_to: cf === null ? null : ct };
-    const r = item.id ? await supabase.from("rate_card_items").update(row).eq("id", item.id) : await supabase.from("rate_card_items").insert({ ...row, rate_card_id: item.rate_card_id, sort_no: 999 });
-    setBusy(false);
-    if (r.error) return setErr(r.error.message);
-    onSaved();
+    const shared = { category: f.category.trim(), description: f.description.trim(), unit: f.unit, moq: num(f.moq), extra_charges: Number(f.extra_charges) || 0, extra_note: f.extra_note || null };
+    const tiersFor = (r) => cleanBulk(bulk.filter((t) => Number(t.min_qty) > 0).map((t) => { const rate = tierRate(t, r); return { min_qty: t.min_qty, rate, discount_pct: t.common !== "" ? (baseOf(r) > 0 ? discFrom(baseOf(r), rate) : "") : t.disc }; }));
+    let order = 0;
+    for (const r of rows) {
+      const cf = num(r.class_from); const ct = cf === null ? null : num(r.class_to) ?? cf;
+      const row = { ...shared, rate: Number(r.fin), list_rate: r.list === "" ? Number(r.fin) : Number(r.list), discount_pct: r.disc === "" ? 0 : Number(r.disc), class_from: cf, class_to: ct, bulk_tiers: tiersFor(r) };
+      const res = r.id ? await supabase.from("rate_card_items").update(row).eq("id", r.id) : await supabase.from("rate_card_items").insert({ ...row, rate_card_id: item.rate_card_id, sort_no: 999 + order++ });
+      if (res.error) { setBusy(false); return setErr(res.error.message); }
+    }
+    setBusy(false); onSaved();
   };
-  const upd = (i, p) => setF({ ...f, bulk: f.bulk.map((t, k) => (k === i ? { ...t, ...p } : t)) });
+
   return (
-    <Modal title={item.id ? "Edit product" : "Add product"} onClose={onClose}>
+    <Modal title={isEdit ? "Edit product" : "Add product"} onClose={onClose}>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Product / category"><input className={inputCls} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} data-testid="rci-category" /></Field>
         <Field label="Description"><input className={inputCls} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} data-testid="rci-desc" /></Field>
       </div>
       <div className="grid grid-cols-3 gap-3">
         <Field label="Unit"><select className={inputCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field>
-        <Field label="Selling rate ₹"><input type="number" min="0" className={inputCls} value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} data-testid="rci-rate" /></Field>
         <Field label="MOQ (blank = none)"><input type="number" min="0" className={inputCls} value={f.moq} onChange={(e) => setF({ ...f, moq: e.target.value })} /></Field>
+        <Field label="Extra charges ₹ / unit"><input type="number" min="0" className={inputCls} value={f.extra_charges} onChange={(e) => setF({ ...f, extra_charges: e.target.value })} /></Field>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Additional charges ₹ / unit"><input type="number" min="0" className={inputCls} value={f.extra_charges} onChange={(e) => setF({ ...f, extra_charges: e.target.value })} /></Field>
-        <Field label="What the extra charge is for"><input className={inputCls} placeholder="e.g. logo embroidery" value={f.extra_note} onChange={(e) => setF({ ...f, extra_note: e.target.value })} /></Field>
+      <Field label="What the extra charge is for"><input className={inputCls} placeholder="e.g. logo embroidery" value={f.extra_note} onChange={(e) => setF({ ...f, extra_note: e.target.value })} /></Field>
+
+      <div className="flex items-end justify-between gap-2 flex-wrap mt-1 mb-1">
+        <div className="text-xs font-semibold text-stone-700">Prices by class group</div>
+        {rows.length > 1 || rows[0].class_from !== "" ? <label className="text-[11px] text-stone-500 flex items-center gap-1.5">Same agreed price for all classes ₹ <input type="number" min="0" className={inputCls + " !py-0.5 w-24"} value={same} onChange={(e) => applySame(e.target.value)} data-testid="rci-same" /></label> : null}
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Applies to classes from"><select className={inputCls} value={f.class_from} onChange={(e) => setF({ ...f, class_from: e.target.value, class_to: e.target.value === "" ? "" : f.class_to })} data-testid="rci-from">{CLASS_OPTS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></Field>
-        <Field label="…to class"><select className={inputCls} value={f.class_to} disabled={f.class_from === ""} onChange={(e) => setF({ ...f, class_to: e.target.value })} data-testid="rci-to">{CLASS_OPTS.slice(1).map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></Field>
+      <p className="text-[11px] text-stone-500 mb-2">Type the list price and a discount %, or type the price the customer agreed and the discount is worked out (e.g. list ₹247, agreed ₹160 → 35.22 % off).</p>
+      <div className="space-y-2">
+        {rows.map((r, i) => (
+          <div key={i} className="rounded-lg border border-stone-200 bg-stone-50 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2 items-end" data-testid="rci-row">
+            <label className="text-[11px] text-stone-500 sm:col-span-2">Classes from<select className={inputCls + " !py-1"} value={r.class_from} onChange={(e) => onFromCls(i, e.target.value)} data-testid="rci-from">{CLASS_OPTS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></label>
+            <label className="text-[11px] text-stone-500 sm:col-span-2">To class<select className={inputCls + " !py-1"} value={r.class_to} disabled={r.class_from === ""} onChange={(e) => setRow(i, { class_to: e.target.value })} data-testid="rci-to">{CLASS_OPTS.slice(1).map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></label>
+            <label className="text-[11px] text-stone-500">List ₹<input type="number" min="0" className={inputCls + " !py-1 text-right"} value={r.list} onChange={(e) => onList(i, e.target.value)} data-testid="rci-list" /></label>
+            <label className="text-[11px] text-stone-500">Discount %<input type="number" min="0" max="100" step="0.01" className={inputCls + " !py-1 text-right"} value={r.disc} onChange={(e) => onDisc(i, e.target.value)} data-testid="rci-disc" /></label>
+            <label className="text-[11px] text-stone-500">Final / agreed ₹<input type="number" min="0" className={inputCls + " !py-1 text-right font-semibold"} value={r.fin} onChange={(e) => onFin(i, e.target.value)} data-testid="rci-fin" /></label>
+            {rows.length > 1 ? <button type="button" className="text-stone-400 hover:text-rose-600 pb-2" aria-label="Remove class group" onClick={() => setRows(rows.filter((_, k) => k !== i))}><Trash2 size={14} /></button> : <span />}
+          </div>
+        ))}
       </div>
-      <p className="text-[11px] text-stone-500 -mt-1 mb-2">Class-based products are counted from the Measurements (students in those classes) when an order agreement is made.</p>
-      <div className="text-xs font-medium text-stone-600 mb-1">Bulk-order discount (rate once the quantity is reached)</div>
-      {f.bulk.map((t, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 mb-1.5">
-          <input type="number" min="1" className={inputCls} placeholder="From quantity" value={t.min_qty ?? ""} onChange={(e) => upd(i, { min_qty: e.target.value })} />
-          <input type="number" min="0" className={inputCls} placeholder="Rate ₹" value={t.rate ?? ""} onChange={(e) => upd(i, { rate: e.target.value })} />
-          <button type="button" className="text-stone-400 hover:text-rose-600" onClick={() => setF({ ...f, bulk: f.bulk.filter((_, k) => k !== i) })}><Trash2 size={14} /></button>
+      <button type="button" className="text-xs text-indigo-700 hover:underline mt-1.5 mb-3" onClick={() => { const last = rows[rows.length - 1] || {}; setRows([...rows, { class_from: "", class_to: "", list: last.list || "", disc: last.disc || "", fin: last.list ? show(finalFrom(last.list, last.disc || 0)) : "" }]); }} data-testid="rci-add-row">+ Add another class group (e.g. 1st–5th, 6th–10th)</button>
+
+      <div className="text-xs font-semibold text-stone-700 mb-0.5">Bulk-order discount</div>
+      <p className="text-[11px] text-stone-500 mb-2">Once the order reaches the quantity, this lower price applies. Use a discount % off each group's price, or one common price for every class.</p>
+      {bulk.map((t, i) => (
+        <div key={i} className="mb-2" data-testid="rci-tier">
+          <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end">
+            <label className="text-[11px] text-stone-500">From quantity<input type="number" min="1" className={inputCls + " !py-1"} value={t.min_qty} onChange={(e) => updT(i, { min_qty: e.target.value })} data-testid="rci-tier-qty" /></label>
+            <label className="text-[11px] text-stone-500">Discount %<input type="number" min="0" max="100" step="0.01" className={inputCls + " !py-1"} placeholder={t.common !== "" && rows.length > 1 ? "varies" : ""} value={t.disc} onChange={(e) => onTierDisc(i, e.target.value)} data-testid="rci-tier-disc" /></label>
+            <label className="text-[11px] text-stone-500">{rows.length > 1 ? "Common price ₹ (all classes)" : "Price ₹"}<input type="number" min="0" className={inputCls + " !py-1"} value={t.common !== "" ? t.common : t.disc !== "" && rows.length === 1 && baseOf(rows[0]) > 0 ? show(tierRate(t, rows[0])) : ""} onChange={(e) => onTierPrice(i, e.target.value)} data-testid="rci-tier-price" /></label>
+            <button type="button" className="text-stone-400 hover:text-rose-600 pb-2" aria-label="Remove bulk tier" onClick={() => setBulk(bulk.filter((_, k) => k !== i))}><Trash2 size={14} /></button>
+          </div>
+          {Number(t.min_qty) > 0 && (t.disc !== "" || t.common !== "") && rows.some((r) => baseOf(r) > 0) && <div className="text-[11px] text-emerald-800 mt-0.5" data-testid="rci-tier-preview">{Number(t.min_qty)}+ pcs → {rows.map((r) => `${rowName(r)}: ₹${show(tierRate(t, r))}`).join(" · ")}</div>}
         </div>
       ))}
-      <button type="button" className="text-xs text-indigo-700 hover:underline mb-2" onClick={() => setF({ ...f, bulk: [...f.bulk, { min_qty: "", rate: "" }] })}>+ Add a bulk tier</button>
-      {err && <p className="text-xs text-rose-600 mb-2">{err}</p>}
+      <button type="button" className="text-xs text-indigo-700 hover:underline mb-2" onClick={() => setBulk([...bulk, { min_qty: "", disc: "", common: "" }])} data-testid="rci-add-tier">+ Add a bulk tier</button>
+      {err && <p className="text-xs text-rose-600 mb-2" data-testid="rci-err">{err}</p>}
       <div className="flex justify-end gap-2 mt-3"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn disabled={busy} onClick={save} data-testid="rci-save">Save</Btn></div>
     </Modal>
   );

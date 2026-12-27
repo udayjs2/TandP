@@ -24,7 +24,12 @@ export const classRangeLabel = (from, to) => {
 
 export const inRange = (n, from, to) => n !== null && from !== null && from !== undefined && from !== "" && n >= Number(from) && n <= Number(to ?? from);
 
-export const cleanBulk = (tiers) => (tiers || []).map((t) => ({ min_qty: Number(t.min_qty), rate: Number(t.rate) })).filter((t) => t.min_qty > 0 && t.rate > 0).sort((a, b) => a.min_qty - b.min_qty);
+export const cleanBulk = (tiers) => (tiers || []).map((t) => ({ min_qty: Number(t.min_qty), rate: Number(t.rate), ...(t.discount_pct !== undefined && t.discount_pct !== null && t.discount_pct !== "" ? { discount_pct: Number(t.discount_pct) } : {}) })).filter((t) => t.min_qty > 0 && t.rate > 0).sort((a, b) => a.min_qty - b.min_qty);
+
+// price <-> discount: the final price is the list price less the discount %, either one can be typed and the other follows
+export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+export const finalFrom = (list, disc) => (Number(list) > 0 && disc !== "" && disc !== null && disc !== undefined && Number.isFinite(Number(disc)) ? round2(Number(list) * (1 - Number(disc) / 100)) : Number(list) > 0 ? round2(list) : "");
+export const discFrom = (list, fin) => (Number(list) > 0 && fin !== "" && fin !== null && fin !== undefined && Number.isFinite(Number(fin)) ? round2((1 - Number(fin) / Number(list)) * 100) : "");
 
 // the rate for a quantity: the best bulk tier reached, else the standard rate
 export function rateForQty(item, qty) {
