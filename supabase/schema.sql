@@ -11527,3 +11527,9 @@ notify pgrst, 'reload schema';
 alter table rate_card_items add column if not exists list_rate numeric check (list_rate is null or list_rate >= 0);
 alter table rate_card_items add column if not exists discount_pct numeric check (discount_pct is null or (discount_pct >= 0 and discount_pct <= 100));
 notify pgrst, 'reload schema';
+
+-- ===== migration_131 (v206) =====
+-- migration_131.sql — v206: rate card products can carry a size range (e.g. 22,23,24,25) and the garment they are for. Run after migration_130.sql. Safe to run twice.
+alter table rate_card_items add column if not exists sizes text;      -- normalised list, e.g. '22,23,24,25' (blank = all sizes)
+alter table rate_card_items add column if not exists garment text;    -- tshirt | shirt | pant | short | skirt | '' (used to count sizes from the measurements)
+notify pgrst, 'reload schema';

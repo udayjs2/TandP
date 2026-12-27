@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabaseClient";
 import { Modal, Btn, SearchBox, matchQ } from "./ui";
 import { fmtMoney, todayStr } from "../lib/helpers";
-import { itemLabel, mergedItems, pickCards } from "../lib/rateCard";
+import { itemExtra, itemLabel, mergedItems, pickCards } from "../lib/rateCard";
 
 // Choose products from the rate cards (the customer's own card first, then the standard card).
 // onAdd(items, info) gets quotation lines grouped by product: one line per category, each product a "set price".
@@ -35,7 +35,7 @@ export default function RateCardPicker({ customerName, onAdd, onClose }) {
     const gstOf = (i) => { const c = cards.find((x) => x.id === i.rate_card_id); return Number(c?.gst_percent) || 0; };
     const lines = [...byCat.entries()].map(([cat, list]) => ({
       description: cat, quantity: "", price: "", gst_rate: gstOf(list[0]),
-      tiers: list.map((i) => ({ label: i.description || `Per ${i.unit}`, price: i.rate, qty: "" })),
+      tiers: list.map((i) => ({ label: [i.description || `Per ${i.unit}`, itemExtra(i)].filter(Boolean).join(" — "), price: i.rate, qty: "" })),
     }));
     const moq = chosen.filter((i) => Number(i.moq) > 0).map((i) => `${itemLabel(i)}: MOQ ${i.moq}`);
     const extra = chosen.filter((i) => Number(i.extra_charges) > 0).map((i) => `${itemLabel(i)}: + ${fmtMoney(i.extra_charges)}${i.extra_note ? ` ${i.extra_note}` : ""} per ${i.unit}`);
@@ -56,7 +56,7 @@ export default function RateCardPicker({ customerName, onAdd, onClose }) {
             {shown.map((i) => (
               <label key={i.id} className="flex items-center gap-3 px-3 py-2 text-sm cursor-pointer hover:bg-indigo-50" data-testid="rcp-item">
                 <input type="checkbox" checked={!!sel[i.id]} onChange={(e) => setSel({ ...sel, [i.id]: e.target.checked })} />
-                <span className="flex-1 min-w-0 truncate">{itemLabel(i)}{i.source && cust.some((c) => c.name === i.source) && <span className="ml-2 text-[10px] text-emerald-700 bg-emerald-50 rounded-full px-1.5">customer price</span>}</span>
+                <span className="flex-1 min-w-0 truncate">{itemLabel(i)}{itemExtra(i) && <span className="text-stone-500"> · {itemExtra(i)}</span>}{i.source && cust.some((c) => c.name === i.source) && <span className="ml-2 text-[10px] text-emerald-700 bg-emerald-50 rounded-full px-1.5">customer price</span>}</span>
                 <span className="font-mono text-xs">{fmtMoney(i.rate)}<span className="text-stone-400"> /{i.unit}</span></span>
               </label>
             ))}

@@ -73,19 +73,89 @@ export function classCounts(students) {
   return { byNo, unknown };
 }
 
-// agreement lines: each class-based rate card item x the students in its classes. Classes with no price are reported.
-export function buildLines(items, students) {
-  const { byNo, unknown } = classCounts(students);
-  const lines = []; const covered = new Set();
-  items.filter((i) => i.class_from !== null && i.class_from !== undefined && i.class_from !== "").forEach((i) => {
-    let qty = 0;
-    byNo.forEach((c, n) => { if (inRange(n, i.class_from, i.class_to)) { qty += c; covered.add(n); } });
-    const rl = classRangeLabel(i.class_from, i.class_to); const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (qty > 0) lines.push({ label: itemLabel(i) + (rl && !flat(itemLabel(i)).includes(flat(rl)) ? ` (${rl})` : ""), qty, rate: rateForQty(i, qty), class_from: Number(i.class_from), class_to: Number(i.class_to ?? i.class_from), source: i.source || "" });
+// which garment a text is about (rate card product names, order item names, measurement item names)
+export function garmentKey(text) {
+  const t = String(text || "").toLowerCase();
+  if (/t[\s-]*shirt|tee\b|polo/.test(t)) return "tshirt";
+  if (/skirt|pinafore|frock/.test(t)) return "skirt";
+  if (/short/.test(t.replace(/shirt/g, ""))) return "short";
+  if (/pant|trouser|track/.test(t)) return "pant";
+  if (/shirt/.test(t)) return "shirt";
+  return "";
+}
+export const GARMENT_OPTS = [["", "Auto / other"], ["tshirt", "T-shirt"], ["shirt", "Shirt"], ["pant", "Pant"], ["short", "Short"], ["skirt", "Skirt"]];
+
+// "22,23,24,25"  "22-26"  "22.24.26"  "22 to 26"  "S, M, L"  ->  ["22","23",...]; ranges of whole numbers are filled in (22-26 = 22,23,24,25,26)
+export function parseSizes(text) {
+  let s = String(text ?? "").toUpperCase().replace(/\bTO\b/g, "-").replace(/[–—]/g, "-").replace(/\s*-\s*/g, "-");
+  s = s.split(/[,;/\s]+/).map((tok) => (/^\d+(\.\d+){2,}$/.test(tok) ? tok.split(".").join(",") : tok)).join(",");
+  const out = [];
+  s.split(",").map((x) => x.trim()).filter(Boolean).forEach((tok) => {
+    const r = tok.match(/^(\d+)-(\d+)$/);
+    if (r && Number(r[2]) >= Number(r[1]) && Number(r[2]) - Number(r[1]) <= 80) { for (let n = Number(r[1]); n <= Number(r[2]); n++) out.push(String(n)); return; }
+    if (/^\d+(\.\d+)?-\d+(\.\d+)?(-\d+(\.\d+)?)+$/.test(tok)) { tok.split("-").forEach((n) => out.push(n)); return; }   // 22-24-26 = a list
+    out.push(tok);
   });
+  return [...new Set(out)].sort((a, b) => (isNaN(a) || isNaN(b) ? String(a).localeCompare(String(b)) : Number(a) - Number(b)));
+}
+export const normSizes = (text) => parseSizes(text).join(",");
+// "22,23,24,25,26,30" -> "22–26, 30"
+export function sizesLabel(text) {
+  const a = parseSizes(text); if (!a.length) return "";
+  if (a.some((x) => isNaN(x))) return a.join(", ");
+  const n = a.map(Number); const out = []; let k = 0;
+  while (k < n.length) { let e = k; while (e + 1 < n.length && n[e + 1] === n[e] + 1) e++; out.push(e - k >= 2 ? `${n[k]}–${n[e]}` : n.slice(k, e + 1).join(", ")); k = e + 1; }
+  return out.join(", ");
+}
+export const sizeNorm = (v) => { const m = String(v ?? "").match(/\d+(\.\d+)?/); return m ? String(Number(m[0])) : String(v ?? "").trim().toUpperCase(); };
+// "Classes 1–5, sizes 22–26" — tells apart the lines of one product
+export const itemExtra = (i) => [classRangeLabel(i.class_from, i.class_to), parseSizes(i.sizes).length ? `sizes ${sizesLabel(i.sizes)}` : ""].filter(Boolean).join(", ");
+export const itemGarment = (i) => i.garment || garmentKey(`${i.category} ${i.description}`);
+export const sizesOverlap = (a, b) => { const x = parseSizes(a), y = parseSizes(b); return !x.length || !y.length || x.some((v) => y.includes(v)); };
+
+const words = (t) => new Set(String(t || "").toLowerCase().match(/[a-z]{3,}/g) || []);
+
+// Agreement lines. ctx = { orderItems: [{description, quantity}], records: [{student_id, item, size}] }
+//  1) products with classes and/or sizes: students in those classes (with a measured size in the range) x price
+//  2) when nothing above applies: products without classes (e.g. from a saved Price Estimate) matched to the order's items by garment
+export function buildLines(items, students, ctx = {}) {
+  const { orderItems = [], records = [] } = ctx;
+  const { byNo, unknown } = classCounts(students);
+  const recBy = new Map();
+  records.forEach((r) => { const g = garmentKey(r.item); if (!recBy.has(r.student_id)) recBy.set(r.student_id, []); recBy.get(r.student_id).push({ g, size: sizeNorm(r.size) }); });
+  const lines = []; const covered = new Set(); const notes = [];
+  items.filter((i) => (i.class_from !== null && i.class_from !== undefined && i.class_from !== "") || parseSizes(i.sizes).length).forEach((i) => {
+    const sz = parseSizes(i.sizes).map(sizeNorm); const g = itemGarment(i); const hasCls = i.class_from !== null && i.class_from !== undefined && i.class_from !== "";
+    if (sz.length && !g) notes.push(`${itemLabel(i)}: sizes need a garment (T-shirt / Pant / Short / Skirt) to be counted`);
+    let qty = 0;
+    (students || []).forEach((st) => {
+      const n = classNo(st.class_name);
+      if (hasCls && !inRange(n, i.class_from, i.class_to)) return;
+      if (sz.length) { if (!g) return; if (!(recBy.get(st.id) || []).some((r) => r.g === g && sz.includes(r.size))) return; }
+      qty++; if (n !== null) covered.add(n);
+    });
+    const rl = hasCls ? classRangeLabel(i.class_from, i.class_to) : ""; const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const parts = [rl && !flat(itemLabel(i)).includes(flat(rl)) ? rl : "", sz.length ? `sizes ${sizesLabel(i.sizes)}` : ""].filter(Boolean);
+    if (qty > 0) lines.push({ label: itemLabel(i) + (parts.length ? ` (${parts.join(", ")})` : ""), qty, rate: rateForQty(i, qty), class_from: hasCls ? Number(i.class_from) : null, class_to: hasCls ? Number(i.class_to ?? i.class_from) : null, source: i.source || "" });
+  });
+  let unmatchedOrder = [];
+  if (!lines.length) {
+    const used = new Set();
+    const loose = items.filter((i) => (i.class_from === null || i.class_from === undefined || i.class_from === "") && !parseSizes(i.sizes).length);
+    (orderItems || []).forEach((oi) => {
+      const q = Number(oi.quantity) || 0; const g = garmentKey(oi.description); if (!q) return;
+      const cand = loose.filter((i) => itemGarment(i) === g && g);
+      if (!cand.length) { unmatchedOrder.push(oi.description); return; }
+      const ow = words(oi.description);
+      const score = (i) => [...words(`${i.category} ${i.description}`)].filter((w) => ow.has(w)).length;
+      const best = cand.reduce((a, b) => (score(b) > score(a) ? b : a), cand[0]);
+      if (used.has(best.id)) return; used.add(best.id);
+      lines.push({ label: itemLabel(best), qty: q, rate: rateForQty(best, q), source: best.source || "", from_order: true });
+    });
+  }
   const unpriced = [...byNo.entries()].filter(([n]) => !covered.has(n)).map(([n, c]) => ({ cls: n === 0 ? "Pre-primary" : `Class ${n}`, count: c }));
   Object.entries(unknown).forEach(([k, c]) => unpriced.push({ cls: k, count: c }));
-  return { lines, unpriced, total: [...byNo.values()].reduce((s, x) => s + x, 0) + Object.values(unknown).reduce((s, x) => s + x, 0) };
+  return { lines, unpriced: lines.some((l) => l.from_order) ? [] : unpriced, notes, unmatchedOrder, total: [...byNo.values()].reduce((s, x) => s + x, 0) + Object.values(unknown).reduce((s, x) => s + x, 0) };
 }
 
 export const linesTotal = (lines) => (lines || []).reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0);

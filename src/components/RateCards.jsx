@@ -3,7 +3,7 @@ import { Plus, Trash2, Pencil, Copy } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, Modal, SearchBox, matchQ } from "./ui";
 import { fmtMoney, todayStr } from "../lib/helpers";
-import { classRangeLabel, cleanBulk, costTotal, itemLabel, SAMPLE_ITEMS, cardIsCurrent, round2, finalFrom, discFrom } from "../lib/rateCard";
+import { classRangeLabel, cleanBulk, costTotal, itemLabel, SAMPLE_ITEMS, cardIsCurrent, round2, finalFrom, discFrom, normSizes, sizesLabel, parseSizes, sizesOverlap, garmentKey, GARMENT_OPTS } from "../lib/rateCard";
 
 const UNITS = ["set", "piece", "pair", "kg", "metre"];
 const CLASS_OPTS = [["", "Not class-based"], [0, "Pre-primary (LKG/UKG)"], ...Array.from({ length: 12 }, (_, i) => [i + 1, `Class ${i + 1}`])];
@@ -110,7 +110,7 @@ export default function RateCards({ profile }) {
                   <table className="w-full text-sm">
                     <thead className="text-xs text-stone-500 uppercase"><tr>
                       <th className="text-left py-1 pr-2">Product</th><th className="text-left pr-2">Description</th><th className="text-left pr-2">Unit</th><th className="text-right pr-2">Rate</th>
-                      <th className="text-right pr-2">MOQ</th><th className="text-right pr-2">Extra</th><th className="text-left pr-2">Bulk discount</th><th className="text-left pr-2">Classes</th><th></th></tr></thead>
+                      <th className="text-right pr-2">MOQ</th><th className="text-right pr-2">Extra</th><th className="text-left pr-2">Bulk discount</th><th className="text-left pr-2">Classes</th><th className="text-left pr-2">Sizes</th><th></th></tr></thead>
                     <tbody className="divide-y divide-stone-100">
                       {rows.map((i) => (
                         <tr key={i.id} data-testid="rc-row">
@@ -120,10 +120,11 @@ export default function RateCards({ profile }) {
                           <td className="text-right font-mono pr-2" title={i.extra_note || ""}>{Number(i.extra_charges) ? fmtMoney(i.extra_charges) : "—"}</td>
                           <td className="pr-2 text-xs">{cleanBulk(i.bulk_tiers).map((t) => `${t.min_qty}+ → ${fmtMoney(t.rate)}${t.discount_pct ? ` (${t.discount_pct}% off)` : ""}`).join(", ") || "—"}</td>
                           <td className="pr-2 text-xs">{classRangeLabel(i.class_from, i.class_to) || "—"}</td>
+                          <td className="pr-2 text-xs">{sizesLabel(i.sizes) || "—"}</td>
                           <td className="text-right whitespace-nowrap">{canEdit && <button type="button" className="text-xs text-indigo-700 hover:underline" onClick={() => setItemForm(i)}>edit</button>} {canEdit && <button type="button" className="text-xs text-rose-600 hover:underline ml-2" onClick={() => delItem(i)}>delete</button>}</td>
                         </tr>
                       ))}
-                      {!rows.length && <tr><td colSpan={9} className="py-3 text-center text-xs text-stone-400">No products{q ? " match" : " yet"}.</td></tr>}
+                      {!rows.length && <tr><td colSpan={10} className="py-3 text-center text-xs text-stone-400">No products{q ? " match" : " yet"}.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -155,7 +156,7 @@ function CardModal({ card, customers, cards, items, profile, onClose, onSaved })
     if (r.error) { setBusy(false); return setErr(r.error.message); }
     if (isNew && card.kind === "customer" && f.copy && std) {
       const src = items.filter((i) => i.rate_card_id === std.id);
-      if (src.length) { const { error } = await supabase.from("rate_card_items").insert(src.map((i, k) => ({ rate_card_id: r.data.id, category: i.category, description: i.description, unit: i.unit, rate: i.rate, list_rate: i.list_rate, discount_pct: i.discount_pct, moq: i.moq, extra_charges: i.extra_charges, extra_note: i.extra_note, bulk_tiers: i.bulk_tiers, class_from: i.class_from, class_to: i.class_to, sort_no: k }))); if (error) { setBusy(false); return setErr(error.message); } }
+      if (src.length) { const { error } = await supabase.from("rate_card_items").insert(src.map((i, k) => ({ rate_card_id: r.data.id, category: i.category, description: i.description, unit: i.unit, rate: i.rate, list_rate: i.list_rate, discount_pct: i.discount_pct, moq: i.moq, extra_charges: i.extra_charges, extra_note: i.extra_note, bulk_tiers: i.bulk_tiers, class_from: i.class_from, class_to: i.class_to, sizes: i.sizes, garment: i.garment, sort_no: k }))); if (error) { setBusy(false); return setErr(error.message); } }
     }
     setBusy(false); onSaved();
   };
@@ -184,14 +185,15 @@ function CardModal({ card, customers, cards, items, profile, onClose, onSaved })
 }
 
 const inRng = (a, b, c, d) => a <= d && c <= b;   // two class ranges overlap
+const clsRange = (r) => (r.class_from === "" || r.class_from === null || r.class_from === undefined ? [0, 99] : [Number(r.class_from), Number(r.class_to ?? r.class_from)]);
 const show = (n) => (n === "" || n === null || n === undefined ? "" : String(round2(n)));
 
 // One product, priced for one or more class groups at once. Per group: list price, discount % and final price are linked both ways.
 function ItemModal({ item, siblings = [], onClose, onSaved }) {
   const isEdit = !!item.id;
-  const mkRow = (i) => { const list = i.list_rate ?? i.rate ?? ""; const fin = i.rate ?? ""; return { id: i.id, class_from: i.class_from ?? "", class_to: i.class_to ?? "", list: show(list), disc: show(i.discount_pct ?? (list !== "" && fin !== "" && Number(list) > 0 ? discFrom(list, fin) : "")), fin: show(fin) }; };
-  const [f, setF] = useState({ category: item.category || "", description: item.description || "", unit: item.unit || "set", moq: item.moq ?? "", extra_charges: item.extra_charges ?? "", extra_note: item.extra_note || "" });
-  const [rows, setRows] = useState([item.id ? mkRow(item) : { class_from: "", class_to: "", list: "", disc: "", fin: "" }]);
+  const mkRow = (i) => { const list = i.list_rate ?? i.rate ?? ""; const fin = i.rate ?? ""; return { id: i.id, class_from: i.class_from ?? "", class_to: i.class_to ?? "", list: show(list), disc: show(i.discount_pct ?? (list !== "" && fin !== "" && Number(list) > 0 ? discFrom(list, fin) : "")), fin: show(fin), sizes: i.sizes || "" }; };
+  const [f, setF] = useState({ category: item.category || "", description: item.description || "", unit: item.unit || "set", moq: item.moq ?? "", extra_charges: item.extra_charges ?? "", extra_note: item.extra_note || "", garment: item.garment || "" });
+  const [rows, setRows] = useState([item.id ? mkRow(item) : { class_from: "", class_to: "", list: "", disc: "", fin: "", sizes: "" }]);
   const [bulk, setBulk] = useState((item.bulk_tiers || []).map((t) => ({ min_qty: t.min_qty, disc: t.discount_pct ?? "", common: t.discount_pct === undefined || t.discount_pct === null ? t.rate : "" })));
   const [same, setSame] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -199,7 +201,7 @@ function ItemModal({ item, siblings = [], onClose, onSaved }) {
   const setRow = (i, p) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...p } : r)));
   const onList = (i, v) => setRows((rs) => rs.map((r, k) => { if (k !== i) return r; const n = { ...r, list: v }; if (v !== "" && r.disc !== "") n.fin = show(finalFrom(v, r.disc)); else if (v !== "" && r.fin !== "") n.disc = show(discFrom(v, r.fin)); return n; }));
   const onDisc = (i, v) => setRows((rs) => rs.map((r, k) => (k !== i ? r : { ...r, disc: v, fin: r.list !== "" ? show(finalFrom(r.list, v === "" ? 0 : v)) : r.fin })));
-  const onFin = (i, v) => setRows((rs) => rs.map((r, k) => { if (k !== i) return r; if (r.list === "" && v !== "") return { ...r, fin: v, list: v, disc: "0" }; return { ...r, fin: v, disc: v === "" ? "" : show(discFrom(r.list, v)) }; }));
+  const onFin = (i, v) => setRows((rs) => rs.map((r, k) => { if (k !== i) return r; if ((r.list === "" || Number(v) > Number(r.list)) && v !== "") return { ...r, fin: v, list: v, disc: "0" }; return { ...r, fin: v, disc: v === "" ? "" : show(discFrom(r.list, v)) }; }));
   const applySame = (v) => { setSame(v); if (v === "") return; setRows((rs) => rs.map((r) => (r.list === "" ? { ...r, list: v, fin: v, disc: "0" } : { ...r, fin: v, disc: show(discFrom(r.list, v)) }))); };
   const onFromCls = (i, v) => setRow(i, { class_from: v, class_to: v === "" ? "" : (rows[i].class_to === "" || Number(rows[i].class_to) < Number(v) ? v : rows[i].class_to) });
 
@@ -209,24 +211,26 @@ function ItemModal({ item, siblings = [], onClose, onSaved }) {
   const updT = (i, p) => setBulk((b) => b.map((t, k) => (k === i ? { ...t, ...p } : t)));
   const onTierDisc = (i, v) => updT(i, { disc: v, common: "" });
   const onTierPrice = (i, v) => updT(i, { common: v, disc: rows.length === 1 && v !== "" && baseOf(rows[0]) > 0 ? show(discFrom(baseOf(rows[0]), v)) : "" });
-  const rowName = (r) => (r.class_from === "" ? "All" : classRangeLabel(r.class_from, r.class_to));
+  const rowName = (r) => [r.class_from === "" ? "" : classRangeLabel(r.class_from, r.class_to), parseSizes(r.sizes).length ? `sizes ${sizesLabel(r.sizes)}` : ""].filter(Boolean).join(", ") || "All";
+  const garmentNow = f.garment || garmentKey(`${f.category} ${f.description}`);
 
   const save = async () => {
     setErr("");
     if (!f.category.trim()) return setErr("Enter the product / category name.");
-    if (rows.length > 1 && rows.some((r) => r.class_from === "")) return setErr("With several rows, choose the classes for every row.");
+    if (rows.length > 1 && rows.some((r) => r.class_from === "" && !parseSizes(r.sizes).length)) return setErr("With several rows, give every row its classes and/or its sizes.");
+    if (rows.some((r) => parseSizes(r.sizes).length) && !garmentNow) return setErr("Sizes are counted from the Measurements — choose the garment (T-shirt, Pant, Short or Skirt).");
     for (const r of rows) { if (r.fin === "" || !(Number(r.fin) >= 0)) return setErr(`Enter the price for ${rowName(r)}.`); if (Number(r.disc) < 0 || Number(r.disc) > 100) return setErr("Discount must be between 0 and 100 %."); if (r.class_from !== "" && Number(r.class_to) < Number(r.class_from)) return setErr("'To class' must not be below 'From class'."); }
-    for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++) if (rows[a].class_from !== "" && inRng(Number(rows[a].class_from), Number(rows[a].class_to), Number(rows[b].class_from), Number(rows[b].class_to))) return setErr(`${rowName(rows[a])} and ${rowName(rows[b])} overlap — a class can only have one price.`);
-    const others = siblings.filter((s) => s.id !== item.id && !rows.some((r) => r.id === s.id) && s.category.trim().toLowerCase() === f.category.trim().toLowerCase() && String(s.description || "").trim().toLowerCase() === f.description.trim().toLowerCase() && s.class_from !== null && s.class_from !== undefined);
-    for (const r of rows) if (r.class_from !== "") for (const s of others) if (inRng(Number(r.class_from), Number(r.class_to), Number(s.class_from), Number(s.class_to ?? s.class_from))) return setErr(`${rowName(r)} is already priced on this card for the same product (${classRangeLabel(s.class_from, s.class_to)}). Edit that one instead.`);
+    for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++) { const [x1, x2] = clsRange(rows[a]), [y1, y2] = clsRange(rows[b]); if (rows.length > 1 && inRng(x1, x2, y1, y2) && sizesOverlap(rows[a].sizes, rows[b].sizes)) return setErr(`${rowName(rows[a])} and ${rowName(rows[b])} overlap — a class / size can only have one price.`); }
+    const others = siblings.filter((s) => s.id !== item.id && !rows.some((r) => r.id === s.id) && s.category.trim().toLowerCase() === f.category.trim().toLowerCase() && String(s.description || "").trim().toLowerCase() === f.description.trim().toLowerCase() && true);
+    for (const r of rows) for (const s of others) { const [x1, x2] = clsRange(r), [y1, y2] = clsRange(s); if (inRng(x1, x2, y1, y2) && sizesOverlap(r.sizes, s.sizes)) return setErr(`${rowName(r)} is already priced on this card for the same product (${[classRangeLabel(s.class_from, s.class_to), s.sizes ? `sizes ${sizesLabel(s.sizes)}` : ""].filter(Boolean).join(", ") || "all classes"}). Edit that one instead.`); }
     for (const t of bulk) if ((t.min_qty !== "" || t.disc !== "" || t.common !== "") && !(Number(t.min_qty) > 0 && (Number(t.common) > 0 || (t.disc !== "" && Number(t.disc) >= 0 && Number(t.disc) <= 100)))) return setErr("Each bulk tier needs a quantity and either a discount % (0–100) or a price.");
     setBusy(true);
-    const shared = { category: f.category.trim(), description: f.description.trim(), unit: f.unit, moq: num(f.moq), extra_charges: Number(f.extra_charges) || 0, extra_note: f.extra_note || null };
+    const shared = { category: f.category.trim(), description: f.description.trim(), unit: f.unit, moq: num(f.moq), extra_charges: Number(f.extra_charges) || 0, extra_note: f.extra_note || null, garment: garmentNow || null };
     const tiersFor = (r) => cleanBulk(bulk.filter((t) => Number(t.min_qty) > 0).map((t) => { const rate = tierRate(t, r); return { min_qty: t.min_qty, rate, discount_pct: t.common !== "" ? (baseOf(r) > 0 ? discFrom(baseOf(r), rate) : "") : t.disc }; }));
     let order = 0;
     for (const r of rows) {
       const cf = num(r.class_from); const ct = cf === null ? null : num(r.class_to) ?? cf;
-      const row = { ...shared, rate: Number(r.fin), list_rate: r.list === "" ? Number(r.fin) : Number(r.list), discount_pct: r.disc === "" ? 0 : Number(r.disc), class_from: cf, class_to: ct, bulk_tiers: tiersFor(r) };
+      const row = { ...shared, rate: Number(r.fin), list_rate: r.list === "" ? Number(r.fin) : Number(r.list), discount_pct: r.disc === "" ? 0 : Number(r.disc), class_from: cf, class_to: ct, sizes: normSizes(r.sizes) || null, bulk_tiers: tiersFor(r) };
       const res = r.id ? await supabase.from("rate_card_items").update(row).eq("id", r.id) : await supabase.from("rate_card_items").insert({ ...row, rate_card_id: item.rate_card_id, sort_no: 999 + order++ });
       if (res.error) { setBusy(false); return setErr(res.error.message); }
     }
@@ -244,6 +248,11 @@ function ItemModal({ item, siblings = [], onClose, onSaved }) {
         <Field label="MOQ (blank = none)"><input type="number" min="0" className={inputCls} value={f.moq} onChange={(e) => setF({ ...f, moq: e.target.value })} /></Field>
         <Field label="Extra charges ₹ / unit"><input type="number" min="0" className={inputCls} value={f.extra_charges} onChange={(e) => setF({ ...f, extra_charges: e.target.value })} /></Field>
       </div>
+      <Field label="Garment (used to count sizes from the Measurements)">
+        <select className={inputCls} value={f.garment} onChange={(e) => setF({ ...f, garment: e.target.value })} data-testid="rci-garment">
+          {GARMENT_OPTS.map(([v, l]) => <option key={l} value={v}>{v === "" && garmentKey(`${f.category} ${f.description}`) ? `Auto — ${GARMENT_OPTS.find(([k]) => k === garmentKey(`${f.category} ${f.description}`))?.[1]}` : l}</option>)}
+        </select>
+      </Field>
       <Field label="What the extra charge is for"><input className={inputCls} placeholder="e.g. logo embroidery" value={f.extra_note} onChange={(e) => setF({ ...f, extra_note: e.target.value })} /></Field>
 
       <div className="flex items-end justify-between gap-2 flex-wrap mt-1 mb-1">
@@ -256,6 +265,10 @@ function ItemModal({ item, siblings = [], onClose, onSaved }) {
           <div key={i} className="rounded-lg border border-stone-200 bg-stone-50 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2 items-end" data-testid="rci-row">
             <label className="text-[11px] text-stone-500 sm:col-span-2">Classes from<select className={inputCls + " !py-1"} value={r.class_from} onChange={(e) => onFromCls(i, e.target.value)} data-testid="rci-from">{CLASS_OPTS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></label>
             <label className="text-[11px] text-stone-500 sm:col-span-2">To class<select className={inputCls + " !py-1"} value={r.class_to} disabled={r.class_from === ""} onChange={(e) => setRow(i, { class_to: e.target.value })} data-testid="rci-to">{CLASS_OPTS.slice(1).map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></label>
+            <label className="text-[11px] text-stone-500 col-span-2 sm:col-span-4">Sizes (optional) — your own range, e.g. 22,23,24,25 · 22-26 · 22.24.26
+              <input className={inputCls + " !py-1"} value={r.sizes} onChange={(e) => setRow(i, { sizes: e.target.value })} onBlur={() => setRow(i, { sizes: normSizes(rows[i].sizes) })} placeholder="All sizes" data-testid="rci-sizes" />
+              {parseSizes(r.sizes).length > 0 && <span className="text-emerald-800">= {sizesLabel(r.sizes)} ({parseSizes(r.sizes).length} sizes)</span>}
+            </label>
             <label className="text-[11px] text-stone-500">List ₹<input type="number" min="0" className={inputCls + " !py-1 text-right"} value={r.list} onChange={(e) => onList(i, e.target.value)} data-testid="rci-list" /></label>
             <label className="text-[11px] text-stone-500">Discount %<input type="number" min="0" max="100" step="0.01" className={inputCls + " !py-1 text-right"} value={r.disc} onChange={(e) => onDisc(i, e.target.value)} data-testid="rci-disc" /></label>
             <label className="text-[11px] text-stone-500">Final / agreed ₹<input type="number" min="0" className={inputCls + " !py-1 text-right font-semibold"} value={r.fin} onChange={(e) => onFin(i, e.target.value)} data-testid="rci-fin" /></label>
@@ -263,7 +276,7 @@ function ItemModal({ item, siblings = [], onClose, onSaved }) {
           </div>
         ))}
       </div>
-      <button type="button" className="text-xs text-indigo-700 hover:underline mt-1.5 mb-3" onClick={() => { const last = rows[rows.length - 1] || {}; setRows([...rows, { class_from: "", class_to: "", list: last.list || "", disc: last.disc || "", fin: last.list ? show(finalFrom(last.list, last.disc || 0)) : "" }]); }} data-testid="rci-add-row">+ Add another class group (e.g. 1st–5th, 6th–10th)</button>
+      <button type="button" className="text-xs text-indigo-700 hover:underline mt-1.5 mb-3" onClick={() => { const last = rows[rows.length - 1] || {}; setRows([...rows, { class_from: "", class_to: "", list: last.list || "", disc: last.disc || "", fin: last.list ? show(finalFrom(last.list, last.disc || 0)) : "", sizes: "" }]); }} data-testid="rci-add-row">+ Add another class group (e.g. 1st–5th, 6th–10th)</button>
 
       <div className="text-xs font-semibold text-stone-700 mb-0.5">Bulk-order discount</div>
       <p className="text-[11px] text-stone-500 mb-2">Once the order reaches the quantity, this lower price applies. Use a discount % off each group's price, or one common price for every class.</p>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import GstInput from "./GstInput";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { X, FileText } from "lucide-react";
@@ -6,7 +6,7 @@ import { supabase } from "../supabaseClient";
 import { Modal, Field, inputCls, Btn } from "./ui";
 import { todayStr, fmtMoney, orderItemsRequired } from "../lib/helpers";
 import { fetchAll } from "../lib/fetchAll";
-import { buildLines, itemLabel, linesTotal, mergedItems, pickCards, rateForQty } from "../lib/rateCard";
+import { buildLines, itemExtra, itemLabel, linesTotal, mergedItems, parseSizes, pickCards, rateForQty } from "../lib/rateCard";
 import { GarmentBlock, OtherBlock } from "./OrderPrint";
 
 export function AgreementModal({ order, settings, onClose }) {
@@ -78,28 +78,59 @@ export function AgreementModal({ order, settings, onClose }) {
     return [choice, ...p.standard.map((c) => c.id).filter((x) => x !== choice)];   // the chosen card first, the standard card for anything it does not price
   };
   const calcFromMeasurements = async () => {
-    setRc((x) => ({ ...x, busy: true, msg: "", unpriced: [] }));
+    setRc((x) => ({ ...x, busy: true, msg: "", unpriced: [], notes: [] }));
     try {
       const { cards, items } = await loadCards();
       const p = pickCards(cards, order.customer_name, todayStr());
       const ids = idsFor(cards);
-      if (!ids.length) return setRc((x) => ({ ...x, busy: false, msg: "No rate card is in force. Add one in CRM & Sales → Rate Card." }));
+      if (!ids.length) return setRc((x) => ({ ...x, busy: false, msg: "No rate card is in force for this customer. Add one in CRM & Sales → Rate Card (or save a Price Estimate with this customer's name)." }));
       const students = await fetchAll(() => supabase.from("measurement_students").select("id, class_name").eq("order_id", order.id));
-      if (!students.length) return setRc((x) => ({ ...x, busy: false, msg: "No measurements have been uploaded for this order yet (Measurements → this order)." }));
       const merged = mergedItems(ids, cards, items);
-      const r = buildLines(merged, students);
-      const manual = lines.filter((l) => l.class_from === undefined || l.class_from === null);
-      setLines([...r.lines, ...manual]);
+      const needSizes = merged.some((i) => parseSizes(i.sizes).length);
+      let records = [];
+      if (needSizes && students.length) {
+        const sid = students.map((x) => x.id);
+        for (let k = 0; k < sid.length; k += 150) {
+          const { data, error } = await supabase.from("measurement_records").select("student_id, item, size").in("student_id", sid.slice(k, k + 150));
+          if (error) throw error;
+          records = records.concat(data || []);
+        }
+      }
+      const r = buildLines(merged, students, { orderItems: order.items || [], records });
+      const auto = r.lines.map((l) => ({ ...l, auto: true }));
+      const manual = lines.filter((l) => !l.auto && (l.class_from === undefined || l.class_from === null));
+      setLines([...auto, ...manual]);
       const used = choice === "auto" ? (p.customer[0] || p.standard[0]) : cards.find((c) => c.id === choice);
       if (used && used.gst_percent !== null && used.gst_percent !== undefined) setF((x) => ({ ...x, gst_percent: used.gst_percent }));
-      setRc((x) => ({ ...x, busy: false, students: r.total, unpriced: r.unpriced, cardId: used?.id || null, cardName: ids.map((id) => cards.find((c) => c.id === id)?.name).filter(Boolean).join(" + "), msg: r.lines.length ? "" : "No class-based product on the rate card matches these classes." }));
+      const cardName = ids.map((id) => cards.find((c) => c.id === id)?.name).filter(Boolean).join(" + ");
+      let msg = "";
+      if (!auto.length) msg = `${cardName} has ${merged.length} product${merged.length === 1 ? "" : "s"}, but none matched this order. ${students.length ? "" : "No measurements are uploaded for it, and "}${(order.items || []).length ? `the order's items (${(order.items || []).map((x) => x.description).join(", ")}) did not match a product by garment name (T-shirt / Pant / Short / Skirt).` : "the order has no items."} Use "Add a product from the rate card" below, or set the garment on the rate card product.`;
+      else if (auto.some((l) => l.from_order)) msg = `Priced from the order's items (no class-wise products matched).${r.unmatchedOrder.length ? ` Not on the rate card: ${r.unmatchedOrder.join(", ")}.` : ""}`;
+      setRc((x) => ({ ...x, busy: false, students: r.total, unpriced: r.unpriced, notes: r.notes, cardId: used?.id || null, cardName, msg }));
     } catch (e) { setRc((x) => ({ ...x, busy: false, msg: e.message })); }
   };
+  // price automatically when the agreement is opened (nothing saved yet) and whenever another rate card is chosen
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (loading) return;
+    if (firstRun.current) { firstRun.current = false; if (saved && (saved.rate_lines || []).length) return; if (saved && saved.item_rates && (saved.item_rates || []).some((r) => Number(r.rate) > 0)) return; }
+    calcFromMeasurements();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, choice]);
+  // is there a saved product design (Order Spec) to print?
+  const [design, setDesign] = useState(undefined);
+  useEffect(() => {
+    supabase.from("order_specs").select("spec").eq("order_id", order.id).maybeSingle().then(({ data }) => {
+      const sp = data?.spec || null;
+      const names = !sp ? [] : [["tshirt", "T-shirt"], ["pant", "Pant"]].filter(([k]) => sp[k] && sp[k].enabled !== false).map(([, n]) => n).concat((sp.others || []).filter((o) => o && o.enabled !== false).map((o) => o.name || o.type || "Garment"));
+      setDesign(names);
+    });
+  }, [order.id]);
   const addCardLine = async () => {
     const { cards, items } = await loadCards();
     const it = mergedItems(idsFor(cards), cards, items).find((x) => x.id === pickItem);
     if (!it) return;
-    setLines((l) => [...l, { label: itemLabel(it), qty: 1, rate: rateForQty(it, 1), source: it.source || "" }]);
+    setLines((l) => [...l, { label: itemLabel(it) + (itemExtra(it) ? ` (${itemExtra(it)})` : ""), qty: 1, rate: rateForQty(it, 1), source: it.source || "" }]);
     setPickItem("");
   };
   const cardItems = (() => {
@@ -123,7 +154,7 @@ export function AgreementModal({ order, settings, onClose }) {
       balance_days: Number(f.balance_days) || 0,
       unclaimed_goods_days: Number(f.unclaimed_goods_days) || 0,
       item_rates: rates.map((r) => ({ description: r.description, rate: Number(r.rate) || 0 })),
-      rate_lines: lines.filter((l) => String(l.label || "").trim() && Number(l.qty) > 0).map((l) => ({ label: String(l.label).trim(), qty: Number(l.qty), rate: Number(l.rate) || 0, ...(l.class_from !== undefined && l.class_from !== null ? { class_from: l.class_from, class_to: l.class_to } : {}), ...(l.source ? { source: l.source } : {}) })),
+      rate_lines: lines.filter((l) => String(l.label || "").trim() && Number(l.qty) > 0).map((l) => ({ label: String(l.label).trim(), qty: Number(l.qty), rate: Number(l.rate) || 0, ...(l.class_from !== undefined && l.class_from !== null ? { class_from: l.class_from, class_to: l.class_to } : {}), ...(l.source ? { source: l.source } : {}), ...(l.auto ? { auto: true } : {}) })),
       rate_card_id: rc.cardId || null,
     };
     const { data, error } = saved
@@ -199,6 +230,7 @@ export function AgreementModal({ order, settings, onClose }) {
             </select>
           </Field>
           {rc.msg && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2" data-testid="agr-rc-msg">{rc.msg}</p>}
+          {(rc.notes || []).length > 0 && <p className="text-xs text-amber-800 mb-1">{rc.notes.join(" · ")}</p>}
           {rc.cardName && <p className="text-xs text-emerald-800 mb-1">Priced from: {rc.cardName} · {rc.students} students measured</p>}
           {rc.unpriced.length > 0 && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2" data-testid="agr-unpriced">Not priced (no rate-card product for these classes): {rc.unpriced.map((u) => `${u.cls} (${u.count})`).join(", ")}. Add a line below if they should be charged.</p>}
           {lines.length > 0 && (
@@ -218,12 +250,15 @@ export function AgreementModal({ order, settings, onClose }) {
           )}
           <div className="flex gap-2 flex-wrap items-center">
             <select className={inputCls + " !w-auto max-w-[260px]"} value={pickItem} onFocus={() => loadCards().catch(() => {})} onChange={(e) => setPickItem(e.target.value)} aria-label="Add a rate card product">
-              <option value="">+ Add a product from the rate card…</option>{cardItems.map((i) => <option key={i.id} value={i.id}>{itemLabel(i)} — {fmtMoney(i.rate)}</option>)}
+              <option value="">+ Add a product from the rate card…</option>{cardItems.map((i) => <option key={i.id} value={i.id}>{itemLabel(i)}{itemExtra(i) ? ` (${itemExtra(i)})` : ""} — {fmtMoney(i.rate)}</option>)}
             </select>
             {pickItem && <Btn variant="ghost" onClick={addCardLine}>Add line</Btn>}
             <button type="button" className="text-xs text-indigo-700 hover:underline" onClick={() => setLines([...lines, { label: "", qty: "", rate: "" }])}>+ Blank line</button>
           </div>
-          <label className="flex items-center gap-2 text-sm mt-3"><input type="checkbox" checked={!!f.show_spec} onChange={(e) => setF({ ...f, show_spec: e.target.checked })} data-testid="agr-show-spec" /> Include the product design &amp; specification (Order Spec) in the agreement</label>
+          {design !== undefined && (design.length > 0
+            ? <p className="text-xs text-emerald-800 mt-3" data-testid="agr-design-ok">Product design on file: {design.join(", ")} — it prints as its own page in the agreement.</p>
+            : <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-3" data-testid="agr-design-missing">No product design is saved for this order yet, so nothing can print. Open the order's <b>Order Spec</b>, fill in the T-shirt / pant design and press <b>Save</b>, then generate the agreement again.</p>)}
+          <label className="flex items-center gap-2 text-sm mt-2"><input type="checkbox" checked={!!f.show_spec} onChange={(e) => setF({ ...f, show_spec: e.target.checked })} data-testid="agr-show-spec" /> Include the product design &amp; specification (Order Spec) in the agreement</label>
         </div>
 
         {lines.length === 0 && <div className="border-t border-stone-200 my-3 pt-3">
@@ -286,9 +321,10 @@ export function PrintAgreement({ agreement, order, settings, onClose }) {
   const aLines = (agreement.rate_lines || []).filter((l) => Number(l.qty) > 0);
   const useLines = aLines.length > 0;
   const [specRow, setSpecRow] = useState(null);
+  const [specReady, setSpecReady] = useState(agreement.show_spec === false);
   useEffect(() => {
     if (agreement.show_spec === false) return;
-    supabase.from("order_specs").select("spec, photos").eq("order_id", order.id).maybeSingle().then(({ data }) => setSpecRow(data || null));
+    supabase.from("order_specs").select("spec, photos").eq("order_id", order.id).maybeSingle().then(({ data }) => { setSpecRow(data || null); setSpecReady(true); });
   }, [order.id, agreement.show_spec]);
   const rateFor = (desc) => (agreement.item_rates || []).find((r) => r.description === desc)?.rate || 0;
   const totalQty = useLines ? aLines.reduce((s, l) => s + Number(l.qty), 0) : orderItemsRequired(items);
@@ -307,7 +343,7 @@ export function PrintAgreement({ agreement, order, settings, onClose }) {
     <PrintSheet>
       <div className="no-print sticky top-0 flex justify-end gap-2 bg-stone-100 border-b border-stone-200 p-2">
         <Btn variant="ghost" onClick={onClose}><X size={14} /> Close</Btn>
-        <Btn onClick={() => window.print()}><FileText size={14} /> Print / Download</Btn>
+        <Btn disabled={!specReady} onClick={() => window.print()}><FileText size={14} /> {specReady ? "Print / Download" : "Loading design…"}</Btn>
       </div>
 
       <div id="print-agreement" className="print-page max-w-2xl mx-auto p-8 text-[12px] leading-relaxed">
