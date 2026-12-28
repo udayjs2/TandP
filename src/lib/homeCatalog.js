@@ -47,7 +47,7 @@ export const HOME_GROUPS = {
     { heading: "Sales & customers", items: [["sales", "Sales & CRM", ["admin", "gm", "pm", "sales", "sales_manager"]], ["cust-profit", "Customer Profitability", ["admin", "finance"]], ["retail", "Received from Retail", ["admin", "finance", "gm", "pm"]]] },
     { heading: "Production & quality", items: [["production", "Production", [...FULL, "gm", "pm", "tl"]], ["quality", "Quality", [...FULL, "gm", "pm", "tl", "quality_manager"]], ["forecast", "Production Forecast", [...FULL, "gm", "pm", "tl"]], ["delivery", "Delivery & Fulfilment", [...FULL, "gm", "pm", "tl"]], ["delivery-perf", "Delivery Performance", [...FULL, "gm", "pm", "tl"]], ["cost-variance", "Cost Variance", ["admin", "finance"]]] },
     { heading: "People & stock", items: [["hr", "HR, Attendance & Payroll", FULL], ["purchases", "Purchases", ["admin", "finance"]], ["inventory", "Inventory & Procurement", [...FULL, "gm", "pm"]], ["dress-inventory", "Dress Inventory", [...FULL, "gm", "pm", "finance"]], ["fabric-yield", "Fabric Yield & Forecast", [...FULL, "gm", "pm"]]] },
-    { heading: "KPIs & insights", items: [["kpi", "KPI Dashboard", [...FULL, "gm", "pm"]], ["kpi-analysis", "KPI Analysis", [...FULL, "gm", "pm"]], ["pm-kpi", "PM KPI Dashboard", ["admin"]], ["gm-kpi", "GM KPI Dashboard", ["admin"]], ["insights", "Insights", [...FULL, "gm", "pm", "tl"]]] },
+    { heading: "KPIs & insights", items: [["kpi", "KPI Dashboard", [...FULL, "gm", "pm"]], ["kpi-analysis", "KPI Analysis", [...FULL, "gm", "pm"]], ["biz-numbers", "Business Numbers", ["admin", "finance"]], ["pm-kpi", "PM KPI Dashboard", ["admin"]], ["gm-kpi", "GM KPI Dashboard", ["admin"]], ["insights", "Insights", [...FULL, "gm", "pm", "tl"]]] },
   ],
   users: [{ heading: "Accounts", items: [] }],
 };

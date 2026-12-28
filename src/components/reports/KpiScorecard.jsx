@@ -4,6 +4,7 @@ import { supabase, fetchAll, useData, safeAll } from "./common";
 import { todayStr } from "../../lib/helpers";
 import { KPI_GROUPS, KPIS, scorecardRows, monthRange } from "../../lib/kpiScorecard";
 import { Gauge, Donut, Bars, Line } from "./KpiCharts";
+import BusinessNumbers from "./BusinessNumbers";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const lastMonths = (mk, n = 6) => Array.from({ length: n }, (_, i) => { let y = Number(mk.slice(0, 4)), m = Number(mk.slice(5, 7)) - (n - 1 - i); while (m < 1) { m += 12; y -= 1; } return `${y}-${String(m).padStart(2, "0")}`; });
@@ -13,7 +14,7 @@ const fmt = (v, dp = 1) => (v === null || v === undefined ? "—" : Number(v).to
 const prevYearMonth = (mk) => `${Number(mk.slice(0, 4)) - 1}-${mk.slice(5, 7)}`;
 
 // Apparel-manufacturing KPI scorecard: month + KPI-group filters, Total / Target met / Target missed tiles, and an MTD / PY / YTD table.
-export default function KpiScorecard({ profile }) {
+function Scorecard({ profile }) {
   const [month, setMonth] = useState(todayStr().slice(0, 7));
   const [groups, setGroups] = useState([]); // empty = all
   const [open, setOpen] = useState(false);
@@ -164,6 +165,23 @@ export default function KpiScorecard({ profile }) {
           </div>
         );
       })()}
+    </div>
+  );
+}
+
+// KPI Dashboard: the apparel scorecard, plus (admin / finance) the six business numbers and the hourly output value
+export default function KpiScorecard({ profile }) {
+  const [view, setView] = useState("scorecard");
+  const canNumbers = ["admin", "finance"].includes(profile?.role);
+  if (!canNumbers) return <Scorecard profile={profile} />;
+  return (
+    <div className="space-y-4">
+      <div className="subtab-bar">
+        {[["scorecard", "KPI scorecard"], ["numbers", "Business numbers & hourly output"]].map(([id, l]) => (
+          <button key={id} onClick={() => setView(id)} className={`subtab ${view === id ? "subtab-active" : ""}`} data-testid={`kpi-view-${id}`}>{l}</button>
+        ))}
+      </div>
+      {view === "scorecard" ? <Scorecard profile={profile} /> : <BusinessNumbers />}
     </div>
   );
 }

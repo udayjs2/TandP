@@ -1660,3 +1660,15 @@ No migration.
 ## v209 — Action tracker reports show every update (no migration)
 - **Print** (CRM → Action tracker → Print): new "Updates (latest first)" column listing each update's date, progress %, note and who wrote it (latest 6, then "+ N earlier").
 - **Morning meeting report**, section 8 (CRM & Sales — action tracker): the last column now shows the latest updates for each open action instead of being blank.
+
+## v210 — Business Numbers report + hourly output value (no migration)
+Reports & analytics → KPIs & insights → **Business Numbers** (admin, finance); also the **"Business numbers & hourly output"** tab inside **KPI Dashboard** (admin / finance).
+Six formulas, with a month/quarter/year/custom range:
+1. **Profit margin** = Profit ÷ Sales × 100 (sales = invoices, profit = invoices − expenditures, same as Finance & Profitability).
+2. **Break-even** = Fixed costs ÷ (Price − Cost per sale), in pieces. Fixed = expenditure categories ticked as fixed (default Salary, Rent, Utilities, Machinery, Maintenance) + loan repayments; price and cost per piece come from invoiced pieces.
+3. **Cash flow** = Money in − Money out (customer payments + investments − expenditures − loan repayments), by month.
+4. **Customer cost vs value**: cost to win = sales/marketing spend (ticked categories, default Commission, + approved sales expense claims) ÷ new customers (first order in the period); worth = average revenue per customer × profit margin.
+5. **Return on spend** = (Earned − Spent) ÷ Spent × 100.
+6. **Hourly worth** = What you want to earn ÷ Hours you work (enter the monthly amount in Settings; otherwise shows profit per working hour). Working days = Mon–Sat minus public holidays; paid hours per day default 9.
+**Hourly output value**: stitched pieces per hour (hourly production entries) × selling price (agreed rate, else the order's invoiced average) versus the salary of all active employees for one hour (monthly base salary ÷ working hours). Charts by day and by hour of the day; "₹ of output for every ₹1 of wages".
+Settings (hours/day, wanted earning, fixed and sales categories) are remembered in the browser.

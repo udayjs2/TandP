@@ -24,6 +24,7 @@ import DeliveryPerformance from "./reports/DeliveryPerformance";
 import ManagementPresentation from "./reports/ManagementPresentation";
 import ExpenseReview from "./reports/ExpenseReview";
 import RetailReport from "./reports/RetailReport";
+import BusinessNumbers from "./reports/BusinessNumbers";
 
 export default function Reports({ profile, initial, go = () => {} }) {
   const role = profile?.role;
@@ -45,6 +46,7 @@ export default function Reports({ profile, initial, go = () => {} }) {
     { id: "periods", label: "Quarterly, Half-yearly & Yearly", icon: CalendarRange, roles: ["admin", "finance"], render: () => <QuarterlyReport /> },
     { id: "kpi", label: "KPI Dashboard", icon: Gauge, roles: [...FULL, "gm", "pm"], render: () => <KpiScorecard profile={profile} /> },
     { id: "kpi-analysis", label: "KPI Analysis", icon: Gauge, roles: [...FULL, "gm", "pm"], render: () => <KpiDashboard profile={profile} /> },
+    { id: "biz-numbers", label: "Business Numbers", icon: Scale, roles: ["admin", "finance"], render: () => <BusinessNumbers /> },
     { id: "pm-kpi", label: "PM KPI Dashboard", icon: Gauge, roles: ["admin"], render: () => <RoleKpiDashboard kind="pm" profile={profile} go={go} canGo={() => true} /> },
     { id: "gm-kpi", label: "GM KPI Dashboard", icon: Gauge, roles: ["admin"], render: () => <RoleKpiDashboard kind="gm" profile={profile} go={go} canGo={() => true} /> },
     { id: "profit-trends", label: "Profit Trends", icon: TrendingUp, roles: ["admin", "finance"], render: () => <ProfitTrends /> },
