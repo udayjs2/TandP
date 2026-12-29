@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Upload, Download, Loader2, ArrowLeft, Star, ThumbsUp, ThumbsDown, CheckCircle2, PackagePlus } from "lucide-react";
 import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn } from "./ui";
-import { readTableFromFile, autoMap, buildEntries, TEMPLATE_HEADERS } from "../lib/measurements";
+import { readTableFromFile, autoMap, buildEntries, TEMPLATE_HEADERS, kindInfo, leadValues } from "../lib/measurements";
 import { FEEDBACK_ITEMS, DELIVERY_TIMINGS } from "../lib/helpers";
 import { GarmentBlock, OtherBlock } from "./OrderPrint";
 
@@ -109,12 +109,13 @@ export function AgreementPage() {
         )}
       </Card>
 
-      {data.spec && (["tshirt", "pant"].some((k) => data.spec[k] && data.spec[k].enabled !== false) || (data.spec.others || []).some((x) => x && x.enabled !== false)) && (
+      {data.spec && (["tshirt", "pant"].some((k) => data.spec[k] && data.spec[k].enabled !== false) || (data.spec.variants || []).some((v) => v && v.enabled !== false) || (data.spec.others || []).some((x) => x && x.enabled !== false)) && (
         <Card className="p-5 mb-4" data-testid="cust-spec">
           <h3 className="font-semibold mb-1">Product design</h3>
           <p className="text-xs text-stone-500 mb-3">The design and specification we will make. Please check it before you confirm.</p>
           <div className="space-y-3">
             {["tshirt", "pant"].filter((k) => data.spec[k] && data.spec[k].enabled !== false).map((k) => <GarmentBlock key={k} kind={k} spec={data.spec[k]} />)}
+            {(data.spec.variants || []).filter((v) => v && v.enabled !== false).map((v) => <GarmentBlock key={v.id} kind={v.kind} spec={v} />)}
             {(data.spec.others || []).filter((x) => x && x.enabled !== false).map((x) => <OtherBlock key={x.id} other={x} />)}
           </div>
         </Card>
@@ -268,7 +269,8 @@ export function DeliveryPage() {
   // the sheet only carries the garments chosen for this order (none chosen = all); older sheets with other garments still import
   const tplItems = (meas?.selected || []).length ? (meas?.items || []).filter((it) => meas.selected.includes(it.name)) : (meas?.items || []);
   const reloadMeas = () => supabase.rpc("public_order_measurements", { p_order_number: order, p_tracking_code: code }).then(({ data: d }) => setMeas(d || null));
-  const saveBook = async (rows, fname, headers = TEMPLATE_HEADERS(tplItems)) => {
+  const MK = kindInfo(meas?.kind);
+  const saveBook = async (rows, fname, headers = TEMPLATE_HEADERS(tplItems, { kind: meas?.kind })) => {
     const mod = await import("exceljs/dist/exceljs.min.js"); const ExcelJS = mod.default || mod;
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Students");
     ws.addRow(headers); rows.forEach((r) => ws.addRow(r));
@@ -283,7 +285,7 @@ export function DeliveryPage() {
       const map = autoMap(t.headers, meas?.items || []);
       const entries = buildEntries(t.rows, map);
       const found = { name: map.some((m) => m.kind === "name"), class: map.some((m) => m.kind === "class"), section: map.some((m) => m.kind === "section"), roll: map.some((m) => m.kind === "roll") };
-      setImp(found.name && entries.length ? { entries, found, msg: "" } : { entries: [], found, msg: "Could not find a \"Student Name\" column with students. Please use the template." });
+      setImp(found.name && entries.length ? { entries, found, msg: "" } : { entries: [], found, msg: "Could not find a \"" + kindInfo(meas?.kind).Person + " Name\" column with rows. Please use the template." });
     } catch (e) { setImp({ entries: [], found: {}, msg: "Could not read this file: " + e.message }); }
   };
   const submitRoster = async () => {
@@ -380,11 +382,11 @@ export function DeliveryPage() {
         return (
           <Card className="p-5 mb-4" data-testid="cust-measurements">
             <div className="flex items-center justify-between mb-1"><h2 className="font-semibold text-lg">{meas.order_number}</h2><span className="text-xs text-stone-500">{meas.customer_name}</span></div>
-            <h3 className="font-semibold text-sm mb-2">Students &amp; measurements <span className="text-stone-400 font-normal">· {shown.length} of {students.length} students</span></h3>
-            <p className="text-xs text-stone-500 mb-2">Fill in the student name, class, section, roll no and the size for each garment. Use the <b>Remarks</b> column for anything else you want to tell us.</p>
+            <h3 className="font-semibold text-sm mb-2">{MK.People} &amp; measurements <span className="text-stone-400 font-normal">· {shown.length} of {students.length} {MK.People.toLowerCase()}</span></h3>
+            <p className="text-xs text-stone-500 mb-2">Fill in the {MK.lead.map((x) => x[1].toLowerCase()).join(", ")} and the size for each garment. Use the <b>Remarks</b> column for anything else you want to tell us.</p>
             <div className="flex flex-wrap gap-2 mb-3">
-              <button onClick={() => saveBook([], "student_list_template.xlsx")} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50"><Download size={13} /> Download blank template</button>
-              <button disabled={!students.length} onClick={() => saveBook(students.map((st) => [st.name, st.class_name || "", st.section || "", st.roll_no || "", ...tplItems.map((it) => st.records?.[it.name]?.size || ""), st.remarks || ""]), `${meas.order_number}_students.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50 disabled:opacity-40"><Download size={13} /> Export student list</button>
+              <button onClick={() => saveBook([], `${MK.People.toLowerCase()}_list_template.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50"><Download size={13} /> Download blank template</button>
+              <button disabled={!students.length} onClick={() => saveBook(students.map((st) => [...leadValues(meas.kind, st), ...tplItems.map((it) => st.records?.[it.name]?.size || ""), st.remarks || ""]), `${meas.order_number}_students.xlsx`)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-stone-50 disabled:opacity-40"><Download size={13} /> Export student list</button>
               <label className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-900 text-white px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-indigo-950"><Upload size={13} /> Import Excel
                 <input type="file" accept=".xlsx,.csv" className="hidden" data-testid="roster-file" onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ""; }} /></label>
             </div>
@@ -395,25 +397,25 @@ export function DeliveryPage() {
                 {imp.entries.length > 0 && <>
                   <p className="font-medium text-indigo-900 mb-1">{imp.entries.length} students found{imp.entries.some((e) => e.records.length) ? ` (${imp.entries.filter((e) => e.records.length).length} with sizes)` : " — no garment size columns"}{imp.entries.some((e) => e.student.remarks) ? ` · ${imp.entries.filter((e) => e.student.remarks).length} with remarks` : ""}{!imp.found.class ? " — no Class column" : ""}{!imp.found.roll ? " — no Roll Number column" : ""}</p>
                   <ul className="text-stone-600 mb-2">{imp.entries.slice(0, 5).map((e, i) => <li key={i}>{e.student.name} · {[e.student.class_name, e.student.section].filter(Boolean).join(" ") || "—"}{e.student.roll_no ? ` · Roll ${e.student.roll_no}` : ""}{e.records.length ? ` · ${e.records.map((r) => `${r.item} ${r.size || ""}`.trim()).join(", ")}` : ""}</li>)}{imp.entries.length > 5 && <li>…and {imp.entries.length - 5} more</li>}</ul>
-                  <button disabled={imp.busy} onClick={submitRoster} className="rounded-lg bg-indigo-900 text-white px-3 py-1.5 font-medium disabled:opacity-60">{imp.busy ? "Uploading…" : "Upload these students"}</button>{" "}
+                  <button disabled={imp.busy} onClick={submitRoster} className="rounded-lg bg-indigo-900 text-white px-3 py-1.5 font-medium disabled:opacity-60">{imp.busy ? "Uploading…" : "Upload these {MK.People.toLowerCase()}"}</button>{" "}
                 </>}
                 <button onClick={() => setImp(null)} className="text-stone-500 underline">Cancel</button>
               </div>
             )}
-            {students.length === 0 ? <p className="text-sm text-stone-400">No students yet. Download the template, fill in Student Name, Class, Section, Roll Number and the garment sizes, then import it here.</p> : (
+            {students.length === 0 ? <p className="text-sm text-stone-400">No {MK.People.toLowerCase()} yet. Download the template, fill in {MK.lead.map((x) => x[1]).join(", ")} and the garment sizes, then import it here.</p> : (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
-                  <input className={inputCls} placeholder="Student name" value={mf.q} onChange={(e) => setMf({ ...mf, q: e.target.value })} aria-label="Student name" />
-                  <input className={inputCls} placeholder="Roll number" value={mf.roll} onChange={(e) => setMf({ ...mf, roll: e.target.value })} aria-label="Roll number" />
+                  <input className={inputCls} placeholder={`${MK.Person} name`} value={mf.q} onChange={(e) => setMf({ ...mf, q: e.target.value })} aria-label="Student name" />
+                  <input className={inputCls} placeholder={MK.id} value={mf.roll} onChange={(e) => setMf({ ...mf, roll: e.target.value })} aria-label="Roll number" />
                   <select className={inputCls} value={mf.cls} onChange={(e) => setMf({ ...mf, cls: e.target.value, sec: "" })} aria-label="Class">
-                    <option value="">All classes</option>{classes.map((c) => <option key={c} value={c}>Class {c}</option>)}</select>
-                  <select className={inputCls} value={mf.sec} onChange={(e) => setMf({ ...mf, sec: e.target.value })} aria-label="Section">
-                    <option value="">All sections</option>{sections.map((c) => <option key={c} value={c}>Section {c}</option>)}</select>
+                    <option value="">All {MK.groups}</option>{classes.map((c) => <option key={c} value={c}>{MK.hasSub || MK.group === "Class" ? `${MK.group} ${c}` : c}</option>)}</select>
+                  {MK.hasSub && <select className={inputCls} value={mf.sec} onChange={(e) => setMf({ ...mf, sec: e.target.value })} aria-label="Section">
+                    <option value="">All sections</option>{sections.map((c) => <option key={c} value={c}>Section {c}</option>)}</select>}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead className="text-stone-500 uppercase">
-                      <tr><th className="text-left py-1 pr-2">Student</th><th className="text-left pr-2">Roll</th><th className="text-left pr-2">Class</th><th className="text-left pr-2">Sec</th>
+                      <tr><th className="text-left py-1 pr-2">{MK.Person}</th><th className="text-left pr-2">{MK.idShort}</th><th className="text-left pr-2">{MK.group}</th>{MK.hasSub && <th className="text-left pr-2">Sec</th>}
                         {used.map((it) => <th key={it.name} className="text-left pr-2">{it.name}</th>)}</tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
@@ -422,7 +424,7 @@ export function DeliveryPage() {
                           <td className="py-1.5 pr-2 font-medium">{st.name}</td>
                           <td className="pr-2">{st.roll_no || "—"}</td>
                           <td className="pr-2 whitespace-nowrap">{st.class_name || "—"}</td>
-                          <td className="pr-2">{st.section || "—"}</td>
+                          {MK.hasSub && <td className="pr-2">{st.section || "—"}</td>}
                           {used.map((it) => {
                             const r = st.records?.[it.name];
                             if (!r) return <td key={it.name} className="pr-2 text-stone-300">—</td>;
@@ -431,7 +433,7 @@ export function DeliveryPage() {
                           })}
                         </tr>
                       ))}
-                      {shown.length === 0 && <tr><td colSpan={4 + used.length} className="py-6 text-center text-stone-400">No students match these filters.</td></tr>}
+                      {shown.length === 0 && <tr><td colSpan={4 + used.length} className="py-6 text-center text-stone-400">No {MK.People.toLowerCase()} match these filters.</td></tr>}
                     </tbody>
                   </table>
                 </div>

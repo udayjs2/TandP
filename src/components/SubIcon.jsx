@@ -94,6 +94,7 @@ const ART = {
 
 // first matching word decides the drawing
 const RULES = [
+  [/polic/, "scroll"],
   [/forecast/, "forecast"], [/target/, "target"], [/commission/, "payroll"], [/variance|performance/, "magchart"], [/presentation/, "report"],
   [/collar|cuff/, "collar"], [/finished/, "finished"], [/kids/, "kids"], [/women|dress/, "women"],
   [/assignment/, "assignment"], [/progress|history|timeline/, "history"], [/operation|oplog|operational/, "log"],

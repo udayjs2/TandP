@@ -122,7 +122,7 @@ export function AgreementModal({ order, settings, onClose }) {
   useEffect(() => {
     supabase.from("order_specs").select("spec").eq("order_id", order.id).maybeSingle().then(({ data }) => {
       const sp = data?.spec || null;
-      const names = !sp ? [] : [["tshirt", "T-shirt"], ["pant", "Pant"]].filter(([k]) => sp[k] && sp[k].enabled !== false).map(([, n]) => n).concat((sp.others || []).filter((o) => o && o.enabled !== false).map((o) => o.name || o.type || "Garment"));
+      const names = !sp ? [] : [["tshirt", "T-shirt"], ["pant", "Pant"]].filter(([k]) => sp[k] && sp[k].enabled !== false).map(([, n]) => n).concat((sp.variants || []).filter((v) => v && v.enabled !== false).map((v) => `${v.kind === "pant" ? "Pant" : "T-shirt"}${v.label ? ` (${v.label})` : ""}`)).concat((sp.others || []).filter((o) => o && o.enabled !== false).map((o) => o.name || o.type || "Garment"));
       setDesign(names);
     });
   }, [order.id]);
@@ -332,8 +332,9 @@ export function PrintAgreement({ agreement, order, settings, onClose }) {
   const spec = specRow?.spec || {};
   const photos = specRow?.photos || {};
   const specKinds = ["tshirt", "pant"].filter((k) => spec[k] && spec[k].enabled !== false);
+  const specVariants = (Array.isArray(spec.variants) ? spec.variants : []).filter((v) => v && v.enabled !== false);
   const specOthers = (spec.others || []).filter((x) => x && x.enabled !== false);
-  const hasSpec = agreement.show_spec !== false && (specKinds.length > 0 || specOthers.length > 0);
+  const hasSpec = agreement.show_spec !== false && (specKinds.length > 0 || specVariants.length > 0 || specOthers.length > 0);
   const gstAmount = (subtotal * Number(agreement.gst_percent || 0)) / 100;
   const grandTotal = subtotal + gstAmount;
   const businessName = settings?.business_name || "TandP Textiles";
@@ -488,6 +489,7 @@ export function PrintAgreement({ agreement, order, settings, onClose }) {
               <p className="text-xs mb-3">Order / PO No.: {order.order_number} · {order.customer_name}. This is the design the Customer is approving; bulk production follows it.</p>
               <div className="space-y-3">
                 {specKinds.map((k) => <GarmentBlock key={k} kind={k} spec={spec[k]} photos={photos[k] || []} />)}
+                {specVariants.map((v) => <GarmentBlock key={v.id} kind={v.kind} spec={v} photos={photos[`v:${v.id}`] || []} />)}
                 {specOthers.map((x) => <OtherBlock key={x.id} other={x} photos={photos[`other-${x.id}`] || []} />)}
               </div>
             </PrintFrame>

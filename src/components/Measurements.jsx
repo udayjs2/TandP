@@ -4,7 +4,7 @@ import { supabase } from "../supabaseClient";
 import { fetchAll } from "../lib/fetchAll";
 import { Card, StatCard, Field, inputCls, Btn, SearchBox, matchQ } from "./ui";
 import CuttingSheet from "./CuttingSheet";
-import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSize, normClass, cleanText, TEMPLATE_HEADERS, chartIndex, chartFor, effectiveM, orderGarments, visibleGarments } from "../lib/measurements";
+import { readTableFromFile, autoMap, buildEntries, sizeCounts, sortSizes, normSize, normClass, cleanText, TEMPLATE_HEADERS, chartIndex, chartFor, effectiveM, KINDS, kindInfo, leadHeaders, leadValues, orderGarments, visibleGarments } from "../lib/measurements";
 
 // Reading photographed sheets uses the Anthropic API, which is paid. It stays hidden until you switch it on:
 // set VITE_MEASUREMENT_SCAN=on (and ANTHROPIC_API_KEY) in Vercel and redeploy.
@@ -51,6 +51,7 @@ export default function Measurements({ profile }) {
   const [orderId, setOrderId] = useState("");
   const [oq, setOq] = useState("");
   const [showDone, setShowDone] = useState(false);
+  const [kindRows, setKindRows] = useState([]);
   const [students, setStudents] = useState([]);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -61,17 +62,19 @@ export default function Measurements({ profile }) {
   const [err, setErr] = useState("");
 
   const loadBase = async () => {
-    const [{ data: sc, error: e1 }, { data: it, error: e2 }, { data: ch }, { data: so }] = await Promise.all([
+    const [{ data: sc, error: e1 }, { data: it, error: e2 }, { data: ch }, { data: so }, { data: kr }] = await Promise.all([
       supabase.from("orders").select("id, order_number, customer_name, status, order_date, items").order("order_date", { ascending: false }),
       supabase.from("measurement_items").select("*").order("sort_no").order("name"),
       supabase.from("measurement_size_chart").select("*"),
       supabase.from("measurement_order_items").select("*"),
+      supabase.from("measurement_order_kind").select("*"),
     ]);
     if (e1 || e2) setErr(`${(e1 || e2).message} (run migration_56.sql and migration_57.sql if the tables are missing)`);
     setOrders(sc || []);
     setItems(it || []);
     setChart(ch || []);
     setSelRows(so || []);
+    setKindRows(kr || []);
     return sc || [];
   };
   const loadSchool = async (id) => {
@@ -95,6 +98,21 @@ export default function Measurements({ profile }) {
   const items = useMemo(() => visibleGarments(allItems, selNames, records), [allItems, selNames, records]);
   const tplItems = useMemo(() => orderGarments(allItems, selNames), [allItems, selNames]);
   const chartIdx = useMemo(() => chartIndex(chart), [chart]);
+  // school / organization / cricket team: changes the wording and the Excel columns only
+  const kind = kindRows.find((x) => x.order_id === orderId)?.kind || "school";
+  const K = kindInfo(kind);
+  const setKind = async (k) => {
+    if (!orderId || k === kind) return;
+    const { error } = await supabase.from("measurement_order_kind").upsert({ order_id: orderId, kind: k, updated_by: profile?.name || null, updated_at: new Date().toISOString() }, { onConflict: "order_id" });
+    if (error) return alert(`Couldn't save the type:\n${error.message} (run migration_134.sql if it hasn't been run)`);
+    setKindRows([...kindRows.filter((x) => x.order_id !== orderId), { order_id: orderId, kind: k }]);
+    // a cricket team usually needs just a jersey and a lower: tick them if nothing is ticked yet
+    const want = kindInfo(k).garments.filter((g) => allItems.some((it) => it.name === g));
+    if (want.length && !selNames.length) {
+      const { error: e2 } = await supabase.from("measurement_order_items").insert(want.map((g) => ({ order_id: orderId, item: g })));
+      if (!e2) setSelRows([...selRows, ...want.map((g) => ({ order_id: orderId, item: g }))]);
+    }
+  };
   const toggleGarment = async (name) => {
     if (!orderId) return;
     const on = selNames.includes(name);
@@ -130,12 +148,12 @@ export default function Measurements({ profile }) {
   const exportExcel = async () => {
     const wb = await workbook();
     const ws = wb.addWorksheet("Students");
-    const headers = TEMPLATE_HEADERS(items, { fields: true });
+    const headers = TEMPLATE_HEADERS(items, { fields: true, kind });
     ws.addRow(headers); styleHeader(ws);
-    shown.forEach((s) => ws.addRow([s.student_name, s.class_name || "", s.section || "", s.roll_no || "", ...items.flatMap((it) => { const r = recBy[s.id]?.[it.name]; const em = effectiveM(chartIdx, it.name, r?.size, r?.m); return [r?.size || "", ...(it.fields || []).map((x) => em[x] || "")]; }), s.notes || ""]));
+    shown.forEach((s) => ws.addRow([...leadValues(kind, s), ...items.flatMap((it) => { const r = recBy[s.id]?.[it.name]; const em = effectiveM(chartIdx, it.name, r?.size, r?.m); return [r?.size || "", ...(it.fields || []).map((x) => em[x] || "")]; }), s.notes || ""]));
     ws.columns.forEach((c) => (c.width = 14)); ws.getColumn(1).width = 28;
     const sm = wb.addWorksheet("Size count");
-    sm.addRow(["Garment", "Size", "Students"]); styleHeader(sm);
+    sm.addRow(["Garment", "Size", K.People]); styleHeader(sm);
     items.forEach((it) => { const c = sizeCounts(records, it.name, new Set(shown.map((s) => s.id))); sortSizes(Object.keys(c)).forEach((z) => sm.addRow([it.name, z, c[z]])); });
     sm.columns.forEach((c) => (c.width = 16));
     download(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${(school?.name || "order").replace(/[^\w]+/g, "_")}_measurements.xlsx`);
@@ -143,7 +161,7 @@ export default function Measurements({ profile }) {
   const downloadTemplate = async () => {
     const wb = await workbook();
     const ws = wb.addWorksheet("Students");
-    ws.addRow(TEMPLATE_HEADERS(tplItems)); styleHeader(ws); ws.columns.forEach((c) => (c.width = 15)); ws.getColumn(1).width = 28;
+    ws.addRow(TEMPLATE_HEADERS(tplItems, { kind })); styleHeader(ws); ws.columns.forEach((c) => (c.width = 15)); ws.getColumn(1).width = 28;
     download(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "measurement_template.xlsx");
   };
 
@@ -152,7 +170,7 @@ export default function Measurements({ profile }) {
   const dupGroups = useMemo(() => { const g = {}; students.forEach((s) => { (g[dupKey(s)] = g[dupKey(s)] || []).push(s); }); return Object.values(g).filter((x) => x.length > 1); }, [students]);
   const mergeDuplicates = async () => {
     const extra = dupGroups.reduce((t, g) => t + g.length - 1, 0);
-    if (!window.confirm(`${dupGroups.length} students are listed more than once (${extra} extra entries). Merge them? The entry with the most measurements is kept; sizes missing from it are copied across; the extra entries are removed.`)) return;
+    if (!window.confirm(`${dupGroups.length} ${K.People.toLowerCase()} are listed more than once (${extra} extra entries). Merge them? The entry with the most measurements is kept; sizes missing from it are copied across; the extra entries are removed.`)) return;
     try {
       for (const g of dupGroups) {
         const cnt = (st) => Object.keys(recBy[st.id] || {}).length;
@@ -180,7 +198,7 @@ export default function Measurements({ profile }) {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h1 className="text-xl font-semibold flex items-center gap-2"><Ruler size={20} className="text-indigo-700" /> Measurements</h1>
-          <p className="text-xs text-stone-500">Choose the order (the school's uniform order), then record each student's garment sizes and measurements. Filter by class, section or size to plan the cutting.</p>
+          <p className="text-xs text-stone-500">{`Choose the order, then record each ${K.person}'s garment sizes and measurements. Filter by ${K.group.toLowerCase()}${K.hasSub ? ", section" : ""} or size to plan the cutting.`}</p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Btn variant="ghost" onClick={() => setModal({ kind: "items" })}>Garments &amp; measurements</Btn>
@@ -200,7 +218,7 @@ export default function Measurements({ profile }) {
               const listed = orders.filter((o) => (showDone || o.status !== "Completed" || o.id === orderId) && matchQ(oq, o.order_number, o.customer_name, o.status));
               const hiddenDone = orders.filter((o) => o.status === "Completed").length;
               return (<>
-                <SearchBox value={oq} onChange={setOq} placeholder="Search school / order no.…" className="w-56" />
+                <SearchBox value={oq} onChange={setOq} placeholder={`Search ${K.org} / order no.…`} className="w-56" />
                 <select className={`${inputCls} w-auto min-w-[18rem]`} value={orderId} onChange={(e) => setOrderId(e.target.value)} aria-label="Order" data-testid="meas-order">
                   {listed.map((o) => <option key={o.id} value={o.id}>{o.order_number} — {o.customer_name}{o.status ? ` (${o.status})` : ""}</option>)}
                   {listed.length === 0 && <option value="">No matching orders</option>}
@@ -212,12 +230,20 @@ export default function Measurements({ profile }) {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatCard label="Students" value={students.length} />
-            <StatCard label="Classes" value={classes.length} />
+            <StatCard label={K.People} value={students.length} />
+            <StatCard label={K.Groups} value={classes.length} />
             <StatCard label="With sizes" value={withAny} tone="good" />
             <StatCard label="Still to measure" value={Math.max(0, students.length - withAny)} tone={students.length - withAny > 0 ? "warn" : "good"} />
           </div>
 
+          <div className="flex items-center gap-x-2 gap-y-1 flex-wrap text-sm" data-testid="order-kind">
+            <span className="text-stone-600">This list is for a</span>
+            {Object.entries(KINDS).map(([k, v]) => (
+              <button key={k} type="button" onClick={() => setKind(k)} data-kind={k} aria-pressed={kind === k}
+                className={`px-3 py-1 rounded-full border text-xs font-medium ${kind === k ? "bg-[#2f3f87] text-white border-[#2f3f87]" : "bg-white text-stone-600 border-stone-300 hover:bg-stone-50"}`}>{v.label}</button>
+            ))}
+            <span className="text-xs text-stone-400">Changes the wording and the Excel template.</span>
+          </div>
           <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm" data-testid="order-garments">
             <span className="text-stone-600">Garments for this order</span>
             {allItems.map((it) => (
@@ -227,16 +253,16 @@ export default function Measurements({ profile }) {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <Btn onClick={() => setModal({ kind: "student" })}><Plus size={15} /> Add student</Btn>
+            <Btn onClick={() => setModal({ kind: "student" })}><Plus size={15} /> Add {K.person}</Btn>
             <Btn variant="ghost" onClick={() => setModal({ kind: "import" })}><Upload size={14} /> Import Excel / CSV</Btn>
             {SCAN_ENABLED && <Btn variant="ghost" onClick={() => setModal({ kind: "scan" })}><Camera size={14} /> Scan paper sheets</Btn>}
             <Btn variant="ghost" onClick={exportExcel}><Download size={14} /> Export Excel</Btn>
-            {canManage && dupGroups.length > 0 && <Btn variant="ghost" onClick={mergeDuplicates}><span data-testid="merge-dups">Merge {dupGroups.length} duplicate student{dupGroups.length === 1 ? "" : "s"}</span></Btn>}
+            {canManage && dupGroups.length > 0 && <Btn variant="ghost" onClick={mergeDuplicates}><span data-testid="merge-dups">Merge {dupGroups.length} duplicate {K.person}{dupGroups.length === 1 ? "" : "s"}</span></Btn>}
             <Btn variant="ghost" onClick={downloadTemplate}><FileSpreadsheet size={14} /> Blank template</Btn>
           </div>
 
           <div className="subtab-bar">
-            {[["students", "Students"], ["summary", "Size count"], ["sheet", "Cutting sheet"]].map(([id, l]) => (
+            {[["students", K.People], ["summary", "Size count"], ["sheet", "Cutting sheet"]].map(([id, l]) => (
               <button key={id} onClick={() => setTab(id)} className={`subtab ${tab === id ? "subtab-active" : ""}`}>{l}</button>
             ))}
           </div>
@@ -244,22 +270,22 @@ export default function Measurements({ profile }) {
           {tab === "students" && (
             <>
               <Card className="p-3">
-                <div className="mb-2"><label className="text-[11px] text-stone-500">Pick a student to enter measurements
+                <div className="mb-2"><label className="text-[11px] text-stone-500">Pick a {K.person} to enter measurements
                   <select className={inputCls} value="" aria-label="Pick student" onChange={(e) => { const st = students.find((x) => x.id === e.target.value); if (st) setModal({ kind: "student", student: st }); }}>
-                    <option value="">Select student name… ({base.length})</option>
-                    {base.map((st) => <option key={st.id} value={st.id}>{st.student_name}{st.roll_no ? ` · Roll ${st.roll_no}` : ""} · {[st.class_name, st.section].filter(Boolean).join(" ") || "—"}</option>)}
+                    <option value="">Select {K.person} name… ({base.length})</option>
+                    {base.map((st) => <option key={st.id} value={st.id}>{st.student_name}{st.roll_no ? ` · ${K.idShort} ${st.roll_no}` : ""} · {[st.class_name, K.hasSub ? st.section : ""].filter(Boolean).join(" ") || "—"}</option>)}
                   </select></label></div>
                 <div className="grid grid-cols-2 md:grid-cols-7 gap-2 items-end">
                   <label className="col-span-2 text-[11px] text-stone-500">Search
                     <div className="relative"><Search size={13} className="absolute left-2 top-2.5 text-stone-400" />
-                      <input className={`${inputCls} pl-7`} placeholder="Student name or roll no" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Search student" /></div>
+                      <input className={`${inputCls} pl-7`} placeholder={`${K.Person} name or ${K.id.toLowerCase()}`} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Search student" /></div>
                   </label>
-                  <label className="text-[11px] text-stone-500">Roll no
-                    <input className={inputCls} placeholder="Roll no" value={f.roll || ""} onChange={(e) => setF({ ...f, roll: e.target.value })} aria-label="Roll number filter" /></label>
-                  <label className="text-[11px] text-stone-500">Class
+                  <label className="text-[11px] text-stone-500">{K.id}
+                    <input className={inputCls} placeholder={K.id} value={f.roll || ""} onChange={(e) => setF({ ...f, roll: e.target.value })} aria-label="Roll number filter" /></label>
+                  <label className="text-[11px] text-stone-500">{K.group}
                     <select className={inputCls} value={f.cls} onChange={(e) => setF({ ...f, cls: e.target.value, sec: "" })} aria-label="Class filter"><option value="">All</option>{classes.map((c) => <option key={c}>{c}</option>)}</select></label>
-                  <label className="text-[11px] text-stone-500">Section
-                    <select className={inputCls} value={f.sec} onChange={(e) => setF({ ...f, sec: e.target.value })} aria-label="Section filter"><option value="">All</option>{sections.map((c) => <option key={c}>{c}</option>)}</select></label>
+                  {K.hasSub && <label className="text-[11px] text-stone-500">{K.sub}
+                    <select className={inputCls} value={f.sec} onChange={(e) => setF({ ...f, sec: e.target.value })} aria-label="Section filter"><option value="">All</option>{sections.map((c) => <option key={c}>{c}</option>)}</select></label>}
                   <label className="text-[11px] text-stone-500">Garment
                     <select className={inputCls} value={f.item} onChange={(e) => setF({ ...f, item: e.target.value, size: "" })} aria-label="Garment filter"><option value="">Any</option>{items.map((it) => <option key={it.name}>{it.name}</option>)}</select></label>
                   <label className="text-[11px] text-stone-500">Size
@@ -271,12 +297,12 @@ export default function Measurements({ profile }) {
                 </div>
                 {(f.q || f.roll || f.cls || f.sec || f.item) && <button className="text-xs text-indigo-700 mt-2" onClick={() => setF({ q: "", roll: "", cls: "", sec: "", item: "", size: "" })}>Clear filters</button>}
               </Card>
-              {answer && <div className="bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-lg px-4 py-3 text-lg font-semibold" data-testid="size-answer">{answer}{f.cls ? ` in class ${f.cls}${f.sec ? `-${f.sec}` : ""}` : ""}</div>}
+              {answer && <div className="bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-lg px-4 py-3 text-lg font-semibold" data-testid="size-answer">{answer}{f.cls ? ` in ${K.group.toLowerCase()} ${f.cls}${f.sec ? `-${f.sec}` : ""}` : ""}</div>}
               <Card className="overflow-x-auto">
                 <table className="w-full text-sm" data-testid="students-table">
                   <thead className="bg-stone-50 text-stone-500 text-xs uppercase">
                     <tr>
-                      <th className="text-left px-3 py-2">Student</th><th className="text-left px-3 py-2">Class</th><th className="text-left px-3 py-2">Sec</th>
+                      <th className="text-left px-3 py-2">{K.Person}</th><th className="text-left px-3 py-2">{K.group}</th>{K.hasSub && <th className="text-left px-3 py-2">Sec</th>}
                       {items.map((it) => <th key={it.name} className="text-left px-3 py-2 whitespace-nowrap">{it.name}</th>)}
                       <th className="px-3 py-2"></th>
                     </tr>
@@ -284,9 +310,9 @@ export default function Measurements({ profile }) {
                   <tbody className="divide-y divide-stone-100">
                     {shown.slice(0, limit).map((s) => (
                       <tr key={s.id} className="hover:bg-stone-50" data-student={s.student_name}>
-                        <td className="px-3 py-1.5 font-medium">{s.student_name}{s.roll_no ? <span className="text-xs text-stone-400"> #{s.roll_no}</span> : null}{s.notes ? <div className="text-[11px] font-normal text-amber-700" data-testid="student-remarks">Remarks: {s.notes}</div> : null}</td>
+                        <td className="px-3 py-1.5 font-medium">{s.student_name}{s.roll_no ? <span className="text-xs text-stone-400"> {kind === "cricket" ? "Jersey " : ""}#{s.roll_no}</span> : null}{s.notes ? <div className="text-[11px] font-normal text-amber-700" data-testid="student-remarks">Remarks: {s.notes}</div> : null}</td>
                         <td className="px-3 py-1.5">{s.class_name || "—"}</td>
-                        <td className="px-3 py-1.5">{s.section || "—"}</td>
+                        {K.hasSub && <td className="px-3 py-1.5">{s.section || "—"}</td>}
                         {items.map((it) => {
                           const r = recBy[s.id]?.[it.name];
                           const detail = r ? (it.fields || []).filter((x) => r.m?.[x]).map((x) => `${x} ${r.m[x]}`).join(", ") : "";
@@ -298,7 +324,7 @@ export default function Measurements({ profile }) {
                         </td>
                       </tr>
                     ))}
-                    {shown.length === 0 && <tr><td colSpan={4 + items.length} className="px-3 py-8 text-center text-stone-400">{loading ? "Loading…" : students.length === 0 ? "No students yet." : "No students match these filters."}</td></tr>}
+                    {shown.length === 0 && <tr><td colSpan={4 + items.length} className="px-3 py-8 text-center text-stone-400">{loading ? "Loading…" : students.length === 0 ? `No ${K.People.toLowerCase()} yet.` : `No ${K.People.toLowerCase()} match these filters.`}</td></tr>}
                   </tbody>
                 </table>
               </Card>
@@ -310,20 +336,21 @@ export default function Measurements({ profile }) {
           )}
 
           {tab === "sheet" && ord && <CuttingSheet order={ord} items={items} records={records} students={students} profile={profile} />}
-          {tab === "summary" && <SizeSummary items={items} students={students} records={records} onPick={(item, size) => { setF({ q: "", cls: "", sec: "", item, size }); setTab("students"); }} />}
+          {tab === "summary" && <SizeSummary kind={kind} items={items} students={students} records={records} onPick={(item, size) => { setF({ q: "", cls: "", sec: "", item, size }); setTab("students"); }} />}
         </>
       )}
 
       {modal?.kind === "items" && <ItemsModal items={allItems} chart={chart} profile={profile} canManage={canManage} onClose={() => setModal(null)} onSaved={loadBase} />}
-      {modal?.kind === "student" && school && <StudentModal school={school} student={modal.student} record={modal.student ? recBy[modal.student.id] || {} : {}} items={items} chartIdx={chartIdx} existing={students} profile={profile} onClose={() => setModal(null)} onSaved={reload} />}
-      {modal?.kind === "import" && school && <ImportModal school={school} items={allItems} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
-      {modal?.kind === "scan" && school && <ScanModal school={school} items={allItems} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
+      {modal?.kind === "student" && school && <StudentModal kind={kind} school={school} student={modal.student} record={modal.student ? recBy[modal.student.id] || {} : {}} items={items} chartIdx={chartIdx} existing={students} profile={profile} onClose={() => setModal(null)} onSaved={reload} />}
+      {modal?.kind === "import" && school && <ImportModal kind={kind} school={school} items={allItems} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
+      {modal?.kind === "scan" && school && <ScanModal kind={kind} school={school} items={allItems} existing={students} profile={profile} onClose={() => setModal(null)} onDone={reload} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- size count (how many of each size)
-function SizeSummary({ items, students, records, onPick }) {
+function SizeSummary({ items, students, records, onPick, kind }) {
+  const K = kindInfo(kind);
   const withData = items.filter((it) => records.some((r) => r.item === it.name && r.size));
   const [item, setItem] = useState("");
   const cur = item || withData[0]?.name || items[0]?.name || "";
@@ -339,7 +366,7 @@ function SizeSummary({ items, students, records, onPick }) {
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-sm text-stone-600">Garment</span>
         <select className={`${inputCls} w-auto`} value={cur} onChange={(e) => setItem(e.target.value)} aria-label="Summary garment">{items.map((it) => <option key={it.name}>{it.name}</option>)}</select>
-        <span className="text-sm text-stone-500">{total} student{total === 1 ? "" : "s"} measured</span>
+        <span className="text-sm text-stone-500">{total} {K.person}{total === 1 ? "" : "s"} measured</span>
       </div>
       {sizes.length === 0 ? <Card className="p-6 text-center text-stone-400 text-sm">No {cur} sizes recorded yet.</Card> : (
         <>
@@ -347,7 +374,7 @@ function SizeSummary({ items, students, records, onPick }) {
             <div className="text-xs font-semibold uppercase text-stone-500 mb-2">{cur}: students per size</div>
             <div className="space-y-1">
               {sizes.map((z) => (
-                <button key={z} onClick={() => onPick(cur, z)} className="w-full flex items-center gap-3 text-sm hover:bg-stone-50 rounded px-1" title="Show these students" data-size={z}>
+                <button key={z} onClick={() => onPick(cur, z)} className="w-full flex items-center gap-3 text-sm hover:bg-stone-50 rounded px-1" title={`Show these ${K.People.toLowerCase()}`} data-size={z}>
                   <span className="w-14 text-right font-mono font-semibold">{z}</span>
                   <span className="flex-1 bg-stone-100 rounded h-5 overflow-hidden"><span className="block h-5 bg-indigo-600/80" style={{ width: `${(counts[z] / max) * 100}%` }} /></span>
                   <span className="w-12 text-right font-mono">{counts[z]}</span>
@@ -357,11 +384,11 @@ function SizeSummary({ items, students, records, onPick }) {
           </Card>
           <Card className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="bg-stone-50 text-stone-500 uppercase"><tr><th className="text-left px-3 py-2">Class</th>{sizes.map((z) => <th key={z} className="text-right px-2 py-2">{z}</th>)}<th className="text-right px-3 py-2">Total</th></tr></thead>
+              <thead className="bg-stone-50 text-stone-500 uppercase"><tr><th className="text-left px-3 py-2">{K.group}</th>{sizes.map((z) => <th key={z} className="text-right px-2 py-2">{z}</th>)}<th className="text-right px-3 py-2">Total</th></tr></thead>
               <tbody className="divide-y divide-stone-100">
                 {classes.map((c) => { const row = sizes.map((z) => cell(c, z)); return (
                   <tr key={c}><td className="px-3 py-1.5 font-medium">{c}</td>{row.map((n, i) => <td key={i} className="px-2 py-1.5 text-right font-mono">{n || <span className="text-stone-300">·</span>}</td>)}<td className="px-3 py-1.5 text-right font-mono font-semibold">{row.reduce((a, b) => a + b, 0)}</td></tr>); })}
-                <tr className="bg-stone-50 font-semibold"><td className="px-3 py-1.5">All classes</td>{sizes.map((z) => <td key={z} className="px-2 py-1.5 text-right font-mono">{counts[z]}</td>)}<td className="px-3 py-1.5 text-right font-mono">{total}</td></tr>
+                <tr className="bg-stone-50 font-semibold"><td className="px-3 py-1.5">All {K.groups}</td>{sizes.map((z) => <td key={z} className="px-2 py-1.5 text-right font-mono">{counts[z]}</td>)}<td className="px-3 py-1.5 text-right font-mono">{total}</td></tr>
               </tbody>
             </table>
           </Card>
@@ -490,15 +517,16 @@ async function saveRecords(studentId, items, values, existingRecs, who) {
   }
 }
 
-function StudentModal({ school, student, record, items, chartIdx, existing, profile, onClose, onSaved }) {
+function StudentModal({ kind, school, student, record, items, chartIdx, existing, profile, onClose, onSaved }) {
   const [f, setF] = useState({ student_name: student?.student_name || "", class_name: student?.class_name || "", section: student?.section || "", roll_no: student?.roll_no || "", gender: student?.gender || "", notes: student?.notes || "" });
   const [vals, setVals] = useState(() => Object.fromEntries(items.map((it) => [it.name, { size: record[it.name]?.size || "", ...(record[it.name]?.m || {}) }])));
   const [saving, setSaving] = useState(false);
   const setV = (item, k, v) => setVals({ ...vals, [item]: { ...vals[item], [k]: v } });
   const save = async (again) => {
-    if (!f.student_name.trim()) return alert("Enter the student's name.");
+    const K = kindInfo(kind);
+    if (!f.student_name.trim()) return alert(`Enter the ${K.person}'s name.`);
     const row = { order_id: school.id, student_name: cleanText(f.student_name), class_name: normClass(f.class_name) || null, section: cleanText(f.section).toUpperCase() || null, roll_no: cleanText(f.roll_no) || null, gender: cleanText(f.gender) || null, notes: cleanText(f.notes).slice(0, 500) || null };
-    if (!student && existing.some((s) => dupKey(s) === dupKey(row)) && !window.confirm(`${row.student_name} (class ${row.class_name || "—"} ${row.section || ""}) is already in this school. Add again?`)) return;
+    if (!student && existing.some((s) => dupKey(s) === dupKey(row)) && !window.confirm(`${row.student_name} (class ${row.class_name || "—"} ${row.section || ""}) is already in this ${K.org}. Add again?`)) return;
     setSaving(true);
     try {
       let id = student?.id;
@@ -511,12 +539,12 @@ function StudentModal({ school, student, record, items, chartIdx, existing, prof
     setSaving(false);
   };
   return (
-    <WideModal title={student ? `Edit ${student.student_name}` : "Add student"} onClose={onClose}>
+    <WideModal title={student ? `Edit ${student.student_name}` : `Add ${kindInfo(kind).person}`} onClose={onClose}>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="col-span-2"><Field label="Student name"><input autoFocus className={inputCls} value={f.student_name} onChange={(e) => setF({ ...f, student_name: e.target.value })} aria-label="Student name" /></Field></div>
-        <Field label="Class"><input className={inputCls} value={f.class_name} onChange={(e) => setF({ ...f, class_name: e.target.value })} aria-label="Class" /></Field>
-        <Field label="Section"><input className={inputCls} value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })} aria-label="Section" /></Field>
-        <Field label="Roll no"><input className={inputCls} value={f.roll_no} onChange={(e) => setF({ ...f, roll_no: e.target.value })} /></Field>
+        <div className="col-span-2"><Field label={`${kindInfo(kind).Person} name`}><input autoFocus className={inputCls} value={f.student_name} onChange={(e) => setF({ ...f, student_name: e.target.value })} aria-label="Student name" /></Field></div>
+        <Field label={kindInfo(kind).group}><input className={inputCls} value={f.class_name} onChange={(e) => setF({ ...f, class_name: e.target.value })} aria-label="Class" /></Field>
+        {kindInfo(kind).hasSub && <Field label={kindInfo(kind).sub}><input className={inputCls} value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })} aria-label="Section" /></Field>}
+        <Field label={kindInfo(kind).id}><input className={inputCls} value={f.roll_no} onChange={(e) => setF({ ...f, roll_no: e.target.value })} /></Field>
         <div className="col-span-2 sm:col-span-4"><Field label="Remarks (optional)"><input className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} aria-label="Remarks" /></Field></div>
       </div>
       <div className="border border-stone-200 rounded-lg divide-y divide-stone-100 mb-3">
@@ -578,7 +606,7 @@ async function importEntries(school, entries, existingStale, profile, items, { u
 }
 
 // ---------------------------------------------------------------- Excel / CSV import
-function ImportModal({ school, items, existing, profile, onClose, onDone }) {
+function ImportModal({ kind, school, items, existing, profile, onClose, onDone }) {
   const [table, setTable] = useState(null);
   const [map, setMap] = useState([]);
   const [fileName, setFileName] = useState("");
@@ -617,7 +645,7 @@ function ImportModal({ school, items, existing, profile, onClose, onDone }) {
   };
 
   return (
-    <WideModal title={`Import students — ${school.name}`} onClose={onClose} wide="max-w-5xl">
+    <WideModal title={`Import ${kindInfo(kind).People.toLowerCase()} — ${school.name}`} onClose={onClose} wide="max-w-5xl">
       {result ? (
         <div className="space-y-3" data-testid="import-result">
           <p className="text-sm">Imported <b>{result.added}</b> new student{result.added === 1 ? "" : "s"}{result.updated ? <>, updated sizes for <b>{result.updated}</b> existing</> : null}{result.skipped ? <>, skipped <b>{result.skipped}</b> duplicate{result.skipped === 1 ? "" : "s"}</> : null}.</p>
@@ -637,16 +665,16 @@ function ImportModal({ school, items, existing, profile, onClose, onDone }) {
                     <th key={i} className="px-2 py-1.5 text-left align-top min-w-[8rem]">
                       <div className="text-stone-700 font-semibold mb-1 truncate" title={h}>{h}</div>
                       <select className="border border-stone-300 rounded px-1 py-0.5 w-full text-xs font-normal" value={valueOf(map[i] || { kind: "ignore" })} onChange={(e) => setKind(i, e.target.value)} aria-label={`Column ${h}`}>
-                        <option value="ignore">Ignore</option><option value="name">Student name</option><option value="class">Class</option><option value="section">Section</option><option value="roll">Roll no</option><option value="gender">Gender</option><option value="remarks">Remarks</option>
+                        <option value="ignore">Ignore</option><option value="name">{kindInfo(kind).Person} name</option><option value="class">{kindInfo(kind).group}</option><option value="section">{kindInfo(kind).sub || "Section"}</option><option value="roll">{kindInfo(kind).id}</option><option value="gender">Gender</option><option value="remarks">Remarks</option>
                         {items.map((it) => <optgroup key={it.name} label={it.name}><option value={`size|${it.name}`}>{it.name} — size</option>{(it.fields || []).map((x) => <option key={x} value={`field|${it.name}|${x}`}>{it.name} — {x}</option>)}</optgroup>)}
                       </select>
                     </th>))}</tr></thead>
                   <tbody className="divide-y divide-stone-100">{table.rows.slice(0, 5).map((r, i) => <tr key={i}>{table.headers.map((_, j) => <td key={j} className="px-2 py-1 whitespace-nowrap text-stone-600">{String(r[j] ?? "")}</td>)}</tr>)}</tbody>
                 </table>
               </div>
-              {!hasName && <p className="text-sm text-rose-600 mb-2">Choose which column is the student's name.</p>}
+              {!hasName && <p className="text-sm text-rose-600 mb-2">Choose which column is the {kindInfo(kind).person}'s name.</p>}
               <div className="flex flex-wrap items-end gap-3 mb-3">
-                <label className="text-[11px] text-stone-500">Class for rows without one<input className={`${inputCls} w-28`} value={defaults.class_name} onChange={(e) => setDefaults({ ...defaults, class_name: e.target.value })} aria-label="Default class" /></label>
+                <label className="text-[11px] text-stone-500">{kindInfo(kind).group} for rows without one<input className={`${inputCls} w-28`} value={defaults.class_name} onChange={(e) => setDefaults({ ...defaults, class_name: e.target.value })} aria-label="Default class" /></label>
                 <label className="text-[11px] text-stone-500">Section<input className={`${inputCls} w-20`} value={defaults.section} onChange={(e) => setDefaults({ ...defaults, section: e.target.value })} aria-label="Default section" /></label>
                 <label className="text-xs text-stone-600 flex items-center gap-1.5 pb-2"><input type="checkbox" checked={updateExisting} onChange={(e) => setUpdateExisting(e.target.checked)} /> If a student is already in this school, update their sizes</label>
               </div>
@@ -671,7 +699,7 @@ async function shrinkImage(file, max = 1800) {
   return c.toDataURL("image/jpeg", 0.85).split(",")[1];
 }
 
-function ScanModal({ school, items, existing, profile, onClose, onDone }) {
+function ScanModal({ kind, school, items, existing, profile, onClose, onDone }) {
   const [rows, setRows] = useState([]); // reviewed rows: { name, class_name, section, roll_no, vals: { item: {size, Field...} }, from }
   const [busy, setBusy] = useState("");
   const [notes, setNotes] = useState([]);

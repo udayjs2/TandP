@@ -5,7 +5,7 @@ import { Btn } from "./ui";
 import PrintSheet, { PrintFrame, PrintHeader } from "./PrintSheet";
 import { GarmentArt, Swatch, swatchesFor, SignedImg } from "./GarmentArt";
 import { toPlain, totalOf } from "./SizePlan";
-import { patchText, kindOf, KIND_LABEL, otherLabel, otherItemOf, STRIPE_PLACES, isBottom, stripePlace } from "../lib/orderSpec";
+import { patchText, kindOf, KIND_LABEL, variantsOf, styleTitle, otherLabel, otherItemOf, STRIPE_PLACES, isBottom, stripePlace } from "../lib/orderSpec";
 import { sortSizes } from "../lib/measurements";
 import { garmentNameForPrefix } from "../lib/garments";
 
@@ -25,7 +25,7 @@ export function GarmentBlock({ kind, spec, photos = [], small = false }) {
       </div>
       {photos.length > 0 && <div className="shrink-0 space-y-1">{photos.slice(0, 2).map((p) => <SignedImg key={p} path={p} className="w-28 h-28 object-cover border border-stone-300" />)}<div className="text-[10px] text-stone-500 text-center">Sample photo</div></div>}
       <div className="flex-1 min-w-0">
-        <div className="font-bold text-sm mb-1">{KIND_LABEL[kind]}</div>
+        <div className="font-bold text-sm mb-1">{styleTitle(kind, spec)}</div>
         <table className="w-full text-xs border-collapse">
           <tbody>{rows.map(([k, v]) => <tr key={k}><td className="border border-stone-300 px-1.5 py-0.5 bg-stone-50 w-28">{k}</td><td className="border border-stone-300 px-1.5 py-0.5 font-medium">{v || "—"}</td></tr>)}</tbody>
         </table>
@@ -136,13 +136,14 @@ export function OrderPrintModal({ orderId, mode = "job", measure = null, onClose
           ) : (
             <div className="space-y-3">
               {kindsOnOrder.map((k) => <GarmentBlock key={k} kind={k} spec={spec[k]} photos={photos[k] || []} />)}
+              {variantsOf(spec).map((v) => <GarmentBlock key={v.id} kind={v.kind} spec={v} photos={photos[`v:${v.id}`] || []} />)}
               {(spec.others || []).filter((x) => x && x.enabled !== false).map((x) => <OtherBlock key={x.id} other={x} photos={photos[`other-${x.id}`] || []} />)}
               {kindsOnOrder.length === 0 && !(spec.others || []).some((x) => x && x.enabled !== false) && <p className="text-xs text-amber-700">No order spec entered yet (Orders → Spec).</p>}
               {(() => {
                 // every garment on the order: T-shirt, pant, each added garment (shorts, skirt, shirt, coat …) and any other item that has a size plan
                 const groups = [];
                 const used = new Set();
-                ["tshirt", "pant"].forEach((k) => { const pln = planFor(k); groups.push({ key: k, title: KIND_LABEL[k], plan: pln, cut: cutFor(k) }); if (pln) used.add(pln.item_description); en.filter((e) => kindOf(e.item_description) === k).forEach((e) => used.add(e.item_description)); });
+                ["tshirt", "pant"].forEach((k) => { const pln = planFor(k); groups.push({ key: k, title: variantsOf(spec, k).length ? `${KIND_LABEL[k]} — all styles` : KIND_LABEL[k], plan: pln, cut: cutFor(k) }); variantsOf(spec, k).forEach((v) => { if (v.sizes && Object.keys(v.sizes).length) groups.push({ key: `v-${v.id}`, title: styleTitle(k, v), plan: { sizes: v.sizes }, cut: {} }); }); if (pln) used.add(pln.item_description); en.filter((e) => kindOf(e.item_description) === k).forEach((e) => used.add(e.item_description)); });
                 (spec.others || []).filter((x) => x && x.enabled !== false).forEach((x) => {
                   const it = otherItemOf(x, o.items || []); const desc = it?.description || otherLabel(x);
                   const pln = pl.find((r) => r.item_description === desc);

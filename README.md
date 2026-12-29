@@ -1672,3 +1672,25 @@ Six formulas, with a month/quarter/year/custom range:
 6. **Hourly worth** = What you want to earn ÷ Hours you work (enter the monthly amount in Settings; otherwise shows profit per working hour). Working days = Mon–Sat minus public holidays; paid hours per day default 9.
 **Hourly output value**: stitched pieces per hour (hourly production entries) × selling price (agreed rate, else the order's invoiced average) versus the salary of all active employees for one hour (monthly base salary ÷ working hours). Charts by day and by hour of the day; "₹ of output for every ₹1 of wages".
 Settings (hours/day, wanted earning, fixed and sales categories) are remembered in the browser.
+
+## v211 — Several T-shirt / Pant styles in one order spec (no migration)
+Order spec → under T-shirt (and Pant) there is now **"+ Add another T-shirt style"** / **"+ Add another Pant style"**. A new style starts as a copy of the main one, so only the colour (and anything else that differs) needs changing. Each style has an **"Applies to"** field (e.g. Class 1–5 / Class 6–10), its own picture, colours, fabric, notes, photo and size-wise quantity.
+- Fabric and accessories (collar sets, buttons, zips, thread, labels, poly bags…) are worked out **per style**, labelled with the "Applies to" text, and added to the stock check and purchase request.
+- The cutting plan row for the order item holds the **total of all styles** (so it still matches the order quantity); each style's own sizes are kept in the spec and printed on the job card.
+- Job card, order agreement spec page and the customer's "Product design" card show every style.
+- Quality Gates and the Cutting plan card still show the main style's picture.
+
+## v212 — Policy documents folder in HR & Workforce (no migration)
+HR & Workforce → **Policy Documents** (visible to every role) opens a folder with four PDFs: the full **T&P Code of Conduct and Policy Handbook** (21 pages), and separately the **Code of Conduct**, **Prevention of Sexual Harassment (POSH)** and **Leave Policy**, plus a "Leave at a glance" table. Files are static PDFs in `public/policies/` — to publish a revised policy, replace the PDF with the same name and redeploy.
+Content covers: core principles, equal opportunity, diverse & inclusive workplace, dignity & respect, dress code, human rights, child & forced labour, freedom of association, health/safety/security, right to privacy, POSH, anti-bribery & corruption, gifts & hospitality (allowed within limits), anti-money laundering, anti-slavery, conflicts of interest, casual / earned / flexi / sick / maternity leave and leave without pay.
+Numbers that were not given and were proposed (please review): gift limits Rs 2,000 per occasion / Rs 5,000 per party per year, 2 flexi holidays, encashment = basic ÷ 26, effective date 1 Jan 2027.
+
+### v212 addition — Gratuity
+New **T&P Gratuity Policy** PDF (also Part E of the handbook, now 24 pages) and a **Gratuity calculator** on HR & Workforce → Policy Documents (`src/lib/gratuity.js`): wages ÷ 26 × 15 × counted years (part-year over 6 months counts as a full year), eligible after 5 years (no minimum on death/disablement), cap Rs 20 lakh. Admin/HR can pick an employee to prefill joining date and base salary (basic + DA should be entered if different).
+
+### v212 addition — Employee Rules
+New **Employee Rules, Discipline and Grievance** PDF (Part F of the handbook, now 32 pages; also its own file): do's and don'ts, attendance, department responsibilities, machine safety, quality, property, confidentiality, mobile phones, 4-level discipline, grievance, management responsibilities, recognition. Text is the owner's own, reproduced as supplied.
+
+## v213 — Schools, organizations and cricket teams in Measurements (migration_134)
+Measurements → each order has **This list is for a: School / Organization / Cricket team** (default School). It changes the wording (Student/Employee/Player, Class/Department/Team, Roll no/Employee ID/Jersey no, Section hidden for the last two), the Excel template and export columns, and the customer measurement link. Cricket template: `Team Name | Player Name | Jersey No | Jersey size | Lower size | Remarks`. Choosing Cricket team ticks the garments **Jersey** and **Lower** (added by migration_134) if none are ticked yet. Header matching also understands Team / Player Name / Jersey No / Employee ID / Department, so a team's own sheet (e.g. the CVM Jersey Sizes file) imports directly. Jersey numbers are kept as text (0007 stays 0007); a player name used in two teams stays as two players.
+Run **migration_134.sql** after migration_133. Verified in the mock harness only: the CVM sheet (as CSV) imports as 84 players in 6 teams. Real .xlsx reading by exceljs, the customer link and printing were not tested.

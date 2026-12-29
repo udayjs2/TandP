@@ -4,7 +4,7 @@ import { supabase } from "../supabaseClient";
 import { Card, Field, inputCls, Btn, WideModal, Modal, SearchBox, matchQ } from "./ui";
 import { GarmentArt, Swatch, swatchesFor, PhotoPicker, SignedImg, downloadSvgPng } from "./GarmentArt";
 import { SizePlanEditor, spreadQuantity, toPlain, toKeyed, totalOf } from "./SizePlan";
-import { TSHIRT_TYPES, COLLAR_TYPES, PATCH_TYPES, PATCH_SHAPES, PATCH_PLACES, OTHER_TYPES, STRIPE_PLACES, isBottom, stripePlace, otherLabel, otherItemOf, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
+import { TSHIRT_TYPES, COLLAR_TYPES, PATCH_TYPES, PATCH_SHAPES, PATCH_PLACES, OTHER_TYPES, STRIPE_PLACES, variantsOf, styleTitle, isBottom, stripePlace, otherLabel, otherItemOf, kindOf, KIND_LABEL, FABRIC_TYPES, DEFAULT_GSM, COLOR_NAMES, hexFor, buildRequirements, matchInventory, calibrationFromHistory, norm } from "../lib/orderSpec";
 import { garmentOfItem, itemSizes } from "../lib/garments";
 import { fmtMoney } from "../lib/helpers";
 import { OrderPrintModal } from "./OrderPrint";
@@ -87,7 +87,7 @@ export default function OrderSpecModal({ order, profile, onClose }) {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [printMode, setPrintMode] = useState(null);
-  const refs = { tshirt: useRef(null), pant: useRef(null) };
+  const refMap = useRef({});
 
   const loadPrs = async () => {
     const { data } = await supabase.from("purchase_requests").select("*").eq("order_id", order.id).order("created_at", { ascending: false });
@@ -111,16 +111,19 @@ export default function OrderSpecModal({ order, profile, onClose }) {
         tshirt: { ...EMPTY.tshirt, ...(s.tshirt || {}), enabled: s.tshirt ? s.tshirt.enabled !== false : !!itemOf("tshirt") || !itemOf("pant") },
         pant: { ...EMPTY.pant, ...(s.pant || {}), enabled: s.pant ? s.pant.enabled !== false : !!itemOf("pant") },
         others: Array.isArray(s.others) ? s.others : [],
+        variants: Array.isArray(s.variants) ? s.variants : [],
       });
       setPhotos(sp?.photos || {});
       const p = {};
       ["tshirt", "pant"].forEach((k) => {
         const item = itemOf(k);
         const row = (pl || []).find((x) => item && x.item_description === item.description) || (pl || []).find((x) => kindOf(x.item_description) === k);
-        if (row) p[k] = toPlain(row.sizes);
+        if (s[k] && s[k].sizes_own && (s.variants || []).some((v) => v && v.kind === k)) p[k] = toPlain(s[k].sizes_own); // the plan row holds the total of every style
+        else if (row) p[k] = toPlain(row.sizes);
         else if (item) p[k] = spreadQuantity(item.quantity, itemSizes(item));
         else p[k] = {};
       });
+      (Array.isArray(s.variants) ? s.variants : []).forEach((v) => { if (v) p[`v:${v.id}`] = toPlain(v.sizes || {}); });
       (Array.isArray(s.others) ? s.others : []).forEach((o) => {
         const item = otherItemOf(o, items), desc = item?.description || otherLabel(o);
         const row = (pl || []).find((x) => x.item_description === desc);
@@ -152,7 +155,9 @@ export default function OrderSpecModal({ order, profile, onClose }) {
   const save = async () => {
     setSaving(true); setMsg("");
     const snapshot = lines.map((l) => ({ group: l.group, label: l.label, kind: l.kind, required: l.required, unit: l.unit, have: l.have, short: l.short, status: l.status }));
-    const { error } = await supabase.from("order_specs").upsert({ order_id: order.id, spec, photos, requirements: snapshot, updated_by: profile?.name || null, updated_at: new Date().toISOString() });
+    const hasV = (k) => variantsOf(spec, k).length > 0;
+    const specOut = { ...spec, variants: (spec.variants || []).map((v) => ({ ...v, sizes: plans[`v:${v.id}`] || {} })), ...Object.fromEntries(["tshirt", "pant"].map((k) => [k, { ...spec[k], sizes_own: hasV(k) ? (plans[k] || {}) : undefined }])) };
+    const { error } = await supabase.from("order_specs").upsert({ order_id: order.id, spec: specOut, photos, requirements: snapshot, updated_by: profile?.name || null, updated_at: new Date().toISOString() });
     if (error) { setSaving(false); return alert(`Couldn't save the spec:\n${error.message}\n(run supabase/migration_71.sql if the table is missing)`); }
     // sizes shown from the order item's size range but never saved would be missing from the job card / cutting plan: save them too
     const toSave = new Set([...Object.keys(planDirty).filter((k) => planDirty[k]), ...Object.keys(plans).filter((k) => k.startsWith("o:") && !planInDb.current[k] && totalOf(plans[k]) > 0)]);
@@ -162,7 +167,9 @@ export default function OrderSpecModal({ order, profile, onClose }) {
       const item = og ? otherItemOf(og, items) : itemOf(k);
       const desc = item?.description || (og ? otherLabel(og) : KIND_LABEL[k]);
       const prefix = garmentOfItem(item, garments)?.size_prefix || "";
-      const keyed = toKeyed(plans[k], prefix);
+      // with extra styles (another colour for other classes) the cutting plan holds the total of all styles
+      const merged = og ? plans[k] : variantsOf(spec, k).reduce((m, v) => { Object.entries(plans[`v:${v.id}`] || {}).forEach(([z, q]) => { m[z] = (Number(m[z]) || 0) + (Number(q) || 0); }); return m; }, { ...(plans[k] || {}) });
+      const keyed = toKeyed(merged, prefix);
       const { data: ex } = await supabase.from("order_cutting_plans").select("id, original_sizes").eq("order_id", order.id).eq("item_description", desc).maybeSingle();
       const base = { order_id: order.id, item_description: desc, sizes: keyed, source: "manual", sent_by: profile?.name || null, sent_at: new Date().toISOString() };
       const { error: e2 } = ex ? await supabase.from("order_cutting_plans").update({ ...base, original_sizes: ex.original_sizes && Object.keys(ex.original_sizes).length ? ex.original_sizes : keyed }).eq("id", ex.id)
@@ -261,14 +268,28 @@ export default function OrderSpecModal({ order, profile, onClose }) {
       </Card>
     );
   };
-  const sectionFor = (k) => {
-    const s = spec[k], set = setK(k);
+  const setVariant = (id, patch) => setSpec((x) => ({ ...x, variants: (x.variants || []).map((v) => (v.id === id ? { ...v, ...patch } : v)) }));
+  const addVariant = (kind) => {
+    const id = `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    const base = { ...spec[kind] }; delete base.sizes_own;
+    setPlans((pl) => ({ ...pl, [`v:${id}`]: {} }));
+    setSpec((x) => ({ ...x, variants: [...(x.variants || []), { ...base, id, kind, label: "", enabled: true, note: "" }] }));
+  };
+  const delVariant = (id) => { if (window.confirm("Remove this style from the spec?")) { const v = (spec.variants || []).find((x) => x.id === id); setSpec((x) => ({ ...x, variants: (x.variants || []).filter((y) => y.id !== id) })); setPlans((pl) => { const n = { ...pl }; delete n[`v:${id}`]; return n; }); if (v) setPlanDirty((d) => ({ ...d, [v.kind]: true })); } };
+  const kindTotal = (k) => totalOf(plans[k]) + variantsOf(spec, k).reduce((t, v) => t + totalOf(plans[`v:${v.id}`]), 0);
+  const sectionFor = (k, vr) => {
+    const pk = vr ? `v:${vr.id}` : k;
+    const s = vr || spec[k], set = vr ? (patch) => setVariant(vr.id, patch) : setK(k);
     const item = itemOf(k);
     return (
-      <Card className="p-4 space-y-3" key={k}>
+      <Card className="p-4 space-y-3" key={pk} data-style={pk}>
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="font-semibold flex items-center gap-1.5"><Shirt size={16} className="text-indigo-700" /> {KIND_LABEL[k]}{item ? <span className="text-xs font-normal text-stone-500">· {item.description} × {item.quantity}</span> : <span className="text-xs font-normal text-amber-700">· no {KIND_LABEL[k].toLowerCase()} item on this order</span>}</h3>
-          <Toggle checked={s.enabled} onChange={(v) => set({ enabled: v })}>Include in this order</Toggle>
+          <h3 className="font-semibold flex items-center gap-1.5"><Shirt size={16} className="text-indigo-700" /> {styleTitle(k, s)}{item ? <span className="text-xs font-normal text-stone-500">· {item.description} × {item.quantity}</span> : <span className="text-xs font-normal text-amber-700">· no {KIND_LABEL[k].toLowerCase()} item on this order</span>}</h3>
+          <div className="flex items-center gap-3 flex-wrap">
+            <input className={`${inputCls} !w-52 !py-1 text-sm`} placeholder="Applies to, e.g. Class 1–5" value={s.label || ""} onChange={(e) => set({ label: e.target.value })} disabled={!canEdit} aria-label={`${pk} applies to`} />
+            <Toggle checked={s.enabled} onChange={(v) => set({ enabled: v })}>Include in this order</Toggle>
+            {vr && canEdit && <button type="button" onClick={() => delVariant(vr.id)} className="text-rose-600 text-xs inline-flex items-center gap-1" aria-label={`Remove ${pk}`}><Trash2 size={13} /> Remove</button>}
+          </div>
         </div>
         {s.enabled && (
           <div className="grid md:grid-cols-[1fr_auto] gap-4">
@@ -331,15 +352,16 @@ export default function OrderSpecModal({ order, profile, onClose }) {
               </div>
               <Field label="Notes (print, logo, special instructions)"><textarea rows={2} className={inputCls} value={s.note || ""} onChange={(e) => set({ note: e.target.value })} disabled={!canEdit} /></Field>
               <div className="text-xs font-medium text-stone-600 mb-1">Size-wise quantity {item ? "" : "(no matching item on the order — enter the counts)"}</div>
-              <SizePlanEditor sizes={plans[k] || {}} disabled={!canEdit} onChange={(v) => { setPlans({ ...plans, [k]: v }); setPlanDirty({ ...planDirty, [k]: true }); }} />
-              {item && totalOf(plans[k]) !== Number(item.quantity) && <p className="text-[11px] text-amber-700 mt-1">Order quantity is {item.quantity}; the size plan adds up to {totalOf(plans[k])}.</p>}
+              <SizePlanEditor sizes={plans[pk] || {}} disabled={!canEdit} onChange={(v) => { setPlans({ ...plans, [pk]: v }); setPlanDirty({ ...planDirty, [k]: true }); }} />
+              {vr || variantsOf(spec, k).length > 0 ? <p className="text-[11px] text-stone-500 mt-1">This style: {totalOf(plans[pk])} pcs · all {KIND_LABEL[k]} styles: {kindTotal(k)}{item ? ` · order quantity ${item.quantity}` : ""}{item && kindTotal(k) !== Number(item.quantity) ? <span className="text-amber-700"> — does not match the order</span> : null}</p>
+                : item && totalOf(plans[k]) !== Number(item.quantity) && <p className="text-[11px] text-amber-700 mt-1">Order quantity is {item.quantity}; the size plan adds up to {totalOf(plans[k])}.</p>}
             </div>
-            <div className="text-center space-y-2" ref={refs[k]}>
+            <div className="text-center space-y-2" ref={(el) => { refMap.current[pk] = el; }}>
               <div className="border border-stone-200 rounded-lg p-2 bg-white inline-block"><GarmentArt kind={k} spec={s} width={k === "tshirt" ? 200 : 150} /></div>
               <div className="flex flex-wrap gap-1 justify-center max-w-[220px]">{swatchesFor(k, s).map(([l, n, h]) => <Swatch key={l} label={l} name={n} hex={h} />)}</div>
-              <button type="button" onClick={() => downloadSvgPng(refs[k].current, `${order.order_number}_${k}.png`)} className="text-xs text-indigo-700 inline-flex items-center gap-1"><Download size={12} /> Download image</button>
-              {canEdit && <div className="text-left"><div className="text-[11px] text-stone-500 mb-1">Real sample photo (optional)</div><PhotoPicker prefix={`orderspec/${order.id}`} paths={photos[k] || []} onChange={(p) => setPhotos({ ...photos, [k]: p })} label="photo" /></div>}
-              {!canEdit && (photos[k] || []).map((p) => <SignedImg key={p} path={p} className="w-24 h-24 object-cover rounded-lg border" />)}
+              <button type="button" onClick={() => downloadSvgPng(refMap.current[pk], `${order.order_number}_${pk.replace(":", "-")}.png`)} className="text-xs text-indigo-700 inline-flex items-center gap-1"><Download size={12} /> Download image</button>
+              {canEdit && <div className="text-left"><div className="text-[11px] text-stone-500 mb-1">Real sample photo (optional)</div><PhotoPicker prefix={`orderspec/${order.id}`} paths={photos[pk] || []} onChange={(p) => setPhotos({ ...photos, [pk]: p })} label="photo" /></div>}
+              {!canEdit && (photos[pk] || []).map((p) => <SignedImg key={p} path={p} className="w-24 h-24 object-cover rounded-lg border" />)}
             </div>
           </div>
         )}
@@ -355,7 +377,13 @@ export default function OrderSpecModal({ order, profile, onClose }) {
       <datalist id="color-names">{COLOR_NAMES.map((c) => <option key={c} value={c} />)}</datalist>
       <div className="space-y-4" data-order-spec>
         <p className="text-xs text-stone-500">Enter the fabric, GSM and colours once the order is confirmed. The illustration, the fabric (kg) and accessories needed, the stock check and the purchase request are all worked out from it. Quantities come from the size-wise counts below.</p>
-        {kinds.map(sectionFor)}
+        {kinds.map((k) => (
+          <div key={k} className="space-y-4">
+            {sectionFor(k)}
+            {(spec.variants || []).filter((v) => v.kind === k).map((v) => sectionFor(k, v))}
+            {canEdit && spec[k].enabled && <button type="button" onClick={() => addVariant(k)} className="text-sm text-indigo-700 font-medium" data-add-style={k}>+ Add another {KIND_LABEL[k]} style (e.g. a different colour for other classes)</button>}
+          </div>
+        ))}
         <datalist id="fabric-types">{FABRIC_TYPES.map((f) => <option key={f.name} value={f.name} />)}</datalist>
         {others.map(otherSection)}
         {canEdit && (

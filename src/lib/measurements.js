@@ -56,6 +56,21 @@ export async function readTableFromFile(file) {
   return sheetToTable(matrix);
 }
 
+// ---- who the measurements are for: a school, an organization (company, hospital…) or a cricket team.
+// Same data underneath (name, group, sub-group, id number); only the wording and the Excel columns change.
+export const KINDS = {
+  school: { label: "School", org: "school", Person: "Student", person: "student", People: "Students", group: "Class", Groups: "Classes", groups: "classes", hasSub: true, sub: "Section", id: "Roll no", idShort: "Roll",
+    lead: [["name", "Student name"], ["class", "Class"], ["section", "Section"], ["roll", "Roll no"]], garments: [] },
+  organization: { label: "Organization", org: "organization", Person: "Employee", person: "employee", People: "Employees", group: "Department", Groups: "Departments", groups: "departments", hasSub: false, sub: "Unit", id: "Employee ID", idShort: "ID",
+    lead: [["name", "Employee name"], ["class", "Department"], ["roll", "Employee ID"]], garments: [] },
+  cricket: { label: "Cricket team", org: "cricket team", Person: "Player", person: "player", People: "Players", group: "Team", Groups: "Teams", groups: "teams", hasSub: false, sub: "", id: "Jersey no", idShort: "Jersey",
+    lead: [["class", "Team Name"], ["name", "Player Name"], ["roll", "Jersey No"]], garments: ["Jersey", "Lower"] },
+};
+export const kindInfo = (k) => KINDS[k] || KINDS.school;
+// the first columns of a sheet (before the garment sizes) for a kind, and the matching values of one person
+export const leadHeaders = (kind) => kindInfo(kind).lead.map((x) => x[1]);
+export const leadValues = (kind, st) => kindInfo(kind).lead.map(([t]) => (t === "name" ? (st.student_name ?? st.name) : t === "class" ? st.class_name : t === "section" ? st.section : st.roll_no) || "");
+
 // ---- tidy values
 export const normSize = (v) => {
   let s = String(v ?? "").trim();
@@ -79,10 +94,10 @@ export function autoMap(headers, items) {
   return headers.map((h) => {
     const k = key(h);
     if (!k) return { kind: "ignore" };
-    if (/^(student)?name$|^studentsname$|^nameofthestudent$|^pupil/.test(k) || k === "student") return { kind: "name" };
-    if (/^(class|std|standard|grade|classname)$/.test(k)) return { kind: "class" };
-    if (/^(section|sec|div|division)$/.test(k)) return { kind: "section" };
-    if (/^(rollno|roll|rollnumber|admno|admissionno|sno|slno)$/.test(k)) return { kind: "roll" };
+    if (/^(student|player|employee|member|staff)?name$|^(student|player|employee|member|staff)sname$|^nameofthe(student|player|employee)$|^pupil/.test(k) || ["student", "player", "employee"].includes(k)) return { kind: "name" };
+    if (/^(class|std|standard|grade|classname|team|teamname|department|dept|departmentname|group)$/.test(k)) return { kind: "class" };
+    if (/^(section|sec|div|division|unit)$/.test(k)) return { kind: "section" };
+    if (/^(rollno|roll|rollnumber|admno|admissionno|sno|slno|jerseyno|jerseynumber|jerseynum|empid|empno|employeeid|employeeno|employeecode|staffid)$/.test(k)) return { kind: "roll" };
     if (/^(gender|sex|boygirl)$/.test(k)) return { kind: "gender" };
     if (/^(remarks?|notes?|comments?|additional(details?|info|information)?|specialrequests?|otherdetails?)$/.test(k)) return { kind: "remarks" };
     // an item named in the header; the longest alias wins so "T-Shirt" is not taken for "Shirt" and "Pants" is not "Pant" + "s"
@@ -166,7 +181,7 @@ export function sizeCounts(records, item, studentIds = null) {
 // the sheet to hand out for filling in
 // Student details, one size column per garment, and Remarks for anything extra the customer wants to tell us.
 // The individual measurements (length, shoulder, chest …) are left out — they are taken at the school; pass { fields: true } for the full staff sheet.
-export const TEMPLATE_HEADERS = (items, { fields = false } = {}) => ["Student name", "Class", "Section", "Roll no", ...items.flatMap((it) => [`${it.name} size`, ...(fields ? (it.fields || []).map((f) => `${it.name} ${f}`) : [])]), "Remarks"];
+export const TEMPLATE_HEADERS = (items, { fields = false, kind = "school" } = {}) => [...leadHeaders(kind), ...items.flatMap((it) => [`${it.name} size`, ...(fields ? (it.fields || []).map((f) => `${it.name} ${f}`) : [])]), "Remarks"];
 
 // ---- customer roster (student name, class, section, roll no)
 export const ROSTER_HEADERS = ["Student Name", "Class", "Section", "Roll Number"];

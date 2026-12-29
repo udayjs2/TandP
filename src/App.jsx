@@ -2,7 +2,7 @@ import { loadHolidays } from "./lib/holidays";
 import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
-  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon } from "lucide-react";
+  MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon, FolderOpen } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
 import Header, { Sidebar, BottomNav } from "./components/Header";
@@ -27,6 +27,7 @@ import MyAttendance from "./components/MyAttendance";
 import FloorDisplay from "./components/FloorDisplay";
 import Cutting from "./components/Cutting";
 import LeaveRequests from "./components/LeaveRequests";
+import PolicyDocuments from "./components/PolicyDocuments";
 import ResetPassword from "./components/ResetPassword";
 import Inventory from "./components/Inventory";
 import CollarCuffs from "./components/CollarCuffs";
@@ -214,6 +215,7 @@ const goBack = () => {
     { id: "payroll", label: "Payroll", icon: Wallet, roles: ALL, render: () => <Payroll profile={profile} /> },
     { id: "my-expenses", label: "My Expenses", icon: Wallet, roles: ALL.filter((r) => r !== "admin"), render: () => <MyExpenses profile={profile} /> },
     { id: "advances", label: "Advances", icon: Banknote, roles: ["admin", "hr", "finance"], render: () => <Advances /> },
+    { id: "policy-documents", label: "Policy Documents", icon: FolderOpen, roles: ALL, render: () => <PolicyDocuments profile={profile} /> },
   ];
   // Granted modules open with all their sub-tabs; otherwise sub-tabs follow the user's role.
   const pick = (moduleId, defs) => (grants.includes(moduleId) ? defs : defs.filter((t) => t.roles.includes(role)));

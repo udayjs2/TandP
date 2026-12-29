@@ -205,6 +205,12 @@ export function teeColourSplit(t = {}) {
   return merged;
 }
 
+// ---------------------------------------------------------------- extra T-shirt / pant styles (e.g. another colour for other classes)
+// spec.variants = [{ id, kind: "tshirt" | "pant", label: "Class 6-10", enabled, sizes: {size: qty}, …same fields as spec.tshirt / spec.pant }]
+export const variantsOf = (spec = {}, kind) => (Array.isArray(spec.variants) ? spec.variants : []).filter((v) => v && v.enabled !== false && (!kind || v.kind === kind));
+export const styleTag = (s = {}) => (String(s.label || "").trim() ? ` (${String(s.label).trim()})` : "");
+export const styleTitle = (kind, s = {}) => `${KIND_LABEL[kind]}${String(s.label || "").trim() ? ` — ${String(s.label).trim()}` : ""}`;
+
 // ---------------------------------------------------------------- bill of materials
 export const BOM = {
   tshirt: { collarSets: 1, buttons: 2, threadCones: 0.05, labels: 3, polybag: 1 },
@@ -220,29 +226,28 @@ export function sizeTotals(counts) {
 // spec = order_specs.spec ; plans = { tshirt: {size:qty}, pant: {size:qty} } ; calibMap from calibrationFromHistory
 export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
   const lines = [];
-  const add = (l) => lines.push({ id: `${l.kind}-${l.group}-${l.label}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), ...l });
-  const tshirt = spec.tshirt, pant = spec.pant;
-
-  if (tshirt && tshirt.enabled !== false) {
-    const counts = plans.tshirt || {}; const total = sizeTotals(counts);
+  let pre = "", tg = ""; // id prefix and label tag of the style being added (extra T-shirt / pant styles)
+  const add = (l) => lines.push({ id: `${pre}${l.kind}-${l.group}-${l.label}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), ...l });
+  const doTee = (tshirt, counts) => {
+    const total = sizeTotals(counts);
     if (total > 0) {
       const calib = calibMap[norm(tshirt.fabric_type)]?.factor || 1;
       let kg = 0;
       Object.entries(counts).forEach(([sz, q]) => { kg += (Number(q) || 0) * fabricPerPiece("tshirt", sz, { type: tshirt.fabric_type, gsm: tshirt.gsm, calib, full: tshirt.sleeve_length === "full" }).kg; });
       const split = teeColourSplit(tshirt);
-      split.forEach((sp) => add({ kind: "tshirt", group: "Fabric", label: `T-shirt fabric${split.length > 1 ? ` (${sp.part})` : ""} — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${sp.color || ""}`.replace(/\s+/g, " ").trim(),
+      split.forEach((sp) => add({ kind: "tshirt", group: "Fabric", label: `T-shirt${tg} fabric${split.length > 1 ? ` (${sp.part})` : ""} — ${tshirt.fabric_type || "type?"} ${tshirt.gsm || ""}${tshirt.gsm ? " GSM" : ""} ${sp.color || ""}`.replace(/\s+/g, " ").trim(),
         required: round(kg * sp.share, 1), unit: "kg", fabric: { type: tshirt.fabric_type, gsm: tshirt.gsm, color: sp.color }, pieces: total, calib: calibMap[norm(tshirt.fabric_type)] || null }));
       const tipTxt = tshirt.tipping ? ` — collar ${collarTipType(tshirt) === "double" ? "double " : ""}${collarTipColor(tshirt)} tipping, cuffs ${cuffTipType(tshirt) === "double" ? "double " : ""}${cuffTipColor(tshirt)} tipping` : "";
-      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets — ${tshirt.collar_type ? tshirt.collar_type + ", " : ""}${tshirt.collar_color || tshirt.color || "colour?"}${tipTxt}`.replace(/\s+/g, " "),
+      add({ kind: "tshirt", group: "Collar & cuffs", label: `Collar & cuff sets${tg} — ${tshirt.collar_type ? tshirt.collar_type + ", " : ""}${tshirt.collar_color || tshirt.color || "colour?"}${tipTxt}`.replace(/\s+/g, " "),
         required: up(total * BOM.tshirt.collarSets * (1 + ACC_SPARE)), unit: "sets", keywords: [["collar"], ["cuff"]], color: tshirt.collar_color || tshirt.color });
-      add({ kind: "tshirt", group: "Buttons", label: "Buttons (placket)", required: up(total * BOM.tshirt.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: tshirt.button_color || tshirt.color });
-      add({ kind: "tshirt", group: "Thread", label: `Sewing thread — ${tshirt.color || "body colour"}`, required: up(total * BOM.tshirt.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: tshirt.color });
-      add({ kind: "tshirt", group: "Labels & packing", label: "Labels (brand, size, care)", required: up(total * BOM.tshirt.labels), unit: "pcs", keywords: [["label"]] });
-      add({ kind: "tshirt", group: "Labels & packing", label: "Poly bags (T-shirt)", required: up(total * BOM.tshirt.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
+      add({ kind: "tshirt", group: "Buttons", label: `Buttons (placket${tg})`, required: up(total * BOM.tshirt.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: tshirt.button_color || tshirt.color });
+      add({ kind: "tshirt", group: "Thread", label: `Sewing thread${tg} — ${tshirt.color || "body colour"}`, required: up(total * BOM.tshirt.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: tshirt.color });
+      add({ kind: "tshirt", group: "Labels & packing", label: `Labels (brand, size, care${tg})`, required: up(total * BOM.tshirt.labels), unit: "pcs", keywords: [["label"]] });
+      add({ kind: "tshirt", group: "Labels & packing", label: `Poly bags (T-shirt${tg})`, required: up(total * BOM.tshirt.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
     }
-  }
-  if (pant && pant.enabled !== false) {
-    const counts = plans.pant || {}; const total = sizeTotals(counts);
+  };
+  const doPant = (pant, counts) => {
+    const total = sizeTotals(counts);
     if (total > 0) {
       const calib = calibMap[norm(pant.fabric_type)]?.factor || 1;
       let kg = 0, m = 0, outseamM = 0, waistM = 0;
@@ -250,22 +255,27 @@ export function buildRequirements(spec = {}, plans = {}, calibMap = {}) {
         const f = fabricPerPiece("pant", sz, { type: pant.fabric_type, gsm: pant.gsm, calib }); const n = sizeNum(sz, "pant"); const d = pantDims(n);
         kg += (Number(q) || 0) * f.kg; m += (Number(q) || 0) * f.m; outseamM += (Number(q) || 0) * (d.outseam + BOM.pant.stripeAllowanceCm) / 100; waistM += (Number(q) || 0) * d.waist / 100;
       });
-      add({ kind: "pant", group: "Fabric", label: `Pant fabric — ${pant.fabric_type || "type?"} ${pant.gsm || ""}${pant.gsm ? " GSM" : ""} ${pant.color || ""}`.replace(/\s+/g, " ").trim(),
+      add({ kind: "pant", group: "Fabric", label: `Pant${tg} fabric — ${pant.fabric_type || "type?"} ${pant.gsm || ""}${pant.gsm ? " GSM" : ""} ${pant.color || ""}`.replace(/\s+/g, " ").trim(),
         required: round(kg, 1), unit: "kg", altRequired: round(m, 0), altUnit: "m", fabric: { type: pant.fabric_type, gsm: pant.gsm, color: pant.color }, pieces: total, calib: calibMap[norm(pant.fabric_type)] || null });
-      if (pant.closure === "elastic") add({ kind: "pant", group: "Elastic", label: "Waist elastic", required: up(waistM * BOM.pant.elasticPerWaistM * (1 + ACC_SPARE)), unit: "m", keywords: [["elastic"]] });
+      if (pant.closure === "elastic") add({ kind: "pant", group: "Elastic", label: `Waist elastic${tg}`, required: up(waistM * BOM.pant.elasticPerWaistM * (1 + ACC_SPARE)), unit: "m", keywords: [["elastic"]] });
       else {
-        add({ kind: "pant", group: "Zips", label: "Zips (fly)", required: up(total * BOM.pant.zips * (1 + ACC_SPARE)), unit: "pcs", keywords: [["zip"]], color: pant.color });
-        add({ kind: "pant", group: "Buttons", label: "Buttons (waist)", required: up(total * BOM.pant.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: pant.color });
+        add({ kind: "pant", group: "Zips", label: `Zips (fly${tg})`, required: up(total * BOM.pant.zips * (1 + ACC_SPARE)), unit: "pcs", keywords: [["zip"]], color: pant.color });
+        add({ kind: "pant", group: "Buttons", label: `Buttons (waist${tg})`, required: up(total * BOM.pant.buttons * (1 + ACC_SPARE)), unit: "pcs", keywords: [["button"]], color: pant.color });
       }
-      if (pant.stripes) add({ kind: "pant", group: "Stripes", label: `Side stripe tape — ${pant.stripe_color || "colour?"} (${pant.stripe_count || 1} line${Number(pant.stripe_count || 1) > 1 ? "s" : ""} each side)`,
+      if (pant.stripes) add({ kind: "pant", group: "Stripes", label: `Side stripe tape${tg} — ${pant.stripe_color || "colour?"} (${pant.stripe_count || 1} line${Number(pant.stripe_count || 1) > 1 ? "s" : ""} each side)`,
         required: up(outseamM * 2 * (Number(pant.stripe_count) || 1) * (1 + ACC_SPARE)), unit: "m", keywords: [["stripe"], ["tape"]], color: pant.stripe_color });
-      if (pant.patch) add({ kind: "pant", group: "Patches", label: `Patch — ${patchText(pant)}`, required: up(total * (1 + ACC_SPARE)), unit: "pcs", keywords: [["patch"], ["badge"]], color: pant.patch_color });
-      if (pant.piping) add({ kind: "pant", group: "Piping", label: `Zero piping — ${pant.piping_color || "colour?"}`, required: up(outseamM * 2 * (1 + ACC_SPARE)), unit: "m", keywords: [["piping"]], color: pant.piping_color });
-      add({ kind: "pant", group: "Thread", label: `Sewing thread — ${pant.color || "body colour"}`, required: up(total * BOM.pant.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: pant.color });
-      add({ kind: "pant", group: "Labels & packing", label: "Labels (brand, size, care)", required: up(total * BOM.pant.labels), unit: "pcs", keywords: [["label"]] });
-      add({ kind: "pant", group: "Labels & packing", label: "Poly bags (pant)", required: up(total * BOM.pant.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
+      if (pant.patch) add({ kind: "pant", group: "Patches", label: `Patch${tg} — ${patchText(pant)}`, required: up(total * (1 + ACC_SPARE)), unit: "pcs", keywords: [["patch"], ["badge"]], color: pant.patch_color });
+      if (pant.piping) add({ kind: "pant", group: "Piping", label: `Zero piping${tg} — ${pant.piping_color || "colour?"}`, required: up(outseamM * 2 * (1 + ACC_SPARE)), unit: "m", keywords: [["piping"]], color: pant.piping_color });
+      add({ kind: "pant", group: "Thread", label: `Sewing thread${tg} — ${pant.color || "body colour"}`, required: up(total * BOM.pant.threadCones * (1 + ACC_SPARE)), unit: "cones", keywords: [["thread"]], color: pant.color });
+      add({ kind: "pant", group: "Labels & packing", label: `Labels (brand, size, care${tg})`, required: up(total * BOM.pant.labels), unit: "pcs", keywords: [["label"]] });
+      add({ kind: "pant", group: "Labels & packing", label: `Poly bags (pant${tg})`, required: up(total * BOM.pant.polybag * (1 + ACC_SPARE)), unit: "pcs", keywords: [["poly"], ["bag"]] });
     }
-  }
+  };
+  // the main T-shirt / pant, then each extra style (another colour for other classes)
+  if (spec.tshirt && spec.tshirt.enabled !== false) { tg = styleTag(spec.tshirt); doTee(spec.tshirt, plans.tshirt || {}); }
+  if (spec.pant && spec.pant.enabled !== false) { tg = styleTag(spec.pant); doPant(spec.pant, plans.pant || {}); }
+  variantsOf(spec).forEach((v) => { pre = `v-${v.id}-`; tg = styleTag(v); (v.kind === "pant" ? doPant : doTee)(v, plans[`v:${v.id}`] || {}); });
+  pre = ""; tg = "";
   (spec.others || []).filter((o) => o && o.enabled !== false).forEach((o) => {
     const planTotal = sizeTotals(plans[`o:${o.id}`] || {});
     const q = planTotal > 0 ? planTotal : Number(o.qty) || 0; if (!(q > 0)) return;
