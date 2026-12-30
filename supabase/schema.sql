@@ -12004,18 +12004,12 @@ end $$;
 
 -- Online status and call signalling use PRIVATE realtime channels named 'tp-…'; only signed-in users may use them
 -- (an anonymous visitor with the public key cannot see who is online or listen to a call).
-do $$
-begin
-  if to_regclass('realtime.messages') is not null then
-    execute 'alter table realtime.messages enable row level security';
-    execute 'drop policy if exists tp_comm_realtime_read on realtime.messages';
-    execute 'drop policy if exists tp_comm_realtime_write on realtime.messages';
-    execute $p$create policy tp_comm_realtime_read on realtime.messages for select to authenticated using (realtime.topic() like 'tp-%')$p$;
-    execute $p$create policy tp_comm_realtime_write on realtime.messages for insert to authenticated with check (realtime.topic() like 'tp-%')$p$;
-  end if;
-exception when others then
-  raise notice 'realtime.messages policies were not created (%): enable Realtime Authorization in Supabase, then re-run this block', sqlerrm;
-end $$;
+-- NOTE: there is no dashboard switch to turn on; these two policies + `private: true` in the app are what enforce it.
+-- (RLS on realtime.messages is already enabled by Supabase, so we only create the policies.)
+drop policy if exists tp_comm_realtime_read on realtime.messages;
+drop policy if exists tp_comm_realtime_write on realtime.messages;
+create policy tp_comm_realtime_read on realtime.messages for select to authenticated using (realtime.topic() like 'tp-%');
+create policy tp_comm_realtime_write on realtime.messages for insert to authenticated with check (realtime.topic() like 'tp-%');
 
 notify pgrst, 'reload schema';
 

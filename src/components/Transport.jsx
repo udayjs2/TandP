@@ -159,7 +159,7 @@ export default function Transport({ profile }) {
       </div>
 
       <div className="grid lg:grid-cols-[1fr_340px] gap-4">
-        <Card className="p-0 overflow-hidden">
+        <Card className="p-0 overflow-hidden relative z-0" style={{ isolation: "isolate" }}>
           {mapErr ? <div className="p-6 text-sm text-rose-700">{mapErr}</div> : <div ref={mapEl} data-testid="map" className="w-full h-[55vh] min-h-[320px] bg-stone-100" />}
         </Card>
         <Card className="p-0 overflow-hidden">

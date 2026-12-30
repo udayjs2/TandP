@@ -1720,3 +1720,8 @@ A web page cannot read GPS once the screen locks, so background tracking uses th
 - `migration_137.sql` (after 136): per-auto secret code (`transport_tokens`, unreadable by normal users), `transport_setup_info`, `transport_reset_token`, `transport_ingest` (service role only).
 - Transport screen: driver's "My auto" card and the manager's Edit auto dialog show the Device identifier, Server URL and 10-second frequency to type into Traccar Client. Managers can reset a code.
 - Phone setup: allow location "Always", disable battery optimisation for the app, switch Service status on.
+
+## v217 — Transport: "Add auto" dialog was hidden behind the map
+The map's internal layers (z-index up to 1000) covered the dialog. The map card now has its own stacking context so dialogs always sit on top.
+
+- Run `supabase/fix_realtime_policies.sql` once if online status/calling does not work (creates the two realtime.messages policies; already part of migration_135 in this build).
