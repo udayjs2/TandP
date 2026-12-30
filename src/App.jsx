@@ -1,13 +1,17 @@
 import { loadHolidays } from "./lib/holidays";
 import { useEffect, useRef, useState } from "react";
 import {
-  LayoutDashboard, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
+  LayoutDashboard, MessagesSquare, Bus, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
   MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon, FolderOpen } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
 import Header, { Sidebar, BottomNav } from "./components/Header";
 import CommandBar from "./components/CommandBar";
 import Dashboard from "./components/Dashboard";
+import CommProvider from "./components/CommProvider";
+import Communication from "./components/Communication";
+import Transport from "./components/Transport";
+import { resumeTracking } from "./lib/tracker";
 import Retail from "./components/Retail";
 import { KidsStock } from "./components/Kids";
 import { ReceivedPopup } from "./components/ReceivedMaterials";
@@ -66,6 +70,8 @@ const TABS = [
   { id: "finance", label: "Finance & Accounts", icon: Landmark, roles: MODULE_ROLES.finance },
   { id: "retail", label: "Retail", icon: Store, roles: MODULE_ROLES.retail },
   { id: "compass", label: "T&P Compass", icon: CompassIcon, roles: MODULE_ROLES.compass },
+  { id: "transport", label: "Transport", icon: Bus, roles: MODULE_ROLES.transport },
+  { id: "communication", label: "Communication", icon: MessagesSquare, roles: MODULE_ROLES.communication },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, roles: MODULE_ROLES.approvals },
   { id: "reports", label: "Reports & Analytics", icon: LineChart, roles: MODULE_ROLES.reports },
   // AI Factory Manager menu hidden for now. To re-enable, uncomment the next line:
@@ -117,6 +123,7 @@ export default function App() {
   }, [session]);
 
   // garment names make cutting counts like KURTI-XL readable everywhere
+  useEffect(() => { if (profile?.id) resumeTracking(); }, [profile?.id]);
   useEffect(() => { if (profile?.id) { loadGarmentNames(); loadHolidays(supabase); } }, [profile?.id]);
   useEffect(() => { try { if (profile?.id && sessionStorage.getItem("tp_bundle")) setTab("production"); } catch { /* ignore */ } }, [profile?.id]);
   useEffect(() => {
@@ -225,10 +232,11 @@ const goBack = () => {
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : visibleTabs[0]?.id;
 
   if (activeTab === "floor-display") {
-    return <FloorDisplay onBack={() => setTab("dashboard")} profile={profile} />;
+    return <CommProvider profile={profile} activeTab={activeTab} onOpen={() => pickTab("communication")}><FloorDisplay onBack={() => setTab("dashboard")} profile={profile} /></CommProvider>;
   }
 
   return (
+    <CommProvider profile={profile} activeTab={activeTab} onOpen={() => pickTab("communication")}>
     <div className="min-h-screen bg-stone-50 text-stone-900 lg:flex">
       <ReceivedPopup profile={profile} onView={() => setTab("dashboard")} />
       <DeleteApprovalToast />
@@ -247,6 +255,8 @@ const goBack = () => {
         ]} />}
         {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} key={`i${nav.tab === "inventory" ? nav.n : 0}`} initial={nav.tab === "inventory" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "retail" && <Retail profile={profile} key={`r${nav.tab === "retail" ? nav.n : 0}`} initial={nav.tab === "retail" && nav.sub ? nav.sub : undefined} />}
+        {activeTab === "transport" && <Transport profile={profile} />}
+        {activeTab === "communication" && <Communication profile={profile} />}
         {activeTab === "compass" && <Compass profile={profile} key={`c${nav.tab === "compass" ? nav.n : 0}`} initial={nav.tab === "compass" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "finance" && <Finance profile={profile} key={`f${nav.tab === "finance" ? nav.n : 0}`} initial={nav.tab === "finance" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "reports" && <Reports profile={profile} go={go} key={`x${nav.tab === "reports" ? nav.n : 0}`} initial={nav.tab === "reports" && nav.sub ? nav.sub : undefined} />}
@@ -257,5 +267,6 @@ const goBack = () => {
       <BottomNav tabs={visibleTabs} tab={activeTab} setTab={pickTab} onMore={() => setMenuOpen(true)} />
       {cmdOpen && <CommandBar tabs={visibleTabs} setTab={setTab} go={go} profile={profile} startVoice={cmdVoice} onClose={() => setCmdOpen(false)} />}
     </div>
+    </CommProvider>
   );
 }

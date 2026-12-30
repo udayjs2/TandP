@@ -1694,3 +1694,29 @@ New **Employee Rules, Discipline and Grievance** PDF (Part F of the handbook, no
 ## v213 — Schools, organizations and cricket teams in Measurements (migration_134)
 Measurements → each order has **This list is for a: School / Organization / Cricket team** (default School). It changes the wording (Student/Employee/Player, Class/Department/Team, Roll no/Employee ID/Jersey no, Section hidden for the last two), the Excel template and export columns, and the customer measurement link. Cricket template: `Team Name | Player Name | Jersey No | Jersey size | Lower size | Remarks`. Choosing Cricket team ticks the garments **Jersey** and **Lower** (added by migration_134) if none are ticked yet. Header matching also understands Team / Player Name / Jersey No / Employee ID / Department, so a team's own sheet (e.g. the CVM Jersey Sizes file) imports directly. Jersey numbers are kept as text (0007 stays 0007); a player name used in two teams stays as two players.
 Run **migration_134.sql** after migration_133. Verified in the mock harness only: the CVM sheet (as CSV) imports as 84 players in 6 teams. Real .xlsx reading by exceljs, the customer link and printing were not tested.
+
+## v214 — Communication module (chat, calling, meetings)
+New top-level module **Communication** (everyone can open it).
+- **Online status:** a green dot beside everyone who is logged in right now (People tab, chat list, group members, call lists).
+- **Chats:** one-to-one or group. Start a group from "New group", or press "Add people" inside a one-to-one chat (it makes a new group with the extra people). Group admins add/remove members and rename the group. Unread counts show on the Chats tab and on a floating Chat button.
+- **Calling:** voice or video, one-to-one or group, from a chat or from People. Others get a ringing pop-up (Accept/Decline, rings 45 s). "Add people" inside a running call rings more people. The call stays up while you move around the app (Minimise).
+- **Meetings:** schedule a title, date/time, duration, voice/video, and invite everyone or chosen people. Join opens 10 minutes before the start; attendees get a banner (and a browser notification if they tapped "Alerts").
+- **Database:** `supabase/migration_135.sql` (run after migration_134). Tables chat_rooms / chat_members / chat_messages / chat_calls / chat_call_invites / chat_meetings / chat_meeting_attendees. All locked from anon; members-only RLS; functions are signed-in only. Online status and call signalling use PRIVATE Realtime channels named `tp-…`.
+- **Supabase setting needed:** Project Settings → Realtime → enable "Allow public access" OFF / "Realtime Authorization" ON, otherwise private channels are refused and the app will say calling is not enabled.
+- **Optional TURN server** for calls that fail on some mobile networks: set `VITE_TURN_URL`, `VITE_TURN_USER`, `VITE_TURN_PASS` in Vercel.
+- Limits: calls are a peer-to-peer mesh, best up to about 6 people. Ringing and calls only work while the app is open (no phone push for calls yet).
+
+## v215 — Transport module (live auto tracking)
+- New module **Transport** (all employees can open it). Free map: Leaflet + OpenStreetMap (no account/API key; loaded from cdnjs when the map opens). Each popup has an "Open in Google Maps" link.
+- Admin / GM / PM / HR add autos (name, registration no., route/direction, colour) and choose the **driver**. Many autos and many routes are supported; filter by route; optional "route driven" history (1–24 h); "Follow selected auto".
+- The driver opens the T&P app on their phone, goes to Transport and presses **Start sharing location**. Green = live (report within 90 s), amber = last seen, grey = off.
+- Database: `supabase/migration_136.sql` (run after migration_135). Positions can only be written by the assigned driver (or a manager) through `transport_report`; everyone signed in can read; anon has no access.
+- Sharing keeps running while the driver moves around the app, resumes when the app is reopened (if the phone already allowed location), and asks the screen to stay awake. Browsers pause location when the app is closed or the screen is locked — see caveats.
+- `vercel.json`: Permissions-Policy now allows the microphone for this site (`microphone=(self)`); it was blocking v214 voice/video calls.
+
+## v216 — Transport: tracking with the phone locked
+A web page cannot read GPS once the screen locks, so background tracking uses the free **Traccar Client** app on the driver's phone.
+- `api/transport-ingest.js` receives the phone's reports (Traccar's query/form and JSON formats) and calls `transport_ingest` with the service key. Needs `SUPABASE_SERVICE_ROLE_KEY` in Vercel (already used by other API routes).
+- `migration_137.sql` (after 136): per-auto secret code (`transport_tokens`, unreadable by normal users), `transport_setup_info`, `transport_reset_token`, `transport_ingest` (service role only).
+- Transport screen: driver's "My auto" card and the manager's Edit auto dialog show the Device identifier, Server URL and 10-second frequency to type into Traccar Client. Managers can reset a code.
+- Phone setup: allow location "Always", disable battery optimisation for the app, switch Service status on.

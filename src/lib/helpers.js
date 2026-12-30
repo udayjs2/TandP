@@ -338,6 +338,8 @@ export const MODULE_ROLES = {
   "floor-display": EVERYONE,
   production: ["admin", "gm", "pm", "tl", "cutting_master", "cutting", "quality_manager", "qc", "sales_manager", "sales"], // sales roles get Production Management for its Measurements tab only
   hr: EVERYONE,
+  communication: EVERYONE,
+  transport: EVERYONE, // every employee can watch the autos; only the assigned driver shares a location
   sales: ["admin", "sales", "sales_manager"],
   inventory: ["admin", "hr", "gm", "pm", "cutting_master", "finance", "tl"],
   retail: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales"],
