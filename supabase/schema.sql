@@ -12280,3 +12280,55 @@ insert into leave_entitlements (leave_type, days_per_year, period) values ('Casu
   on conflict (leave_type) do update set days_per_year = excluded.days_per_year, period = excluded.period;
 -- (Earned leave is unchanged. Balances are counted per calendar year, so they reset on 1 January; casual and sick do not carry forward.)
 notify pgrst, 'reload schema';
+
+-- ===== migration_140 (v220) =====
+-- migration_140.sql — v220: casual and sick leave are EARNED MONTHLY: 4 a year = 4/12 (0.33) for every COMPLETED month of the calendar year.
+-- Run after migration_139.sql. Safe to run twice.
+update leave_entitlements set days_per_year = 4, period = 'accrual' where leave_type in ('Casual', 'Sick');
+
+-- earned so far: completed months only. Current year: months before this one; past year: 12; future year: 0.
+-- A joiner starts earning from the first full month after the joining date (from that month itself if they joined on the 1st).
+create or replace function leave_accrued(p_employee uuid, p_year int, p_per_year numeric default 4) returns numeric
+language plpgsql stable security definer set search_path = public as $$
+declare v_today date := (now() at time zone 'Asia/Kolkata')::date; v_join date; v_from date; v_last date; v_months int;
+begin
+  select join_date into v_join from employees where id = p_employee;
+  v_from := make_date(p_year, 1, 1);
+  if v_join is not null and v_join >= v_from then
+    v_from := case when extract(day from v_join) = 1 then v_join else (date_trunc('month', v_join) + interval '1 month')::date end;
+  end if;
+  -- the last completed month of the year
+  v_last := case when p_year < extract(year from v_today)::int then make_date(p_year, 12, 1)
+                 when p_year > extract(year from v_today)::int then null
+                 else (date_trunc('month', v_today) - interval '1 month')::date end;
+  if v_last is null or v_last < v_from then return 0; end if;
+  v_months := (extract(year from v_last)::int - extract(year from v_from)::int) * 12 + extract(month from v_last)::int - extract(month from v_from)::int + 1;
+  return round(p_per_year * least(v_months, 12) / 12.0, 2);
+end $$;
+grant execute on function leave_accrued(uuid, int, numeric) to authenticated;
+notify pgrst, 'reload schema';
+
+-- ===== migration_141 (v221) =====
+-- migration_141.sql — v221: the new leave policy starts 1 January 2027; every leave balance starts fresh from January 2027.
+-- Run after migration_140.sql. Safe to run twice.
+-- Casual and sick are earned from January 2027 (migration_140). Earned leave is counted from days worked in 2027 (it already restarts each
+-- calendar year); this makes sure NOTHING is carried in from before 2027 and that a pre-2027 year can't be "closed" into a carry-forward.
+create or replace function leave_el_open(p_employee uuid, p_year int) returns numeric
+language sql stable security definer set search_path = public as $$
+  select case when p_year - 1 < 2027 then 0
+              else coalesce((select carried from leave_carry where employee_id = p_employee and year = p_year - 1), 0) end;
+$$;
+grant execute on function leave_el_open(uuid, int) to authenticated;
+
+do $$
+declare d text;
+begin
+  select pg_get_functiondef('leave_year_close(int)'::regprocedure) into d;
+  if position('2027' in d) = 0 then
+    d := replace(d, 'if v_today < make_date(p_year, 12, 1)', 'if p_year < 2027 then raise exception ''The new leave policy starts in 2027; earlier years are not closed.''; end if;' || chr(10) || '  if v_today < make_date(p_year, 12, 1)');
+    execute d;
+  end if;
+end $$;
+-- any carry-forward rows for years before the policy start are void
+delete from leave_carry where year < 2027;
+notify pgrst, 'reload schema';

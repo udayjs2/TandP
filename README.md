@@ -1737,3 +1737,9 @@ The map's internal layers (z-index up to 1000) covered the dialog. The map card 
 - Casual leave is back in the leave list: **4 days a year**; Sick leave **4 days a year** (still max 2 a month, certificate above 3 days). Both are credited in full on 1 January, lapse on 31 December and do not carry forward. Leave year = calendar year (1 Jan – 31 Dec).
 - `supabase/migration_139.sql` (after 138): sets the two entitlements and removes the casual-leave block from migration_138.
 - Policy PDFs (`public/policies/`) rebuilt: leave year, casual, sick, flexi lapse date and the earned-leave year-end encashment month now follow the calendar year. Policy Documents "Leave at a glance" table updated.
+
+## v220 — Casual and sick leave earned monthly
+4 casual + 4 sick a year are earned month by month: 4 ÷ 12 = 0.33 day for every **completed** month of the calendar year (1 after 3 months … 4 after 12). Joiners start from the first full month after joining. Balances reset on 1 January; no carry forward. `migration_140.sql` (after 139) switches both to monthly accrual and redefines `leave_accrued`. Policy PDFs and the Leave-at-a-glance table say the same.
+
+## v221 — Fresh leave balances from January 2027
+The new leave policy starts on 1 January 2027 and every balance starts fresh: casual and sick are earned from Jan 2027 (v220), earned leave counts days worked from 1 Jan 2027 and nothing is carried in from before 2027 (`leave_el_open` returns 0 for 2027; 2026 cannot be closed; old carry rows deleted). Policy PDFs state the start date. `migration_141.sql` after 140.

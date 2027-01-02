@@ -111,12 +111,12 @@ export default function LeaveRequests({ profile }) {
                 <div className="text-[11px] text-stone-500">{typeLabel(b.leave_type)}</div>
                 <div className="text-2xl font-semibold font-mono">{fmtDays(b.balance)}<span className="text-xs font-normal text-stone-400"> left</span></div>
                 <div className="text-[11px] text-stone-400">
-                  {b.period === "accrual" ? `${fmtDays(b.entitled)} earned so far (${fmtDays(Number(b.yearly || 7) / 12)} a month)` : b.period === "earned" ? `${fmtDays(b.entitled)} earned${Number(b.carried_in) > 0 ? ` (incl. ${fmtDays(b.carried_in)} carried forward)` : ""} · ${fmtDays(b.days_worked)} days worked${Number(b.days_worked) < 180 && !(Number(b.carried_in) > 0) ? " — starts after 180" : ""}` : `${fmtDays(b.entitled)} a year`} · {fmtDays(b.used)} used{Number(b.pending) > 0 ? ` · ${fmtDays(b.pending)} pending` : ""}{b.leave_type === "Sick" ? " · max 2 a month" : ""}
+                  {b.period === "accrual" ? `${fmtDays(b.entitled)} earned so far (${fmtDays(Number(b.yearly || 4) / 12)} a month, completed months)` : b.period === "earned" ? `${fmtDays(b.entitled)} earned${Number(b.carried_in) > 0 ? ` (incl. ${fmtDays(b.carried_in)} carried forward)` : ""} · ${fmtDays(b.days_worked)} days worked${Number(b.days_worked) < 180 && !(Number(b.carried_in) > 0) ? " — starts after 180" : ""}` : `${fmtDays(b.entitled)} a year`} · {fmtDays(b.used)} used{Number(b.pending) > 0 ? ` · ${fmtDays(b.pending)} pending` : ""}{b.leave_type === "Sick" ? " · max 2 a month" : ""}
                 </div>
               </Card>
             ))}
           </div>
-          <p className="text-[11px] text-stone-400 mt-1">Sundays and public holidays are not counted as leave days. Leave year: 1 January to 31 December. Casual leave: 4 a year. Sick leave: 4 a year (max 2 a month). Earned leave: 1 day for every 20 days worked once you have worked 180 days in the year (max 15 a year). Casual and sick leave do not carry forward; earned leave carries up to 30 days and anything above 30 is paid in January.</p>
+          <p className="text-[11px] text-stone-400 mt-1">Sundays and public holidays are not counted as leave days. The new leave policy starts on 1 January 2027 and every balance starts fresh from January 2027. Leave year: 1 January to 31 December. Casual leave and sick leave: 4 a year each, earned month by month (0.33 day for every completed month); sick leave max 2 a month. Earned leave: 1 day for every 20 days worked once you have worked 180 days in the year (max 15 a year). Casual and sick leave do not carry forward; earned leave carries up to 30 days and anything above 30 is paid in January.</p>
         </div>
       )}
 

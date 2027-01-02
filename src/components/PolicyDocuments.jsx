@@ -74,10 +74,10 @@ function GratuityCalculator({ profile }) {
 }
 
 const LEAVE = [
-  ["Casual leave", "4 days / year", "Credited 1 January, lapses 31 December"],
+  ["Casual leave", "4 days / year", "0.33 day per completed month; lapses 31 December"],
   ["Earned leave", "16 days / year", "Accumulates up to 48 days"],
   ["Flexi holidays", "2 days / year", "No carry forward"],
-  ["Sick leave", "4 days / year", "Certificate needed above 3 days; lapses 31 December"],
+  ["Sick leave", "4 days / year", "0.33 day per completed month; certificate above 3 days; lapses 31 December"],
   ["Maternity leave", "Up to 3 months paid", "New joiners after 1 year of service"],
   ["Leave without pay", "Up to 180 days", "Owner's prior written approval"],
 ];
