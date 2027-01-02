@@ -342,14 +342,16 @@ export const MODULE_ROLES = {
   transport: EVERYONE, // every employee can watch the autos; only the assigned driver shares a location
   sales: ["admin", "sales", "sales_manager"],
   inventory: ["admin", "hr", "gm", "pm", "cutting_master", "finance", "tl"],
-  retail: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales"],
+  retail: ["admin"], // Admin only; the Admin can grant Retail to any user (Users page). Retail Configuration stays Admin-only even for granted users
   kids: ["admin", "finance", "gm", "pm", "hr", "sales_manager", "sales", "cutting_master", "tl"], // T&P Kids catalogue (Admin, Finance, GM, PM, HR, Sales Manager can edit it)
-  compass: ["admin", "gm", "pm", "finance", "hr"], // T&P Compass yearly plan: Admin edits plans; Admin, GM and PM record progress and RCA; Finance and HR view
+  compass: ["admin"], // T&P Compass: Admin only (cannot be granted to others)
   approvals: EVERYONE, // everyone can see their own delete requests; the approval queue and operational log are limited by role inside
   finance: ["admin", "finance"],
   reports: ["admin", "quality_manager", "sales", "sales_manager", "finance"],
   users: ["admin"],
 };
+// modules the Admin can never hand to someone else
+export const NON_GRANTABLE_MODULES = ["compass"];
 export const GRANTABLE_MODULES = [
   { id: "dashboard", label: "Dashboard" },
   { id: "floor-display", label: "Floor Display" },
@@ -359,7 +361,6 @@ export const GRANTABLE_MODULES = [
   { id: "inventory", label: "Inventory & Procurement" },
   { id: "finance", label: "Finance & Accounts" },
   { id: "retail", label: "Retail" },
-  { id: "compass", label: "T&P Compass" },
   { id: "kids", label: "T&P Kids" },
   { id: "reports", label: "Reports & Analytics" },
   { id: "approvals", label: "Approvals" },

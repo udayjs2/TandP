@@ -6,8 +6,9 @@ import { publicHolidayOn, allHolidays } from "../lib/holidays";
 import { todayStr } from "../lib/helpers";
 
 const LEAVE_TYPES = [["Casual", "Casual leave"], ["Earned", "Earned leave"], ["Sick", "Sick leave"], ["Unpaid", "Leave without pay"]];
+const OLD_LABELS = LEAVE_TYPES;
 const fmtDays = (n) => String(Math.round(Number(n || 0) * 100) / 100);
-const typeLabel = (t) => (LEAVE_TYPES.find(([v]) => v === t) || [t, t || "Leave"])[1];
+const typeLabel = (t) => (OLD_LABELS.find(([v]) => v === t) || [t, t || "Leave"])[1];
 // days between two dates, Sundays excluded
 const workDays = (a, b) => { let n = 0; for (let d = new Date(`${a}T00:00:00`); d <= new Date(`${b}T00:00:00`); d.setDate(d.getDate() + 1)) { const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; if (d.getDay() !== 0 && !publicHolidayOn(iso)) n += 1; } return n; };
 
@@ -115,7 +116,7 @@ export default function LeaveRequests({ profile }) {
               </Card>
             ))}
           </div>
-          <p className="text-[11px] text-stone-400 mt-1">Sundays and public holidays are not counted as leave days. Casual leave: 7 a year, earned month by month from January. Sick leave: 8 a year (max 2 a month). Earned leave: 1 day for every 20 days worked once you have worked 180 days in the year (max 15 a year). Casual and sick leave do not carry forward; earned leave carries up to 30 days and anything above 30 is paid in January.</p>
+          <p className="text-[11px] text-stone-400 mt-1">Sundays and public holidays are not counted as leave days. Leave year: 1 January to 31 December. Casual leave: 4 a year. Sick leave: 4 a year (max 2 a month). Earned leave: 1 day for every 20 days worked once you have worked 180 days in the year (max 15 a year). Casual and sick leave do not carry forward; earned leave carries up to 30 days and anything above 30 is paid in January.</p>
         </div>
       )}
 

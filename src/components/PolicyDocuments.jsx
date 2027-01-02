@@ -74,10 +74,10 @@ function GratuityCalculator({ profile }) {
 }
 
 const LEAVE = [
-  ["Casual leave", "7 days / year", "Quarterly credit, carries within the year only"],
+  ["Casual leave", "4 days / year", "Credited 1 January, lapses 31 December"],
   ["Earned leave", "16 days / year", "Accumulates up to 48 days"],
   ["Flexi holidays", "2 days / year", "No carry forward"],
-  ["Sick leave", "10 days / year", "Certificate needed above 3 days; accumulates up to 44"],
+  ["Sick leave", "4 days / year", "Certificate needed above 3 days; lapses 31 December"],
   ["Maternity leave", "Up to 3 months paid", "New joiners after 1 year of service"],
   ["Leave without pay", "Up to 180 days", "Owner's prior written approval"],
 ];
@@ -125,7 +125,7 @@ export default function PolicyDocuments({ profile }) {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-stone-500 mt-2">Leave year April–March. The factory does not work on Sundays, so Sundays are not counted as leave. Apply for leave in <b>Leave Requests</b>.</p>
+        <p className="text-xs text-stone-500 mt-2">Leave year 1 January – 31 December. The factory does not work on Sundays, so Sundays are not counted as leave. Apply for leave in <b>Leave Requests</b>.</p>
       </Card>
     </div>
   );

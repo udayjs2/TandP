@@ -1725,3 +1725,15 @@ A web page cannot read GPS once the screen locks, so background tracking uses th
 The map's internal layers (z-index up to 1000) covered the dialog. The map card now has its own stacking context so dialogs always sit on top.
 
 - Run `supabase/fix_realtime_policies.sql` once if online status/calling does not work (creates the two realtime.messages policies; already part of migration_135 in this build).
+
+## v218 — Access changes
+- **Casual leave** removed from the leave request list, the leave balance and the Leave-at-a-glance table; new Casual requests are blocked in the database. Earned, sick and leave-without-pay are unchanged; old Casual requests still display.
+- **Retail** is Admin-only. The Admin can tick "Retail" for any user in Users → Module access. Even then, Retail **Configuration** (shop settings, stamp-card and referral settings, QR code) is Admin-only.
+- **T&P Compass** is Admin-only and can no longer be granted (existing Compass grants are removed).
+- **Product deletes** (products, sizes, photos, own products) by anyone but the Admin go to the Approvals queue and need the Admin's approval (guard from migration_114 + own_products added).
+- `supabase/migration_138.sql` (after 137): retail_user() = Admin or Retail-granted; Finance no longer reads retail data; Compass functions Admin-only.
+
+## v219 — Leave: 4 casual + 4 sick a year, Jan–Dec
+- Casual leave is back in the leave list: **4 days a year**; Sick leave **4 days a year** (still max 2 a month, certificate above 3 days). Both are credited in full on 1 January, lapse on 31 December and do not carry forward. Leave year = calendar year (1 Jan – 31 Dec).
+- `supabase/migration_139.sql` (after 138): sets the two entitlements and removes the casual-leave block from migration_138.
+- Policy PDFs (`public/policies/`) rebuilt: leave year, casual, sick, flexi lapse date and the earned-leave year-end encashment month now follow the calendar year. Policy Documents "Leave at a glance" table updated.

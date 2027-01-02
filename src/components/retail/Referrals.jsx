@@ -19,7 +19,7 @@ export default function Referrals({ profile }) {
   const [err, setErr] = useState("");
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
-  const canEdit = ["admin", "finance"].includes(profile?.role);
+  const canEdit = profile?.role === "admin"; // programme settings are configuration: Admin only
 
   const load = useCallback(async () => {
     try {

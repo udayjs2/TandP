@@ -51,7 +51,7 @@ import Reports from "./components/Reports";
 import Measurements from "./components/Measurements";
 import ModuleShell from "./components/ModuleShell";
 import { useFavorites } from "./lib/favorites";
-import { MODULE_ROLES } from "./lib/helpers";
+import { MODULE_ROLES, NON_GRANTABLE_MODULES } from "./lib/helpers";
 
 // Full access roles: Admin and HR (HR was explicitly made equal to Admin)
 const FULL = ["admin", "hr"];
@@ -133,7 +133,7 @@ export default function App() {
     }
     const loadGrants = () =>
       supabase.from("user_module_access").select("modules").eq("user_id", profile.id).maybeSingle()
-        .then(({ data }) => setGrants(data?.modules || []));
+        .then(({ data }) => setGrants((data?.modules || []).filter((m) => !NON_GRANTABLE_MODULES.includes(m))));
     loadGrants();
     const ch = supabase
       .channel(`my-module-access-${profile.id}`)

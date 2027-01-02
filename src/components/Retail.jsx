@@ -27,12 +27,12 @@ const NAV = [
 const DEFAULT_SETTINGS = { shop_name: "T&P Textiles — Retail", address: "", phone: "", gst_number: "", upi_id: "paytmqr5d4wiq@ptys", payee_name: "ROYAL DINIYS", default_gst: 0, footer_note: "" };
 
 export default function Retail({ profile, initial }) {
-  const [tab, setTab] = useState(NAV.some((n) => n.id === initial && (!n.adminOnly || ["admin", "finance"].includes(profile?.role))) ? initial : "dashboard");
+  const [tab, setTab] = useState(NAV.some((n) => n.id === initial && (!n.adminOnly || profile?.role === "admin")) ? initial : "dashboard");
   const [invoices, setInvoices] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(null); // invoice shown in the detail modal
-  const canConfig = ["admin", "finance"].includes(profile?.role);
+  const canConfig = profile?.role === "admin"; // Configuration: Admin only, even for people the Admin granted Retail to
 
   const load = useCallback(async () => {
     try {

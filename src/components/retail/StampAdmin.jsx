@@ -40,7 +40,7 @@ export default function StampAdmin({ profile }) {
   const [printing, setPrinting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(null);
-  const canEdit = ["admin", "finance"].includes(profile?.role);
+  const canEdit = profile?.role === "admin"; // programme settings are configuration: Admin only
 
   const load = useCallback(async () => {
     try {
