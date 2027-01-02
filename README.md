@@ -1743,3 +1743,13 @@ The map's internal layers (z-index up to 1000) covered the dialog. The map card 
 
 ## v221 — Fresh leave balances from January 2027
 The new leave policy starts on 1 January 2027 and every balance starts fresh: casual and sick are earned from Jan 2027 (v220), earned leave counts days worked from 1 Jan 2027 and nothing is carried in from before 2027 (`leave_el_open` returns 0 for 2027; 2026 cannot be closed; old carry rows deleted). Policy PDFs state the start date. `migration_141.sql` after 140.
+
+## v222 — GST module (Admin and Finance only)
+New **GST** tab. Run `supabase/migration_142.sql` after `migration_141.sql`, then deploy.
+- **Settings**: business GSTIN, state, Regular (monthly or quarterly/QRMP) or Composition, opening ITC balance and the month the ITC ledger starts from.
+- **GSTR-1**: B2B, B2C large (inter-state unregistered above ₹1 lakh), B2C small, HSN summary, documents issued — built from order Invoices (those with a GST type set) and Retail sales. Downloads an Excel workbook laid out like the portal tables.
+- **GSTR-3B**: 3.1 outward supplies, 3.2, eligible ITC, set-off (IGST credit first, then CGST/SGST) and cash payable, with a period-by-period ITC ledger and Excel download.
+- **Purchases & ITC**: purchase bills with supplier GSTIN/invoice no and IGST/CGST/SGST; can bring in approved Purchase Requests that carry GST.
+- **2B & IMS**: upload the GSTR-2B JSON (or a CSV) from the portal; matched with purchase bills (Matched / Mismatch / Possible match / Not in books / Not in 2B); IMS notes; Excel download.
+- **Filing tracker**: standard due dates, status, ARN, tax paid, late fee, interest. **Notices**: notice register with reply due dates. **Annual**: GSTR-9 / GSTR-4 year summary.
+- The app prepares figures and records filings; it does NOT file on the GST portal (that needs your own login and OTP/DSC).

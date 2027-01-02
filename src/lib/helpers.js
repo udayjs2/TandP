@@ -347,6 +347,7 @@ export const MODULE_ROLES = {
   compass: ["admin"], // T&P Compass: Admin only (cannot be granted to others)
   approvals: EVERYONE, // everyone can see their own delete requests; the approval queue and operational log are limited by role inside
   finance: ["admin", "finance"],
+  gst: ["admin", "finance"], // GST returns: Admin and Finance only (database rules enforce the same)
   reports: ["admin", "quality_manager", "sales", "sales_manager", "finance"],
   users: ["admin"],
 };

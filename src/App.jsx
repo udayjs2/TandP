@@ -1,7 +1,7 @@
 import { loadHolidays } from "./lib/holidays";
 import { useEffect, useRef, useState } from "react";
 import {
-  LayoutDashboard, MessagesSquare, Bus, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, ShieldCheck, ClipboardCheck, CalendarClock,
+  LayoutDashboard, MessagesSquare, Bus, Users, Package, ShoppingCart, CalendarCheck, Wallet, Landmark, Receipt, ShieldCheck, ClipboardCheck, CalendarClock,
   MapPinned, ClipboardList, Bot, Tv, Banknote, Scissors, CalendarDays, Loader2, Boxes, BarChart3, History, Factory, UsersRound, Handshake, LineChart, Store, Ruler, Baby, Trash2, ScrollText, Compass as CompassIcon, FolderOpen } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import LoginScreen from "./components/LoginScreen";
@@ -22,6 +22,7 @@ import Payroll from "./components/Payroll";
 import Compass from "./components/Compass";
 import SalesTeam, { MyExpenses } from "./components/SalesTeam";
 import Finance, { PurchaseRequests } from "./components/Finance";
+import Gst from "./components/Gst";
 import UserManagement from "./components/UserManagement";
 import Planner from "./components/Planner";
 import Advances from "./components/Advances";
@@ -68,6 +69,7 @@ const TABS = [
   { id: "sales", label: "CRM & Sales", icon: Handshake, roles: MODULE_ROLES.sales },
   { id: "inventory", label: "Inventory & Procurement", icon: Boxes, roles: MODULE_ROLES.inventory },
   { id: "finance", label: "Finance & Accounts", icon: Landmark, roles: MODULE_ROLES.finance },
+  { id: "gst", label: "GST", icon: Receipt, roles: MODULE_ROLES.gst },
   { id: "retail", label: "Retail", icon: Store, roles: MODULE_ROLES.retail },
   { id: "compass", label: "T&P Compass", icon: CompassIcon, roles: MODULE_ROLES.compass },
   { id: "transport", label: "Transport", icon: Bus, roles: MODULE_ROLES.transport },
@@ -255,6 +257,7 @@ const goBack = () => {
         ]} />}
         {activeTab === "inventory" && <ModuleShell title="Inventory & Procurement" subtitle="Fabric, accessories, machines and spare parts, and purchase requests." tabs={pick("inventory", inventoryTabs)} key={`i${nav.tab === "inventory" ? nav.n : 0}`} initial={nav.tab === "inventory" && nav.sub ? nav.sub : undefined} />}
         {activeTab === "retail" && <Retail profile={profile} key={`r${nav.tab === "retail" ? nav.n : 0}`} initial={nav.tab === "retail" && nav.sub ? nav.sub : undefined} />}
+        {activeTab === "gst" && <Gst profile={profile} />}
         {activeTab === "transport" && <Transport profile={profile} />}
         {activeTab === "communication" && <Communication profile={profile} />}
         {activeTab === "compass" && <Compass profile={profile} key={`c${nav.tab === "compass" ? nav.n : 0}`} initial={nav.tab === "compass" && nav.sub ? nav.sub : undefined} />}
